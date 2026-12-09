@@ -701,7 +701,7 @@ const CHIP_CHARS: usize = 32;
 
 fn ellipsis(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
-        Some((i, _)) => format!("{}…", s[..i].trim_end()),
+        Some(_) => format!("{}…", s.chars().take(max).collect::<String>().trim_end()),
         None => s.to_owned(),
     }
 }

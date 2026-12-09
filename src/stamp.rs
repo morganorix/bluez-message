@@ -30,7 +30,7 @@ pub fn is_valid(s: &str) -> bool {
     let b = s.as_bytes();
     b.len() >= 15
         && b.len() <= 20
-        && b[8] == b'T'
+        && b.get(8) == Some(&b'T')
         && b.iter().enumerate().all(|(i, c)| i == 8 || c.is_ascii_digit() || (i >= 15 && matches!(c, b'Z' | b'+' | b'-')))
 }
 
@@ -38,7 +38,7 @@ pub fn is_valid(s: &str) -> bool {
 #[must_use]
 pub fn secs(s: &str) -> Option<i64> {
     let b = s.as_bytes();
-    if b.len() < 15 || b[8] != b'T' {
+    if b.len() < 15 || b.get(8) != Some(&b'T') {
         return None;
     }
     let n = |r: std::ops::Range<usize>| s.get(r).filter(|x| x.bytes().all(|c| c.is_ascii_digit())).and_then(|x| x.parse::<i64>().ok());
@@ -59,6 +59,7 @@ pub fn secs(s: &str) -> Option<i64> {
 }
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests: a wrong position fails the test")]
 mod tests {
     use super::*;
 

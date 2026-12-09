@@ -844,6 +844,7 @@ impl State {
             self.convs.push(Conv { key, number: number.to_owned(), name: String::new(), msgs: vec![], unread: 0 });
             self.convs.len() - 1
         };
+        #[expect(clippy::indexing_slicing, reason = "`i` was just found in `convs` or is the entry just pushed")]
         let c = &mut self.convs[i];
         // The contact name wins over the MAP name.
         if (c.name.is_empty() || known.is_some()) && !name.is_empty() && name != number {

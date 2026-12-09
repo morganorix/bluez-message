@@ -29,6 +29,10 @@ cast_possible_truncation = "allow"
 implicit_hasher = "allow"
 # `assert!(x.is_empty())` reads better in tests than `assert_eq!(x, [] as [T; 0])`.
 assert_is_empty = "allow"
+# A position outside the value would crash the program: use `get(..)` or justify the access locally
+# with `#[expect(.., reason = "..")]` (tests are exempted by `clippy.toml`).
+indexing_slicing = "warn"
+string_slice = "warn"
 # Fires inside zbus `#[interface]` expansions on unused D-Bus arguments (`_props`).
 used_underscore_binding = "allow"
 

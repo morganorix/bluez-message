@@ -62,7 +62,7 @@ pub fn decode_body(bmsg: &str) -> Option<String> {
     let lines: Vec<&str> = bmsg.lines().map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
     let start = lines.iter().position(|l| *l == "BEGIN:MSG")?;
     let end = lines.iter().rposition(|l| *l == "END:MSG").filter(|&e| e > start)?;
-    let body: Vec<&str> = lines[start + 1..end].iter().map(|l| l.strip_prefix(' ').filter(|_| is_structural(l)).unwrap_or(l)).collect();
+    let body: Vec<&str> = lines.get(start + 1..end)?.iter().map(|l| l.strip_prefix(' ').filter(|_| is_structural(l)).unwrap_or(l)).collect();
     Some(body.join("\n"))
 }
 

@@ -1244,7 +1244,7 @@ async fn wpctl(args: &[&str]) -> std::io::Result<String> {
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
-        Err(std::io::Error::other(format!("wpctl {}: {}", args[0], out.status)))
+        Err(std::io::Error::other(format!("wpctl {}: {}", args.first().copied().unwrap_or_default(), out.status)))
     }
 }
 

@@ -114,8 +114,8 @@ impl Slc {
         let (mut cmds, mut evs) = (vec![], vec![]);
         match line {
             "OK" => {
-                if self.sent < SLC.len() {
-                    cmds.push(SLC[self.sent].to_owned());
+                if let Some(cmd) = SLC.get(self.sent) {
+                    cmds.push((*cmd).to_owned());
                     self.sent += 1;
                 } else if !self.ready {
                     self.ready = true;
@@ -336,10 +336,11 @@ async fn session(fd: OwnedFd, cmds: &mut mpsc::Receiver<HfCmd>, on_event: &mut i
             },
         };
         let Some(n) = n else { return Ok(true) };
-        acc.extend_from_slice(&buf[..n]);
+        let Some(read) = buf.get(..n) else { return Ok(true) };
+        acc.extend_from_slice(read);
         while let Some(p) = acc.windows(2).position(|w| w == b"\r\n") {
             let raw: Vec<u8> = acc.drain(..p + 2).collect();
-            let line = String::from_utf8_lossy(&raw[..p]).trim().to_owned();
+            let line = String::from_utf8_lossy(raw.strip_suffix(b"\r\n").unwrap_or(&raw)).trim().to_owned();
             if line.is_empty() {
                 continue;
             }

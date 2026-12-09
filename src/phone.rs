@@ -48,7 +48,7 @@ pub fn excerpt(text: &str, query: &str, around: usize) -> (String, Option<Range<
     let hit = (!q.is_empty())
         .then(|| folded.windows(q.len()).position(|w| w.iter().map(|(c, _)| c).eq(q.iter())))
         .flatten()
-        .map(|i| (folded[i].1, folded[i + q.len() - 1].1 + 1));
+        .and_then(|i| Some((folded.get(i)?.1, folded.get(i + q.len() - 1)?.1 + 1)));
     let (from, to) = hit.unwrap_or((0, 0));
     let start = from.saturating_sub(around);
     let end = (to + around).max(start + 2 * around).min(chars.len());
@@ -93,7 +93,7 @@ impl Query {
             Some(qd) => {
                 // "06 12…" also finds "+33 6 12…": national form rebuilt from the last 9 digits.
                 let nd = digits(number);
-                nd.contains(qd.as_str()) || (nd.len() >= 9 && format!("0{}", &nd[nd.len() - 9..]).contains(qd.as_str()))
+                nd.contains(qd.as_str()) || nd.len().checked_sub(9).and_then(|from| nd.get(from..)).is_some_and(|last| format!("0{last}").contains(qd.as_str()))
             }
         }
     }
@@ -134,6 +134,7 @@ fn pick<'a>(a: &'a str, b: &'a str) -> &'a str {
 }
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests: a wrong position fails the test")]
 mod tests {
     use super::*;
 

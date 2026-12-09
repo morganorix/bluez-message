@@ -97,26 +97,30 @@ pub fn native_name(code: &str) -> &str {
 pub fn fill(pattern: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut out = String::with_capacity(pattern.len());
     let mut rest = pattern;
-    while let Some(i) = rest.find('{') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        if let Some((a, len)) = marker(rest).and_then(|(n, len)| args.get(n).map(|a| (a, len))) {
+    while let Some((before, after)) = rest.split_once('{') {
+        out.push_str(before);
+        if let Some((a, tail)) = marker(after).and_then(|(n, tail)| args.get(n).map(|a| (a, tail))) {
             out.push_str(&a.to_string());
-            rest = &rest[len..];
+            rest = tail;
         } else {
             out.push('{');
-            rest = &rest[1..];
+            rest = after;
         }
     }
     out.push_str(rest);
     out
 }
 
-/// `{n}` marker (ASCII digits only) at the start of `s`: number and length.
-fn marker(s: &str) -> Option<(usize, usize)> {
-    let body = s.strip_prefix('{')?;
-    let end = body.find(|c: char| !c.is_ascii_digit())?;
-    (end > 0 && body[end..].starts_with('}')).then(|| body[..end].parse().ok().map(|n| (n, end + 2)))?
+/// `n}` end of a `{n}` marker (ASCII digits only) at the start of `after`, the text following a
+/// `{`: number and text after the marker.
+fn marker(after: &str) -> Option<(usize, &str)> {
+    let end = after.find(|c: char| !c.is_ascii_digit())?;
+    let (digits, tail) = after.split_at_checked(end)?;
+    let tail = tail.strip_prefix('}')?;
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse().ok().map(|n| (n, tail))
 }
 
 /// `t!("Text")` translates; `t!("Sent to {0}", who)` translates then replaces the markers.
@@ -195,12 +199,11 @@ fn merge(table: &mut HashMap<String, String>, json: &str, origin: &str) {
 pub fn markers(s: &str) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();
     let mut rest = s;
-    while let Some(i) = rest.find('{') {
-        rest = &rest[i..];
-        if let Some((n, _)) = marker(rest) {
+    while let Some((_, after)) = rest.split_once('{') {
+        if let Some((n, _)) = marker(after) {
             out.insert(n);
         }
-        rest = &rest[1..];
+        rest = after;
     }
     out
 }
@@ -235,6 +238,7 @@ pub fn check(json: &str) -> Result<Vec<String>, String> {
 }
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests: a wrong position fails the test")]
 mod tests {
     use super::*;
 

@@ -187,8 +187,8 @@ impl ConvList {
         ui.add_space(3.0 * w::GAP);
         let tabs = [Tab::Sms, Tab::Calls];
         let on = tabs.iter().position(|t| *t == self.tab).unwrap_or_default();
-        if let Some(i) = w::tabs(ui, pal, &[t!("SMS"), t!("Calls")], on) {
-            (self.tab, self.cursor) = (tabs[i], 0);
+        if let Some(tab) = w::tabs(ui, pal, &[t!("SMS"), t!("Calls")], on).and_then(|i| tabs.get(i)) {
+            (self.tab, self.cursor) = (*tab, 0);
         }
         // Arrows: outside message input (search or no active field), they navigate the list.
         let typing = ui.ctx().memory(egui::Memory::focused).is_some_and(|id| id != r.id);
@@ -229,6 +229,7 @@ impl ConvList {
         }
         // Rows in display order (conversations, contacts, free number): keyboard cursor target, built only when picked.
         let rows = convs.len() + contacts.len() + usize::from(free.is_some());
+        #[expect(clippy::indexing_slicing, reason = "`checked_sub` returned `None`: `i < convs.len()`")]
         let row_target = |i: usize| match i.checked_sub(convs.len()) {
             None => Target::Conv(convs[i].key.clone()),
             Some(j) => contacts.get(j).map_or_else(

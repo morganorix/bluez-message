@@ -1,1 +1,2 @@
 doc-valid-idents = ["BlueZ", "PipeWire", "WirePlumber", ".."]
+allow-indexing-slicing-in-tests = true

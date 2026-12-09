@@ -77,12 +77,13 @@ pub fn conv(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, mut previews:
                 }
             });
         }
-        for (i, m) in c.msgs.iter().enumerate() {
-            if fold.folded[i] || (calls_only && m.call.is_none()) {
+        // `fold` has one entry per message of `c`.
+        for ((m, &folded), badges) in c.msgs.iter().zip(&fold.folded).zip(&fold.badges) {
+            if folded || (calls_only && m.call.is_none()) {
                 continue;
             }
             if let Some(f) = v.focus.filter(|f| f.key == c.key && f.is(m)) {
-                let r = ui.scope(|ui| bubble(ui, pal, emojis, previews.as_deref_mut(), m, &fold.badges[i], max_w, &mut acts)).response;
+                let r = ui.scope(|ui| bubble(ui, pal, emojis, previews.as_deref_mut(), m, badges, max_w, &mut acts)).response;
                 spotlight(ui, pal, f, &r);
                 continue;
             }
@@ -95,10 +96,10 @@ pub fn conv(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, mut previews:
                 let id = egui::Id::new(("emoji", &c.key, &m.text, m.outgoing, *n));
                 *n += 1;
                 let seen = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
-                big(ui, pal, emojis, m, &fold.badges[i], (seen > opened).then_some(now - seen), &mut acts);
+                big(ui, pal, emojis, m, badges, (seen > opened).then_some(now - seen), &mut acts);
                 continue;
             }
-            bubble(ui, pal, emojis, previews.as_deref_mut(), m, &fold.badges[i], max_w, &mut acts);
+            bubble(ui, pal, emojis, previews.as_deref_mut(), m, badges, max_w, &mut acts);
         }
     });
     if dial {
@@ -414,11 +415,11 @@ fn call_label(kind: CallKind, secs: u64) -> String {
 
 /// `20261015T103000` → `15/10 10:30`; other formats returned as is.
 pub fn short_stamp(t: &str) -> String {
-    if t.len() >= 13 && t.is_ascii() && t.as_bytes()[8] == b'T' {
+    let part = |r: std::ops::Range<usize>| t.get(r);
+    match (t.as_bytes().get(8), part(6..8), part(4..6), part(9..11), part(11..13)) {
         // Day {0}, month {1}, hour {2}, minutes {3}: order depends on the language.
-        t!("{1}/{0} {2}:{3}", &t[6..8], &t[4..6], &t[9..11], &t[11..13])
-    } else {
-        t.to_owned()
+        (Some(b'T'), Some(day), Some(month), Some(hour), Some(minutes)) if t.is_ascii() => t!("{1}/{0} {2}:{3}", day, month, hour, minutes),
+        _ => t.to_owned(),
     }
 }
 

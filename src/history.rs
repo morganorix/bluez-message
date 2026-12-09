@@ -696,12 +696,13 @@ impl Reader {
         let tx = self.db.unchecked_transaction()?;
         let p = params![self.device, key];
         let mut head = serde_json::json!({ "format": 1, "exported": stamp::now(), "conversation": key });
-        if let Some(d) = device {
-            head["device"] = d.into();
+        if let (Some(d), Some(fields)) = (device, head.as_object_mut()) {
+            fields.insert("device".into(), d.into());
         }
         let head = serde_json::to_string(&head).map_err(std::io::Error::from)?;
         // `{...}` without its closing brace, the three arrays follow.
-        write!(w, "{},\"contacts\":", &head[..head.len() - 1])?;
+        let open = head.strip_suffix('}').ok_or_else(|| std::io::Error::other("export header is not a JSON object"))?;
+        write!(w, "{open},\"contacts\":")?;
         json_rows(w, &tx, "SELECT number, name FROM contacts WHERE device = ?1 AND (?2 IS NULL OR key = ?2) ORDER BY name, number", p, |r| {
             Ok(serde_json::json!({ "number": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
         })?;
@@ -1000,6 +1001,7 @@ fn copy_to_v4(tx: &Transaction<'_>, device: &str) -> rusqlite::Result<()> {
 
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests: a wrong position fails the test")]
 mod tests {
     use super::*;
 

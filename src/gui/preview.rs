@@ -334,8 +334,9 @@ fn read_head(mut r: impl Read) -> std::io::Result<String> {
         }
         // Tag possibly split between two reads.
         let from = buf.len().saturating_sub(6);
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf[from..].windows(7).position(|w| w.eq_ignore_ascii_case(b"</head>")) {
+        let Some(read) = chunk.get(..n) else { break };
+        buf.extend_from_slice(read);
+        if let Some(i) = buf.get(from..).and_then(|tail| tail.windows(7).position(|w| w.eq_ignore_ascii_case(b"</head>"))) {
             buf.truncate(from + i + 7);
             break;
         }
@@ -401,7 +402,9 @@ fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
     let push = |stack: &mut Vec<tl::NodeHandle>, t: &tl::HTMLTag| {
         let start = stack.len();
         stack.extend(t.children().top().iter().copied());
-        stack[start..].reverse();
+        if let Some(pushed) = stack.get_mut(start..) {
+            pushed.reverse();
+        }
     };
     let mut stack = vec![];
     push(&mut stack, tag);
@@ -434,12 +437,10 @@ fn tidy(s: &str, max: usize) -> String {
 fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        // `;` is ASCII: the byte position is a character boundary.
-        let decoded = rest.bytes().skip(1).take(10).position(|b| b == b';').and_then(|end| {
-            let name = &rest[1..=end];
+    while let Some((before, after)) = rest.split_once('&') {
+        out.push_str(before);
+        // Entity name: fewer than 10 bytes before the `;`.
+        let decoded = after.split_once(';').filter(|(name, _)| name.len() < 10).and_then(|(name, tail)| {
             let c = match name {
                 "amp" => Some('&'),
                 "lt" => Some('<'),
@@ -455,14 +456,14 @@ fn unescape(s: &str) -> String {
                     .and_then(Result::ok)
                     .and_then(char::from_u32),
             };
-            c.map(|c| (c, end + 2))
+            c.map(|c| (c, tail))
         });
-        if let Some((c, len)) = decoded {
+        if let Some((c, tail)) = decoded {
             out.push(c);
-            rest = &rest[len..];
+            rest = tail;
         } else {
             out.push('&');
-            rest = &rest[1..];
+            rest = after;
         }
     }
     out.push_str(rest);

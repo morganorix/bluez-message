@@ -85,7 +85,8 @@ impl Page {
 
     /// Tab at `i`, clamped to the last one.
     fn at(i: usize) -> Self {
-        Self::ALL[i.min(Self::ALL.len() - 1)]
+        let [.., last] = Self::ALL;
+        Self::ALL.get(i).copied().unwrap_or(last)
     }
 }
 
@@ -268,9 +269,11 @@ impl View {
         if let Some((m, i)) = pick {
             self.menu = None;
             let (choices, current) = lists(m);
-            if i != current {
+            if i != current
+                && let Some(choice) = choices.get(i)
+            {
                 let mut n = s.clone();
-                let value = choices[i].0.map(str::to_owned);
+                let value = choice.0.map(str::to_owned);
                 match m {
                     // The automatic country follows the new language.
                     Menu::Lang => (n.lang, n.country) = (value, None),
@@ -419,9 +422,9 @@ impl View {
                         Ctl::Size(cur) => {
                             let labels = TextSize::ALL.map(TextSize::label);
                             let on = TextSize::ALL.iter().position(|z| *z == cur).unwrap_or(0);
-                            if let Some(i) = w::segments(ui, pal, &labels, on) {
+                            if let Some(size) = w::segments(ui, pal, &labels, on).and_then(|i| TextSize::ALL.get(i)) {
                                 self.cursor = None;
-                                *fire = Some(Act::Size(TextSize::ALL[i]));
+                                *fire = Some(Act::Size(*size));
                             }
                         }
                     }
@@ -529,7 +532,11 @@ impl View {
                     return vec![];
                 }
                 match at {
-                    Some(i) => list[i] = clean,
+                    Some(i) => {
+                        if let Some(slot) = list.get_mut(i) {
+                            *slot = clean;
+                        }
+                    }
                     None if list.len() < QUICK_REPLIES_MAX => list.push(clean),
                     None => {}
                 }

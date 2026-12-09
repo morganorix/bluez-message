@@ -125,7 +125,13 @@ fn analyse(number: &str, home: Option<Id>) -> Facts {
 /// Key of a number the metadata cannot validate: last 9 digits, else the text as is.
 fn fallback_key(n: &str) -> String {
     let digits: String = n.chars().filter(char::is_ascii_digit).collect();
-    if digits.len() >= 9 { digits[digits.len() - 9..].to_owned() } else if digits.is_empty() { n.trim().to_owned() } else { digits }
+    if let Some(last) = digits.len().checked_sub(9).and_then(|from| digits.get(from..)) {
+        last.to_owned()
+    } else if digits.is_empty() {
+        n.trim().to_owned()
+    } else {
+        digits
+    }
 }
 
 /// Grouping key: E.164 (`+33389000000`) for a valid number (national ones read with `home`),

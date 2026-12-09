@@ -123,7 +123,7 @@ impl Snapshot {
                     // Oldest quarter at once: one linear pass per `MAX_READS / 4` new conversations.
                     let mut marks: Vec<(&String, &String)> = self.reads.iter().map(|(k, v)| (v, k)).collect();
                     marks.select_nth_unstable(EVICT);
-                    let old: Vec<String> = marks[..EVICT].iter().map(|(_, k)| (*k).clone()).collect();
+                    let old: Vec<String> = marks.iter().take(EVICT).map(|(_, k)| (*k).clone()).collect();
                     for k in &old {
                         self.reads.remove(k);
                     }

@@ -784,9 +784,11 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
             };
             // After the SMS: the read marks apply to conversations already known.
             let flags = (!folder.is_sent()).then(|| all.clone());
-            let (new, list) = match mem.seen[i].as_mut() {
+            // One slot per entry of `FOLDERS`.
+            let Some(seen) = mem.seen.get_mut(i) else { continue };
+            let (new, list) = match seen.as_mut() {
                 None => {
-                    mem.seen[i] = Some(all.iter().map(|m| m.handle.clone()).collect());
+                    *seen = Some(all.iter().map(|m| m.handle.clone()).collect());
                     (false, all)
                 }
                 Some(s) => (true, map::new_messages(s, all)),

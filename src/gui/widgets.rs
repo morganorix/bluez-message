@@ -184,11 +184,11 @@ fn paint_row(ui: &mut Ui, pal: &Palette, r: &Row, emojis: Option<&mut Emojis>, m
             let bold = bold_font(font::SMALL);
             // Without emojis (or without `Emojis`), plain text layout.
             if emojis.is_some_and(|e| e.paint_marked(ui, sub, p, (&regular(font::SMALL), sc), max_w, mark.clone().map(|m| (m, &bold, pal.fg)).as_ref())) {
-            } else if let Some(m) = mark {
+            } else if let Some((before, marked, after)) = mark.and_then(|m| Some((sub.get(..m.start)?, sub.get(m.clone())?, sub.get(m.end..)?))) {
                 let mut job = LayoutJob::default();
-                job.append(&sub[..m.start], 0.0, TextFormat::simple(regular(font::SMALL), sc));
-                job.append(&sub[m.clone()], 0.0, TextFormat::simple(bold_font(font::SMALL), pal.fg));
-                job.append(&sub[m.end..], 0.0, TextFormat::simple(regular(font::SMALL), sc));
+                job.append(before, 0.0, TextFormat::simple(regular(font::SMALL), sc));
+                job.append(marked, 0.0, TextFormat::simple(bold_font(font::SMALL), pal.fg));
+                job.append(after, 0.0, TextFormat::simple(regular(font::SMALL), sc));
                 job.wrap = TextWrapping::truncate_at_width(max_w.max(0.0));
                 put(ui, ui.painter().layout_job(job), p, false, sc);
             } else {

@@ -34,7 +34,7 @@ const QUOTE_MAX: usize = 200;
 /// Sending text of reaction `emoji` to `text`.
 #[must_use]
 pub fn format(emoji: &str, text: &str) -> Option<String> {
-    let verb = KINDS.iter().find(|(e, _)| *e == emoji)?.1[1];
+    let verb = *KINDS.iter().find(|(e, _)| *e == emoji)?.1.get(1)?;
     let mut quote: String = text.chars().take(QUOTE_MAX).collect();
     if quote.len() < text.len() {
         quote.push('…');
@@ -80,6 +80,7 @@ pub struct Fold {
 /// is truncated); a failed reaction or one without target stays a bubble. Like Messages, a new
 /// reaction from the same author replaces the previous one.
 #[must_use]
+#[expect(clippy::indexing_slicing, reason = "`badges` and `folded` have one entry per message; `i` and `t` index `msgs`")]
 pub fn fold(msgs: &[Msg]) -> Fold {
     let mut f = Fold { badges: vec![vec![]; msgs.len()], folded: vec![false; msgs.len()] };
     for (i, m) in msgs.iter().enumerate() {
@@ -87,7 +88,7 @@ pub fn fold(msgs: &[Msg]) -> Fold {
             continue;
         }
         let Some((emoji, quote, cut)) = parse(&m.text) else { continue };
-        let target = msgs[..i].iter().rposition(|t| {
+        let target = msgs.iter().take(i).rposition(|t| {
             t.call.is_none() && parse(&t.text).is_none() && if cut { t.text.starts_with(quote) } else { t.text.trim() == quote }
         });
         let Some(t) = target else { continue };

@@ -47,6 +47,7 @@ pub enum Piece<'a> {
 
 /// Splits `text` into text and emoji runs, by grapheme cluster.
 #[must_use]
+#[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
 pub fn split(text: &str) -> Vec<Piece<'_>> {
     let piece = |emoji, s| if emoji { Piece::Emoji(s) } else { Piece::Text(s) };
     let (mut out, mut start, mut emoji) = (vec![], 0, false);
@@ -286,7 +287,8 @@ impl Emojis {
                     (a, m.end.clamp(start, off) - start)
                 });
                 let marked = mark.map_or_else(|| TextFormat::simple(font.clone(), c), |(_, f, mc)| TextFormat::simple((*f).clone(), *mc));
-                for (part, fmt) in [(&s[..a], TextFormat::simple(font.clone(), c)), (&s[a..b], marked), (&s[b..], TextFormat::simple(font.clone(), c))] {
+                for (part, fmt) in [(s.get(..a), TextFormat::simple(font.clone(), c)), (s.get(a..b), marked), (s.get(b..), TextFormat::simple(font.clone(), c))] {
+                    let part = part.unwrap_or_default();
                     if !part.is_empty() {
                         job.append(part, 0.0, fmt);
                     }
@@ -353,8 +355,8 @@ impl Emojis {
 
     /// Button of the emoji `emoji` at height `h`, in colour if Twemoji has it (otherwise as text).
     pub fn button(&mut self, ctx: &egui::Context, emoji: &str, h: f32, ink: Color32) -> egui::Button<'static> {
-        match self.images(ctx, emoji) {
-            Some(imgs) if imgs.len() == 1 => egui::Button::image(image(&imgs[0], h, ink)),
+        match self.images(ctx, emoji).as_deref() {
+            Some([img]) => egui::Button::image(image(img, h, ink)),
             _ => egui::Button::new(w::text(emoji, h, ink)),
         }
     }

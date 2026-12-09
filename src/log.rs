@@ -34,7 +34,7 @@ fn redact(s: &str) -> String {
             out.push_str(&["XX"; 6].join(&char::from(sep).to_string()));
             i += 17;
         } else {
-            let ch = s[i..].chars().next().unwrap_or_default();
+            let ch = s.get(i..).and_then(|r| r.chars().next()).unwrap_or_default();
             out.push(ch);
             i += ch.len_utf8().max(1);
         }
@@ -45,11 +45,14 @@ fn redact(s: &str) -> String {
 /// Separator of the address starting at `i`, if `b[i..i+17]` is one (bounded by non-hex characters).
 fn mac_at(b: &[u8], i: usize) -> Option<u8> {
     let w = b.get(i..i + 17)?;
-    let sep = w[2];
-    if !(sep == b':' || sep == b'_') || (i > 0 && b[i - 1].is_ascii_hexdigit()) || b.get(i + 17).is_some_and(u8::is_ascii_hexdigit) {
+    let sep = *w.get(2)?;
+    let hex_before = i.checked_sub(1).and_then(|p| b.get(p)).is_some_and(u8::is_ascii_hexdigit);
+    if !(sep == b':' || sep == b'_') || hex_before || b.get(i + 17).is_some_and(u8::is_ascii_hexdigit) {
         return None;
     }
-    w.chunks(3).all(|c| c[0].is_ascii_hexdigit() && c[1].is_ascii_hexdigit() && c.get(2).is_none_or(|&x| x == sep)).then_some(sep)
+    w.chunks(3)
+        .all(|c| c.first().is_some_and(u8::is_ascii_hexdigit) && c.get(1).is_some_and(u8::is_ascii_hexdigit) && c.get(2).is_none_or(|&x| x == sep))
+        .then_some(sep)
 }
 
 /// stderr, addresses masked. A writer is created per event and buffers it whole, written on
