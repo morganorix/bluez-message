@@ -1,5 +1,10 @@
-//! Generic components, modelled value for value on the bar's menu
-//! (ui/menu.plm, ui/menuview.plm, ui/common.plm, ui/wifi.plm, ui/energy.plm).
+//! Widgets shared by the windows: generic components, modelled value for value on the bar's menu
+//! (ui/menu.plm, ui/menuview.plm, ui/common.plm, ui/wifi.plm, ui/energy.plm), colour emojis, and
+//! links in a message with their preview card.
+
+pub mod emoji;
+pub mod link;
+pub mod preview;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -10,9 +15,9 @@ use eframe::egui::{
     TextEdit, TextFormat, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType, vec2,
 };
 
-use crate::view::theme::emoji::Emojis;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{BOLD, CORNER, Palette, font, size};
+use crate::view::widget::emoji::Emojis;
 
 /// Gap between the rows of a list (`gap: 2` of `rows`).
 pub const ROW_GAP: f32 = 2.0;

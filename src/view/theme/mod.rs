@@ -1,6 +1,5 @@
 //! Bar colours (matugen template `colors.plm`), fonts and measurements of ui/*.plm.
 
-pub mod emoji;
 pub mod icons;
 
 use std::path::{Path, PathBuf};

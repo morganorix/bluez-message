@@ -1,5 +1,5 @@
 //! `bluez-msg-call`: small window for the current call (duration, Mute, Hold, Hang up, second call),
-//! drawn with the GUI components (`bluez-message/widgets.rs`).
+//! drawn with the GUI components (`view::widget`).
 //! Launched by `bluez-messaged` on answer, placed under the bar by a Hyprland rule (class `bluez-msg-call`),
 //! it closes by itself at the end of the call.
 
@@ -10,9 +10,9 @@ use bluez_message::model::protocol::Cmd;
 use bluez_message::model::state::{Call, Phase, State, shown_number};
 use bluez_message::service::ipc::Link;
 use bluez_message::t;
-use bluez_message::view::component::widgets::{self, Tone};
 use bluez_message::view::theme::icons::Icon;
 use bluez_message::view::theme::{self, Palette, font, size};
+use bluez_message::view::widget::{self as widgets, Tone};
 use bluez_message::view::{self, Client};
 use clap::Parser;
 use eframe::egui::{self, Align, Align2, Layout, Margin, UiBuilder, vec2};

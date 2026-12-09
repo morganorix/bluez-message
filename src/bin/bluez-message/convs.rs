@@ -9,10 +9,10 @@ use bluez_message::model::phone::excerpt;
 use bluez_message::model::protocol::{ConvFlags, Hit, dial_number};
 use bluez_message::model::state::{Conv, Hits, Rev, State, matches, shown_number};
 use bluez_message::t;
-use bluez_message::view::component::widgets as w;
-use bluez_message::view::theme::emoji::Emojis;
 use bluez_message::view::theme::icons::Icon;
 use bluez_message::view::theme::{Palette, font, size};
+use bluez_message::view::widget as w;
+use bluez_message::view::widget::emoji::Emojis;
 use eframe::egui::{self, Key, Margin, ScrollArea, vec2};
 
 use crate::thread::{preview, short_stamp};

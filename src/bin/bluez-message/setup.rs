@@ -6,9 +6,9 @@ use bluez_message::model::address::BtAddr;
 use bluez_message::model::protocol::Cmd;
 use bluez_message::model::state::State;
 use bluez_message::t;
-use bluez_message::view::component::widgets as w;
 use bluez_message::view::theme::icons::Icon;
 use bluez_message::view::theme::{Palette, font, size};
+use bluez_message::view::widget as w;
 use eframe::egui::{self, ScrollArea};
 
 use crate::ui::LinkDots;

@@ -12,8 +12,8 @@ use twemoji_assets::svg::SvgTwemojiAsset;
 use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::view::component::widgets as w;
 use crate::view::theme::font;
+use crate::view::widget as w;
 use crate::view::widget::link::{self, Span};
 
 /// Character displayed as an emoji by default (`Emoji_Presentation`), skin tones and regional indicators included.

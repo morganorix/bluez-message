@@ -10,11 +10,11 @@ use bluez_message::model::tapback;
 use bluez_message::service::ipc::Link;
 use bluez_message::service::notify;
 use bluez_message::t;
-use bluez_message::view::component::widgets::{self as w, right_of};
-use bluez_message::view::theme::emoji::Emojis;
 use bluez_message::view::theme::icons::Icon;
 use bluez_message::view::theme::{self, Palette, size};
+use bluez_message::view::widget::emoji::Emojis;
 use bluez_message::view::widget::preview::Previews;
+use bluez_message::view::widget::{self as w, right_of};
 use eframe::egui::{self, CentralPanel, Frame, Key, Margin, Panel};
 use tokio::sync::mpsc::UnboundedSender;
 

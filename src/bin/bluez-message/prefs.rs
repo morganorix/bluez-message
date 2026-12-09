@@ -11,7 +11,7 @@ use bluez_message::model::protocol::Cmd;
 use bluez_message::model::settings::{QUICK_REPLIES_MAX, QUICK_REPLY_LEN, RETENTIONS, Settings, TextSize, clean_reply};
 use bluez_message::model::state::Prefs;
 use bluez_message::t;
-use bluez_message::view::component::widgets as w;
+use bluez_message::view::widget as w;
 use bluez_message::view::theme::icons::Icon;
 use bluez_message::view::theme::{CORNER, Palette, font, size};
 use eframe::egui::{self, Key, ScrollArea};
