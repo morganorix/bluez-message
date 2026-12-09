@@ -1,0 +1,86 @@
+//! Commands sent by the clients to the daemon.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::address::BtAddr;
+use crate::model::settings::Settings;
+
+use super::{ConvFlags, Cursor, Item};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Cmd {
+    Send { to: String, text: String },
+    Answer,
+    Hangup,
+    /// Rejects the ringing call or the second call.
+    Reject,
+    /// Puts the current call on hold and takes the second one.
+    HoldAnswer,
+    /// Switches between the current call and the one on hold.
+    Swap,
+    /// Dials a number from the iPhone.
+    Dial { number: String },
+    /// Mutes or unmutes the PC microphone: handled by the daemon, not by the engine.
+    Mute,
+    /// Conversation read up to `until` (MAP timestamp): recorded by the daemon, not by the engine.
+    MarkRead { key: String, until: String },
+    /// Removes an item (`item`) or the whole conversation from the local history: handled by the daemon.
+    Delete { key: String, item: Option<Item> },
+    /// App settings: handled by the daemon.
+    Settings { settings: Settings },
+    /// Restarts the iPhone's Bluetooth link (Disconnect + Connect): handled by the daemon.
+    Reconnect,
+    /// Switches iPhone (paired device): the daemon stores the address and restarts.
+    SetDevice { addr: BtAddr },
+    /// Permanently erases the SMS deleted from the app: handled by the daemon.
+    PurgeHidden,
+    /// Clears the local history: handled by the daemon.
+    ClearHistory,
+    /// Brings the window forward (started if closed), on the conversation with `number` if any: handled by the daemon.
+    Open {
+        #[serde(default)]
+        number: Option<String>,
+    },
+    /// Sent by the main window once connected: it receives [`Out::Open`] from then on. Handled by the daemon.
+    Window,
+    /// Powers the Bluetooth adapter on or off: handled by the daemon (setup).
+    Powered { on: bool },
+    /// Starts or stops the search for nearby devices: handled by the daemon (setup).
+    Discover { on: bool },
+    /// Pairs a device (then trusts and connects it): handled by the daemon (setup).
+    Pair { addr: BtAddr },
+    /// Answer to the pending passkey confirmation ([`Out::Confirm`]): handled by the daemon (setup).
+    Confirm { ok: bool },
+    /// Connects a paired device: handled by the daemon (setup).
+    Connect { addr: BtAddr },
+    /// Removes a paired device from BlueZ (not the one in use): handled by the daemon.
+    Forget { addr: BtAddr },
+    /// Searches the SMS of the history (accents and case ignored), newest first, page after `before`:
+    /// handled by the daemon, answered to the requester only ([`Out::Hits`]).
+    Search {
+        query: String,
+        #[serde(default)]
+        before: Option<Cursor>,
+    },
+    /// SMS of conversation `key` older than `before`, at most `limit` ([`MAX_OLDER`]): handled by the daemon,
+    /// answered to the requester only ([`Out::Older`]).
+    Older { key: String, before: Cursor, limit: u32 },
+    /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conv`].
+    ConvFlags { key: String, #[serde(flatten)] flags: ConvFlags },
+    /// Writes the history (conversation `key`, or all of it) to a JSON file of the download folder:
+    /// handled by the daemon, answered to the requester only ([`Out::Exported`]).
+    Export {
+        #[serde(default)]
+        key: Option<String>,
+    },
+    Quit,
+}
+
+impl Cmd {
+    /// Command for the adapter and pairing (`setup::Setup`), available without a configured device.
+    #[must_use]
+    pub fn is_setup(&self) -> bool {
+        matches!(self, Self::Powered { .. } | Self::Discover { .. } | Self::Pair { .. } | Self::Confirm { .. } | Self::Connect { .. })
+    }
+}
