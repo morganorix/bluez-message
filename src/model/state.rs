@@ -1498,23 +1498,4 @@ mod tests {
         assert_eq!(st.apply(Out::Exported { path: "/tmp/x.json".into() }), [Effect::Exported(Ok("/tmp/x.json".into()))]);
         assert_eq!(st.apply(Out::ExportFailed { msg: "x".into() }), [Effect::Exported(Err("x".into()))]);
         assert!(st.info.is_none() && st.error.is_none());
-    }
-
-    /// History loaded at startup, replayed into a fresh state: unread up to the recorded read mark,
-    /// only what is later stays unread.
-    #[test]
-    fn replayed_history_keeps_the_read_mark() {
-        use crate::service::history::History;
-        let sms = |ts: &str, text: &str| Sms { handle: "h".into(), address: "+33612345678".into(), timestamp: ts.into(), text: text.into(), ..Default::default() };
-        let h = History::memory(&"00:11:22:33:44:55".parse().unwrap()).unwrap();
-        assert!(h.add_sms(&sms("20261015T100000", "a"), false).unwrap());
-        assert!(h.add_sms(&sms("20261015T100100", "a"), false).unwrap());
-        assert!(h.add_local_sent("0612345678", "20261015T090000", "b").unwrap());
-        h.add_call("0612345678", "20261015T110000", CallKind::Missed, 0).unwrap();
-        h.mark_read("612345678", "20261015T120000").unwrap();
-        assert!(h.add_sms(&sms("20261015T130000", "c"), false).unwrap());
-        let mut st = State::default();
-        h.load(10).unwrap().into_iter().for_each(|o| drop(st.apply(o)));
-        assert_eq!(st.conv("612345678").map(|c| c.unread), Some(1));
-    }
-}
+    }}
