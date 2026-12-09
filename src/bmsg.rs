@@ -1,4 +1,4 @@
-//! bMessage (MAP) encoder for `SMS_GSM`.
+//! bMessage (MAP) encoder for `SMS_GSM`, and reader of a received message's body.
 
 use crate::error::{Error, Result};
 
@@ -15,6 +15,12 @@ pub fn validate_number(n: &str) -> Result<&str> {
     }
 }
 
+/// Line that [`sanitize_body`] indents: it would read as structure (`BEGIN:`/`END:`, spaces before ignored).
+fn is_structural(l: &str) -> bool {
+    let l = l.trim_start().to_ascii_uppercase();
+    l.starts_with("END:") || l.starts_with("BEGIN:")
+}
+
 /// Neutralises the format's structural sequences: the body must not
 /// be able to contain an `END:MSG`/`END:BBODY` line, nor stray CR/LF.
 fn sanitize_body(text: &str) -> String {
@@ -22,9 +28,7 @@ fn sanitize_body(text: &str) -> String {
         .replace('\r', "\n")
         .split('\n')
         .map(|l| {
-            if l.trim_start().to_ascii_uppercase().starts_with("END:")
-                || l.trim_start().to_ascii_uppercase().starts_with("BEGIN:")
-            {
+            if is_structural(l) {
                 format!(" {l}")
             } else {
                 l.to_owned()
@@ -50,9 +54,34 @@ pub fn encode_sms(to: &str, text: &str) -> Result<String> {
     ))
 }
 
+/// Text of a bMessage returned by `GetMessage`: the lines between `BEGIN:MSG` and the last `END:MSG`
+/// of the body, joined with `\n`, the space added by [`sanitize_body`] removed (the text typed comes
+/// back as typed). `None` if the body is missing or unterminated (incomplete file).
+#[must_use]
+pub fn decode_body(bmsg: &str) -> Option<String> {
+    let lines: Vec<&str> = bmsg.lines().map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let start = lines.iter().position(|l| *l == "BEGIN:MSG")?;
+    let end = lines.iter().rposition(|l| *l == "END:MSG").filter(|&e| e > start)?;
+    let body: Vec<&str> = lines[start + 1..end].iter().map(|l| l.strip_prefix(' ').filter(|_| is_structural(l)).unwrap_or(l)).collect();
+    Some(body.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decodes_body() {
+        let m = "BEGIN:BMSG\r\nVERSION:1.0\r\nSTATUS:READ\r\nTYPE:SMS_GSM\r\nBEGIN:VCARD\r\nVERSION:2.1\r\nTEL:+33600000001\r\nEND:VCARD\r\n\
+                 BEGIN:BENV\r\nBEGIN:BBODY\r\nCHARSET:UTF-8\r\nLENGTH:44\r\nBEGIN:MSG\r\nLigne 1 é\r\n\r\nLigne 3\r\nEND:MSG\r\nEND:BBODY\r\nEND:BENV\r\nEND:BMSG\r\n";
+        assert_eq!(decode_body(m).as_deref(), Some("Ligne 1 é\n\nLigne 3"));
+        // Our own encoding reads back as typed (round trip, indentation of structural lines removed).
+        for text in ["a\nEND:MSG\nb", "x\n  begin:vcard\nfin"] {
+            assert_eq!(decode_body(&encode_sms("+33712345601", text).unwrap()).as_deref(), Some(text));
+        }
+        assert_eq!(decode_body("BEGIN:BMSG\r\nBEGIN:MSG\r\ntronqué"), None, "unterminated");
+        assert_eq!(decode_body("BEGIN:BMSG\r\nEND:BMSG\r\n"), None, "no body");
+    }
 
     #[test]
     fn length_is_utf8_bytes() {

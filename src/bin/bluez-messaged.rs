@@ -12,7 +12,7 @@ use bluez_message::addr::BtAddr;
 use bluez_message::app::notify;
 use bluez_message::app::state::{Effect, Phase, State, phone_reads, sms_peer};
 use bluez_message::config;
-use bluez_message::engine::{Cmd, ConvFlags, Engine, Item, Nudge, Out, Profile};
+use bluez_message::engine::{Cmd, ConvFlags, Engine, Item, KnownFull, Nudge, Out, Profile};
 use bluez_message::error::{Channel, Error, Field, Refusal, Result, Store};
 use bluez_message::history::History;
 use bluez_message::reads::{Job, Reads};
@@ -115,7 +115,7 @@ async fn run(args: Args) -> Result<Exit> {
     let (dev, mut events) = if let Some(addr) = addr {
         let history = open_history(&addr)?;
         let reads = Reads::spawn(history.reader()?);
-        let (engine, events) = Engine::start(&addr, Duration::from_secs(args.interval));
+        let (engine, events) = Engine::start_with(&addr, Duration::from_secs(args.interval), known_full(&history)?);
         (Some(Linked { addr, history, reads, engine }), Some(events))
     } else {
         tracing::info!("no device configured: setup mode");
@@ -211,6 +211,19 @@ fn open_history(addr: &BtAddr) -> Result<History> {
             tracing::error!("history {}: {e}; in-memory history for this session", db.display());
             History::memory(addr)
         })
+}
+
+/// Check of the MAP engine: full text of a cut SMS useless to fetch ([`History`]'s `full_unneeded`; own
+/// read connection, the writes of the daemon loop are not blocked). A read error counts as "useful".
+fn known_full(history: &History) -> Result<KnownFull> {
+    let reader = std::sync::Mutex::new(history.reader()?);
+    Ok(Box::new(move |sms, sent| {
+        let Ok(r) = reader.lock() else { return false };
+        r.full_unneeded(sms, sent).unwrap_or_else(|e| {
+            tracing::warn!("history (full text): {e}");
+            false
+        })
+    }))
 }
 
 /// What exists only once a device is configured.
@@ -410,7 +423,7 @@ impl Daemon {
     async fn on_request(&mut self, cmd: Cmd, reply: Option<mpsc::Sender<Out>>) -> Option<Exit> {
         let res = match cmd {
             Cmd::Mute => self.mute().await,
-            Cmd::MarkRead { key, until } => self.mark_read(key, until),
+            Cmd::MarkRead { key, until } => self.read_on_pc(key, until),
             cmd @ Cmd::Dial { .. } => self.dial(cmd),
             Cmd::Delete { key, item } => self.delete(key, item),
             Cmd::ConvFlags { key, flags } => self.set_conv(key, flags),
@@ -474,6 +487,17 @@ impl Daemon {
             tracing::warn!("history (read): {e}");
         }
         self.apply_publish(Out::Read { key, until });
+        Ok(())
+    }
+
+    /// Conversation read in a window: recorded, then marked read on the iPhone too. Read marks coming
+    /// from the iPhone ([`Daemon::on_flags`]) do not go back to it.
+    fn read_on_pc(&mut self, key: String, until: String) -> Result<()> {
+        let (k, u) = (key.clone(), until.clone());
+        self.mark_read(key, until)?;
+        if let Some(dev) = self.dev.as_ref() {
+            dev.engine.mark_read_on_phone(k, u, self.state.home());
+        }
         Ok(())
     }
 

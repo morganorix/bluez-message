@@ -1,7 +1,7 @@
 //! MAP + calls engine (PipeWire Telephony) shared by the daemon (`serve`) and the interface (`bluez-message`):
 //! commands come in through [`Engine::submit`], [`Out`] events go out through a channel.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +16,8 @@ use crate::bmsg;
 use crate::error::{Error, Field, Queue, Result};
 use crate::hfp::{HfCmd, HfEvent};
 use crate::map::{self, Folder, MapClient, Sms};
+use crate::numbering::{self, Id};
+use crate::phone::sms_peer;
 use crate::settings::Settings;
 use crate::telephony;
 use crate::t;
@@ -459,6 +461,93 @@ pub fn parse_cmd(line: &str) -> Result<Cmd> {
     Ok(cmd)
 }
 
+/// `true` if fetching the full text of a cut SMS (`bool`: sent) is useless (history holds it in full,
+/// or would not keep it): the preview is published as is.
+pub type KnownFull = Box<dyn Fn(&Sms, bool) -> bool + Send + Sync>;
+
+/// Attempts to fetch the full text of one SMS per daemon run: a message that keeps failing (stuck
+/// transfer, size counted otherwise) no longer delays each session.
+const FULL_TRIES: u8 = 2;
+/// Attempts to mark a conversation read on the iPhone before giving up.
+const MARK_TRIES: u8 = 3;
+
+/// Conversation read on the PC, to be marked read on the iPhone.
+struct Mark {
+    /// Latest MAP timestamp read.
+    until: String,
+    /// Country the numbers are read with (grouping key).
+    home: Option<Id>,
+    failures: u8,
+}
+
+/// Read marks waiting for the MAP session, one per conversation (the latest wins): kept while the
+/// iPhone is away, applied after each inbox listing.
+#[derive(Default)]
+struct Marks {
+    pending: std::sync::Mutex<HashMap<String, Mark>>,
+    /// Shortens the wait of the session: the mark is applied at once.
+    wake: Notify,
+}
+
+impl Marks {
+    fn add(&self, key: String, until: String, home: Option<Id>) {
+        if let Ok(mut p) = self.pending.lock() {
+            match p.get_mut(&key) {
+                Some(m) if m.until >= until => {}
+                _ => {
+                    p.insert(key, Mark { until, home, failures: 0 });
+                }
+            }
+        }
+        self.wake.notify_one();
+    }
+
+    /// Marks read on the phone what is pending, from the inbox just listed; a failed mark is retried
+    /// at the next listing, [`MARK_TRIES`] times at most.
+    async fn apply(&self, client: &MapClient, inbox: &[Sms]) {
+        let todo: Vec<(String, String, Vec<String>)> = match self.pending.lock() {
+            Ok(p) => p.iter().map(|(k, m)| (k.clone(), m.until.clone(), unread_up_to(inbox, k, &m.until, m.home))).collect(),
+            Err(_) => return,
+        };
+        for (key, until, handles) in todo {
+            let r = if handles.is_empty() { Ok(()) } else { client.mark_read(&handles).await };
+            let Ok(mut p) = self.pending.lock() else { return };
+            match r {
+                Ok(()) => {
+                    if !handles.is_empty() {
+                        tracing::info!(messages = handles.len(), "read on the PC: marked read on the phone");
+                    }
+                    // A later mark that arrived meanwhile stays.
+                    if p.get(&key).is_some_and(|m| m.until == until) {
+                        p.remove(&key);
+                    }
+                }
+                Err(e) => {
+                    let gave_up = p.get_mut(&key).is_none_or(|m| {
+                        m.failures += 1;
+                        m.failures >= MARK_TRIES
+                    });
+                    if gave_up {
+                        p.remove(&key);
+                    }
+                    tracing::warn!(gave_up, "read mark not sent to the phone: {e}");
+                }
+            }
+        }
+    }
+}
+
+/// Handles of the unread messages of conversation `key` dated `until` at most (timestamps compared
+/// without their zone, as listed by the phone).
+fn unread_up_to(items: &[Sms], key: &str, until: &str, home: Option<Id>) -> Vec<String> {
+    let until = until.get(..15).unwrap_or(until);
+    items
+        .iter()
+        .filter(|m| !m.read && m.timestamp.get(..15).unwrap_or(&m.timestamp) <= until && numbering::key(sms_peer(m, false).0, home) == key)
+        .map(|m| m.handle.clone())
+        .collect()
+}
+
 /// Wake-up of the MAP session waiting to reconnect (iPhone is back).
 #[derive(Clone, Default)]
 pub struct Nudge(Arc<Notify>);
@@ -472,6 +561,7 @@ impl Nudge {
 
 pub struct Engine {
     send_tx: mpsc::Sender<(String, String)>,
+    marks: Arc<Marks>,
     nudge: Nudge,
     hf_tx: mpsc::Sender<HfCmd>,
     map_task: JoinHandle<()>,
@@ -479,9 +569,15 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Starts the MAP and HFP tasks; to be called inside a tokio runtime.
+    /// Starts the MAP and HFP tasks; to be called inside a tokio runtime. Cut SMS are always fetched in full.
     #[must_use]
     pub fn start(addr: &BtAddr, interval: Duration) -> (Self, mpsc::UnboundedReceiver<Out>) {
+        Self::start_with(addr, interval, Box::new(|_, _| false))
+    }
+
+    /// [`Engine::start`], a cut SMS being fetched in full only if `known_full` says the history lacks it.
+    #[must_use]
+    pub fn start_with(addr: &BtAddr, interval: Duration, known_full: KnownFull) -> (Self, mpsc::UnboundedReceiver<Out>) {
         let addr = addr.clone();
         // Unbounded on purpose: telephony callbacks are synchronous (no back-pressure possible without
         // losing call events), producers are bounded by the phone's folders and the owner drains it continuously.
@@ -490,7 +586,9 @@ impl Engine {
         let (hf_tx, hf_rx) = mpsc::channel(8);
 
         let nudge = Nudge::default();
-        let map_task = tokio::spawn(map_loop(addr.clone(), interval, send_rx, out_tx.clone(), nudge.clone()));
+        let marks = Arc::new(Marks::default());
+        let map = Map { interval, out: out_tx.clone(), nudge: nudge.clone(), known_full, marks: marks.clone() };
+        let map_task = tokio::spawn(map_loop(addr.clone(), send_rx, map));
         let hfp_task = tokio::spawn(async move {
             let (out, warn) = (out_tx.clone(), out_tx.clone());
             let mut hf_rx = hf_rx;
@@ -516,7 +614,7 @@ impl Engine {
                 tokio::time::sleep(backoff.next()).await;
             }
         });
-        (Self { send_tx, nudge, hf_tx, map_task, hfp_task }, out_rx)
+        (Self { send_tx, marks, nudge, hf_tx, map_task, hfp_task }, out_rx)
     }
 
     /// Forwards a command (non-blocking). `Quit` is for the caller to handle via [`Engine::shutdown`].
@@ -559,6 +657,12 @@ impl Engine {
         }
     }
 
+    /// Marks read on the iPhone the unread messages of conversation `key` up to `until` (MAP
+    /// timestamp): at once if the MAP session is open, otherwise once it is back (while the daemon runs).
+    pub fn mark_read_on_phone(&self, key: String, until: String, home: Option<Id>) {
+        self.marks.add(key, until, home);
+    }
+
     /// MAP session wake-up handle, for link monitoring.
     #[must_use]
     pub fn nudger(&self) -> Nudge {
@@ -581,10 +685,29 @@ impl Engine {
     }
 }
 
+/// What the MAP task works with, besides the sends.
+struct Map {
+    interval: Duration,
+    out: UnboundedSender<Out>,
+    nudge: Nudge,
+    known_full: KnownFull,
+    marks: Arc<Marks>,
+}
+
+/// State of the MAP task kept across sessions.
+#[derive(Default)]
+struct Memory {
+    /// Handles already listed, per folder ([`FOLDERS`]).
+    seen: [Option<HashSet<String>>; 2],
+    /// Failed fetches of a full text, per handle (see [`FULL_TRIES`]).
+    full_failures: HashMap<String, u8>,
+}
+
 /// MAP session kept open: initial state, then polling and sends; reconnection with backoff.
 /// The link state is emitted only when it changes.
-async fn map_loop(addr: BtAddr, interval: Duration, mut sends: mpsc::Receiver<(String, String)>, out: UnboundedSender<Out>, nudge: Nudge) {
-    let mut seen: [Option<HashSet<String>>; 2] = [None, None];
+async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map: Map) {
+    let Map { out, nudge, .. } = &map;
+    let mut mem = Memory::default();
     let mut backoff = Backoff::new();
     let mut last: Option<bool> = None;
     let set_up = |last: &mut Option<bool>, up: bool| {
@@ -598,14 +721,14 @@ async fn map_loop(addr: BtAddr, interval: Duration, mut sends: mpsc::Receiver<(S
             Err(e) => {
                 tracing::warn!("MAP: {e}");
                 set_up(&mut last, false);
-                if wait_or_refuse(&mut sends, &mut backoff, &out, &nudge).await { return; }
+                if wait_or_refuse(&mut sends, &mut backoff, out, nudge).await { return; }
             }
             Ok(client) => {
                 set_up(&mut last, true);
                 // Wake-up emitted during the connection: already satisfied, must not shorten the next backoff.
                 let _ = nudge.0.notified().now_or_never();
                 let started = tokio::time::Instant::now();
-                let r = session(&client, &mut seen, interval, &mut sends, &out).await;
+                let r = session(&client, &mut mem, &mut sends, &map).await;
                 let _ = client.close().await;
                 match r {
                     Ok(()) => return, // send channel closed: stop
@@ -616,7 +739,7 @@ async fn map_loop(addr: BtAddr, interval: Duration, mut sends: mpsc::Receiver<(S
                         if started.elapsed() >= BACKOFF_MAX {
                             backoff.reset();
                         }
-                        if wait_or_refuse(&mut sends, &mut backoff, &out, &nudge).await { return; }
+                        if wait_or_refuse(&mut sends, &mut backoff, out, nudge).await { return; }
                     }
                 }
             }
@@ -646,15 +769,10 @@ async fn wait_or_refuse(sends: &mut mpsc::Receiver<(String, String)>, backoff: &
     }
 }
 
-async fn session(
-    client: &MapClient,
-    seen: &mut [Option<HashSet<String>>; 2],
-    interval: Duration,
-    sends: &mut mpsc::Receiver<(String, String)>,
-    out: &UnboundedSender<Out>,
-) -> Result<()> {
+async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receiver<(String, String)>, map: &Map) -> Result<()> {
+    let out = &map.out;
     loop {
-        for (folder, seen) in FOLDERS.into_iter().zip(seen.iter_mut()) {
+        for (folder, i) in FOLDERS.into_iter().zip(0..) {
             // iOS exposes an empty or unstable `sent`: its failure does not interrupt the session.
             let all = match client.list(folder).await {
                 Ok(all) => all,
@@ -666,25 +784,26 @@ async fn session(
             };
             // After the SMS: the read marks apply to conversations already known.
             let flags = (!folder.is_sent()).then(|| all.clone());
-            match seen.as_mut() {
+            let (new, list) = match mem.seen[i].as_mut() {
                 None => {
-                    *seen = Some(all.iter().map(|m| m.handle.clone()).collect());
-                    for sms in all {
-                        let _ = out.send(Out::Sms { sms, folder, new: false });
-                    }
+                    mem.seen[i] = Some(all.iter().map(|m| m.handle.clone()).collect());
+                    (false, all)
                 }
-                Some(s) => {
-                    for sms in map::new_messages(s, all) {
-                        let _ = out.send(Out::Sms { sms, folder, new: true });
-                    }
-                }
+                Some(s) => (true, map::new_messages(s, all)),
+            };
+            for sms in list {
+                let sms = complete(client, sms, folder, map, &mut mem.full_failures).await;
+                let _ = out.send(Out::Sms { sms, folder, new });
             }
             if let Some(items) = flags {
+                map.marks.apply(client, &items).await;
                 let _ = out.send(Out::Flags { items });
             }
         }
         tokio::select! {
-            () = tokio::time::sleep(interval) => {}
+            () = tokio::time::sleep(map.interval) => {}
+            // A conversation read on the PC: listed again at once, the mark applied after the listing.
+            () = map.marks.wake.notified() => {}
             s = sends.recv() => match s {
                 None => return Ok(()),
                 Some((to, text)) => {
@@ -698,9 +817,61 @@ async fn session(
     }
 }
 
+/// `sms` with its full text if the listing cut it and the history lacks it; on failure the preview
+/// is kept (and logged), the SMS is published anyway, and the fetch is tried again at most
+/// [`FULL_TRIES`] times in all (`failures`).
+async fn complete(client: &MapClient, mut sms: Sms, folder: Folder, map: &Map, failures: &mut HashMap<String, u8>) -> Sms {
+    if !sms.is_cut() || failures.get(&sms.handle).is_some_and(|&n| n >= FULL_TRIES) || (map.known_full)(&sms, folder.is_sent()) {
+        return sms;
+    }
+    let started = std::time::Instant::now();
+    match client.full_text(&sms).await {
+        Ok(Some(text)) => {
+            tracing::info!(bytes = text.len(), ms = started.elapsed().as_millis(), "MAP: full text of a cut SMS fetched");
+            failures.remove(&sms.handle);
+            sms.text = text;
+        }
+        Ok(None) => {}
+        Err(e) => {
+            let n = failures.entry(sms.handle.clone()).or_default();
+            *n += 1;
+            tracing::warn!(attempt = *n, of = FULL_TRIES, "MAP: full text not fetched, preview kept: {e}");
+        }
+    }
+    sms
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_marks_keep_the_latest_per_conversation() {
+        let marks = Marks::default();
+        marks.add("a".into(), "20261015T110000".into(), None);
+        marks.add("a".into(), "20261015T100000".into(), None);
+        marks.add("b".into(), "20261015T090000".into(), None);
+        let p = marks.pending.lock().unwrap();
+        assert_eq!(p.len(), 2, "one per conversation");
+        assert_eq!(p["a"].until, "20261015T110000", "an older mark does not move it back");
+    }
+
+    #[test]
+    fn picks_unread_of_the_conversation_up_to_the_mark() {
+        let m = |handle: &str, addr: &str, ts: &str, read: bool| Sms { handle: handle.into(), address: addr.into(), timestamp: ts.into(), read, ..Sms::default() };
+        let items = [
+            m("a", "+33612345678", "20261015T100000", false),
+            m("b", "06 12 34 56 78", "20261015T110000", false),
+            m("c", "+33612345678", "20261015T090000", true),
+            m("d", "+33612345678", "20261015T120000", false),
+            m("e", "+33700000000", "20261015T100000", false),
+        ];
+        let fr = Some(Id::FR);
+        let key = numbering::key("+33612345678", fr);
+        assert_eq!(unread_up_to(&items, &key, "20261015T110000+0100", fr), ["a", "b"], "same number written differently, zone ignored");
+        assert!(unread_up_to(&items, &key, "20261015T080000", fr).is_empty());
+        assert!(unread_up_to(&items, "autre", "20261015T230000", fr).is_empty());
+    }
 
     #[test]
     fn parse_valid_commands() {

@@ -23,6 +23,7 @@ trait Client {
 trait Transfer {
     #[zbus(property)]
     fn status(&self) -> zbus::Result<String>;
+    fn cancel(&self) -> zbus::Result<()>;
 }
 
 /// OBEX session opened to the iPhone for a profile (`map`, `pbap`).
@@ -79,6 +80,11 @@ impl Session {
                 status = c.get().await.map_err(|_| Error::TransferFailed)?;
             }
         };
-        tokio::time::timeout(max, done).await.map_err(|_| Error::TransferTimeout)?
+        let r = tokio::time::timeout(max, done).await;
+        if r.is_err() {
+            // Abandoned: stopped on the obexd side too, so that the next request does not find it busy.
+            let _ = tokio::time::timeout(Duration::from_secs(2), transfer.cancel()).await;
+        }
+        r.map_err(|_| Error::TransferTimeout)?
     }
 }
