@@ -903,8 +903,11 @@ fn backup(db: &Connection, path: Option<&Path>, suffix: &str) -> crate::error::R
         Ok(())
     };
     let done = copy();
-    if done.is_err() {
-        let _ = std::fs::remove_file(&bak);
+    if done.is_err()
+        && let Err(e) = std::fs::remove_file(&bak)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        tracing::warn!("partial history backup not removed: {e}");
     }
     done
 }
