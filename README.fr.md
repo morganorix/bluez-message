@@ -399,7 +399,8 @@ src/
 │   ├── bluez-messaged.rs        démon : moteur, notifications, historique, socket, surveillance de la liaison
 │   ├── bluez-message/           fenêtre principale (ui, convs, thread, composer, prefs, assistant de configuration)
 │   └── bluez-msg-call/          fenêtre d'appel
-├── engine.rs            moteur partagé : interrogation MAP, envoi, appels (commandes Cmd / événements Out)
+├── model/               types partagés : protocole démon ↔ clients (commandes Cmd / événements Out), SMS, événements d'appel
+├── engine.rs            moteur partagé : interrogation MAP, envoi, appels
 ├── map.rs, obex.rs      client MAP via bluez-obex (D-Bus)
 ├── bmsg.rs              encodage/décodage bMessage (SMS)
 ├── pbap.rs              contacts (vCard)

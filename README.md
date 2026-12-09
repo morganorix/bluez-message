@@ -400,7 +400,8 @@ src/
 │   ├── bluez-messaged.rs        daemon: engine, notifications, history, socket, link watch
 │   ├── bluez-message/           main window (ui, convs, thread, composer, prefs, setup assistant)
 │   └── bluez-msg-call/          call window
-├── engine.rs            shared engine: MAP polling, sending, calls (Cmd commands / Out events)
+├── model/               shared types: daemon ↔ clients protocol (Cmd commands / Out events), SMS, call events
+├── engine.rs            shared engine: MAP polling, sending, calls
 ├── map.rs, obex.rs      MAP client over bluez-obex (D-Bus)
 ├── bmsg.rs              bMessage encoding/decoding (SMS)
 ├── pbap.rs              contacts (vCard)
