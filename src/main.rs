@@ -7,7 +7,9 @@ use futures_util::StreamExt;
 use bluez_message::addr::BtAddr;
 use bluez_message::error::Result;
 use bluez_message::serve::emit;
-use bluez_message::{hfp, i18n, map::{Folder, MapClient}, t};
+use bluez_message::model::call::HfEvent;
+use bluez_message::model::sms::Folder;
+use bluez_message::{hfp, i18n, map::MapClient, t};
 
 #[derive(Parser)]
 #[command(about = "iPhone SMS/call relay over Bluetooth (MAP + HFP)")]
@@ -117,8 +119,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             let (tx, rx) = tokio::sync::mpsc::channel(4);
             let run = hfp::run(&addr, rx, |ev| {
                 match ev {
-                    hfp::HfEvent::Clip { number } => tracing::info!(number = %hfp::mask(number), "CLIP"),
-                    hfp::HfEvent::IncomingCall if answer => { let _ = tx.try_send(hfp::HfCmd::Answer); }
+                    HfEvent::Clip { number } => tracing::info!(number = %hfp::mask(number), "CLIP"),
+                    HfEvent::IncomingCall if answer => { let _ = tx.try_send(hfp::HfCmd::Answer); }
                     _ => {}
                 }
                 let _ = emit(ev);

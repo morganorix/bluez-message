@@ -14,7 +14,8 @@ use zbus::{Connection, MatchRule, Message, MessageStream, OwnedObjectPath, Owned
 use crate::addr::BtAddr;
 use crate::bluez::prop_str;
 use crate::error::{Error, Result};
-use crate::hfp::{HfCmd, HfEvent, Indicator, mask};
+use crate::hfp::{HfCmd, mask};
+use crate::model::call::{HfEvent, Indicator};
 use crate::phone::clean;
 use crate::t;
 

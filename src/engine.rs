@@ -14,8 +14,10 @@ use tokio::task::JoinHandle;
 use crate::addr::BtAddr;
 use crate::bmsg;
 use crate::error::{Error, Field, Queue, Result};
-use crate::hfp::{HfCmd, HfEvent};
-use crate::map::{self, Folder, MapClient, Sms};
+use crate::hfp::HfCmd;
+use crate::map::{self, MapClient};
+use crate::model::call::HfEvent;
+use crate::model::sms::{Folder, Sms};
 use crate::numbering::{self, Id};
 use crate::phone::sms_peer;
 use crate::settings::Settings;
@@ -1036,7 +1038,7 @@ mod tests {
     /// One value of every command and published event, with its exact JSON: the wire format between
     /// the daemon and its clients must not change when these types move.
     fn wire_samples() -> (Vec<Cmd>, Vec<Out>) {
-        use crate::hfp::Indicator;
+        use crate::model::call::Indicator;
         let addr: BtAddr = "AA:BB:CC:DD:EE:FF".parse().unwrap();
         let settings = Settings { quick_replies: vec!["r".into()], ..Settings::default() };
         let cursor = Cursor { ts: "20261015T100000".into(), id: 7 };

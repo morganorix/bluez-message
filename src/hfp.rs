@@ -3,13 +3,13 @@
 use std::collections::HashMap;
 use std::os::fd::{AsRawFd, OwnedFd};
 
-use serde::{Deserialize, Serialize};
 use tokio::io::unix::AsyncFd;
 use tokio::sync::mpsc;
 use zbus::{Connection, ObjectPath, OwnedVariant, Variant, interface, proxy};
 
 use crate::addr::BtAddr;
 use crate::error::{Error, Result};
+use crate::model::call::{HfEvent, Indicator};
 use crate::phone::clean;
 use crate::t;
 
@@ -18,82 +18,6 @@ const PROFILE_PATH: &str = "/org/bluez_message/hfp";
 
 /// SLC initialisation sequence; each command is sent after the previous one's `OK`.
 const SLC: [&str; 5] = ["AT+BRSF=4", "AT+CIND=?", "AT+CIND?", "AT+CMER=3,0,0,1", "AT+CLIP=1"];
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum HfEvent {
-    Connected,
-    Disconnected,
-    SlcReady,
-    Ring,
-    Clip { number: String },
-    Indicator { name: Indicator, value: u8 },
-    IncomingCall,
-    /// Secondary calls (Telephony only): `hold` if the main call is itself on hold;
-    /// `held` another call put on hold, `waiting` a second ringing call (empty number if hidden).
-    Lines { hold: bool, held: Option<String>, waiting: Option<String> },
-    Error,
-}
-
-/// `+CIND`/`+CIEV` indicator; serialised under its HFP name (`call`, `callsetup`…), unknown name kept as is.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "String", into = "String")]
-pub enum Indicator {
-    Service,
-    Call,
-    CallSetup,
-    CallHeld,
-    Signal,
-    Roam,
-    BattChg,
-    Other(String),
-}
-
-impl Indicator {
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Service => "service",
-            Self::Call => "call",
-            Self::CallSetup => "callsetup",
-            Self::CallHeld => "callheld",
-            Self::Signal => "signal",
-            Self::Roam => "roam",
-            Self::BattChg => "battchg",
-            Self::Other(s) => s,
-        }
-    }
-}
-
-impl From<&str> for Indicator {
-    fn from(s: &str) -> Self {
-        match s {
-            "service" => Self::Service,
-            "call" => Self::Call,
-            "callsetup" => Self::CallSetup,
-            "callheld" => Self::CallHeld,
-            "signal" => Self::Signal,
-            "roam" => Self::Roam,
-            "battchg" => Self::BattChg,
-            _ => Self::Other(s.to_owned()),
-        }
-    }
-}
-
-impl From<String> for Indicator {
-    fn from(s: String) -> Self {
-        Self::from(s.as_str())
-    }
-}
-
-impl From<Indicator> for String {
-    fn from(i: Indicator) -> Self {
-        match i {
-            Indicator::Other(s) => s,
-            i => i.as_str().to_owned(),
-        }
-    }
-}
 
 /// AT protocol state machine, no I/O (testable).
 #[derive(Default)]
@@ -397,18 +321,6 @@ mod tests {
             evs,
             [HfEvent::IncomingCall, HfEvent::Indicator { name: Indicator::CallSetup, value: 1 }]
         );
-    }
-
-    #[test]
-    fn indicator_names_round_trip() {
-        for n in ["service", "call", "callsetup", "callheld", "signal", "roam", "battchg", "call_setup"] {
-            let i = Indicator::from(n);
-            assert_eq!(i.as_str(), n);
-            assert_eq!(serde_json::to_string(&i).unwrap(), format!("\"{n}\""));
-        }
-        assert_eq!(Indicator::from("callheld"), Indicator::CallHeld);
-        let ev: HfEvent = serde_json::from_str(r#"{"type":"indicator","name":"call","value":1}"#).unwrap();
-        assert_eq!(ev, HfEvent::Indicator { name: Indicator::Call, value: 1 });
     }
 
     #[test]

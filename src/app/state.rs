@@ -8,8 +8,8 @@ use std::time::Instant;
 use crate::addr::BtAddr;
 use crate::engine::{CallKind, Cmd, ConvFlags, Cursor, Device, Hit, Item, MAX_QUERY, Nearby, Out, Profile};
 use crate::history::SENT_ECHO_SECS;
-use crate::hfp::{HfEvent, Indicator};
-use crate::map::Sms;
+use crate::model::call::{HfEvent, Indicator};
+use crate::model::sms::Sms;
 use crate::numbering::{self, Id};
 use crate::phone::{Query, fold};
 use crate::settings::Settings;
@@ -981,7 +981,7 @@ pub fn phone_reads(items: &[Sms], home: Option<Id>) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::Folder;
+    use crate::model::sms::Folder;
 
     fn inbox(addr: &str, ts: &str, read: bool) -> Sms {
         Sms { address: addr.into(), timestamp: ts.into(), read, ..Default::default() }

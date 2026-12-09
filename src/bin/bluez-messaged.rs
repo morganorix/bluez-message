@@ -15,8 +15,8 @@ use bluez_message::config;
 use bluez_message::engine::{Cmd, ConvFlags, Engine, Item, KnownFull, Nudge, Out, Profile};
 use bluez_message::error::{Channel, Error, Field, Refusal, Result, Store};
 use bluez_message::history::History;
+use bluez_message::model::sms::Sms;
 use bluez_message::reads::{Job, Reads};
-use bluez_message::map::Sms;
 use bluez_message::settings::Settings;
 use bluez_message::setup::Setup;
 use bluez_message::{bluez, i18n, ipc, numbering, pbap, t};
@@ -1267,7 +1267,7 @@ mod tests {
 
     #[test]
     fn received_sms_follows_conversation_flags() {
-        use bluez_message::map::Folder;
+        use bluez_message::model::sms::Folder;
         let sms = |handle: &str, read: bool| Sms { handle: handle.into(), address: "+33600000001".into(), timestamp: "20261015T100000".into(), text: "a".into(), read, ..Default::default() };
         let out = |sms, folder, new| Out::Sms { sms, folder, new };
         let mut st = State::default();

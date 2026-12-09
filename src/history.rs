@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use crate::addr::BtAddr;
 use crate::engine::{CallKind, ConvFlags, Cursor, HITS_PAGE, Hit, Out};
 use crate::error::Error;
-use crate::map::{CUT_MIN, Folder, SUBJECT_CAP, Sms};
+use crate::model::sms::{CUT_MIN, Folder, SUBJECT_CAP, Sms};
 use crate::numbering::{self, Id};
 use crate::phone::{clean, fold, sms_peer};
 use crate::stamp;

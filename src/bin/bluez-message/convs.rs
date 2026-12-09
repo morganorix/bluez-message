@@ -443,7 +443,7 @@ mod tests {
     #[test]
     fn archived_section_and_flags_menu() {
         use bluez_message::engine::Out;
-        use bluez_message::map::{Folder, Sms};
+        use bluez_message::model::sms::{Folder, Sms};
         use egui_kittest::kittest::Queryable;
         let mut state = State::default();
         for (handle, address) in [("1", "+33600000001"), ("2", "+33600000002")] {

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::map::Sms;
+use crate::model::sms::Sms;
 
 /// Number and name (MAP) of an SMS correspondent.
 #[must_use]

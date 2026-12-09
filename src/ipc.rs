@@ -16,9 +16,9 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, broadcast, mpsc};
 
 use crate::engine::{CallKind, Cmd, Item, Out, Profile, parse_cmd};
-use crate::hfp::HfEvent;
 use crate::history::SENT_ECHO_SECS;
-use crate::map::Folder;
+use crate::model::call::HfEvent;
+use crate::model::sms::Folder;
 use crate::numbering;
 use crate::phone::sms_peer;
 use crate::stamp;
@@ -558,7 +558,7 @@ async fn session(s: UnixStream, cmds: &mut mpsc::UnboundedReceiver<Cmd>, on: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::map::Sms;
+    use crate::model::sms::Sms;
 
     fn sms(h: &str, new: bool) -> Out {
         Out::Sms { sms: Sms { handle: h.into(), text: "t".into(), ..Default::default() }, folder: Folder::Inbox, new }

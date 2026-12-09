@@ -121,7 +121,7 @@ mod tests {
     use super::*;
     use crate::addr::BtAddr;
     use crate::history::History;
-    use crate::map::Sms;
+    use crate::model::sms::Sms;
 
     fn history() -> History {
         let h = History::memory(&"00:11:22:33:44:55".parse::<BtAddr>().unwrap()).unwrap();

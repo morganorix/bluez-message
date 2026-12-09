@@ -4,24 +4,19 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use futures_util::Stream;
-use serde::{Deserialize, Serialize};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant, proxy};
 
 use crate::addr::BtAddr;
 use crate::bmsg;
 use crate::bluez::{bounded, prop_bool, prop_str};
 use crate::error::{Error, Result};
+use crate::model::sms::{Folder, Sms};
 use crate::obex::{CALL_TIMEOUT, Session};
 use crate::phone::clean;
 use crate::t;
 
 /// Messages kept per listing, the most recent ones (default `MaxListCount` of the MAP specification).
 const LIST_MAX: usize = 1024;
-/// Longest preview (bytes) of an SMS in a MAP listing of the iPhone (`Subject`): a text that long may be cut.
-pub const SUBJECT_CAP: usize = 128;
-/// Shortest cut preview (bytes): the iPhone cuts at [`SUBJECT_CAP`] on a character boundary (up to
-/// 3 bytes less), and [`clean`] may drop a few invisible characters. Shorter, a text is whole.
-pub const CUT_MIN: usize = SUBJECT_CAP - 8;
 /// Largest message body read back (`GetMessage`): far above an SMS, bounds a misbehaving phone.
 const MAX_BMSG_BYTES: u64 = 1024 * 1024;
 /// Bound of the request, then of the transfer, of one full message (measured: under 100 ms): a stuck
@@ -49,32 +44,6 @@ trait Message {
     fn get(&self, targetfile: &str, attachment: bool) -> zbus::Result<(OwnedObjectPath, HashMap<String, OwnedVariant>)>;
     #[zbus(property)]
     fn set_read(&self, value: bool) -> zbus::Result<()>;
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Sms {
-    pub handle: String,
-    pub sender: String,
-    pub address: String,
-    pub timestamp: String,
-    pub read: bool,
-    pub text: String,
-    pub kind: String,
-    /// Recipient (sent messages).
-    pub recipient: String,
-    pub recipient_address: String,
-    /// Real size of the message (bytes), announced by the listing: above the preview's, `text` is cut.
-    /// Internal to the daemon, not sent to the clients.
-    #[serde(skip)]
-    pub size: u64,
-}
-
-impl Sms {
-    /// `true` if `text` is a preview cut by the phone (see [`SUBJECT_CAP`]).
-    #[must_use]
-    pub fn is_cut(&self) -> bool {
-        (CUT_MIN..=SUBJECT_CAP).contains(&self.text.len()) && self.size > self.text.len() as u64
-    }
 }
 
 /// Sorted by timestamp, the [`LIST_MAX`] most recent kept (bound if the phone ignores the specification).
@@ -109,54 +78,6 @@ fn sms_from(path: &OwnedObjectPath, p: &HashMap<String, OwnedVariant>) -> Sms {
         recipient: str_prop(p, "Recipient", false),
         recipient_address: str_prop(p, "RecipientAddress", false),
         size: prop_u64(p, "Size").unwrap_or_default(),
-    }
-}
-
-/// Allowed MAP folders (allow-list: never a free path to `SetFolder`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Folder {
-    Inbox,
-    Sent,
-    Outbox,
-    Deleted,
-}
-
-impl Folder {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Inbox => "inbox",
-            Self::Sent => "sent",
-            Self::Outbox => "outbox",
-            Self::Deleted => "deleted",
-        }
-    }
-
-    /// Path passed to `SetFolder`.
-    #[must_use]
-    pub fn path(self) -> String {
-        format!("/telecom/msg/{}", self.as_str())
-    }
-
-    /// Folder of the messages sent from the phone.
-    #[must_use]
-    pub fn is_sent(self) -> bool {
-        self == Self::Sent
-    }
-}
-
-impl std::str::FromStr for Folder {
-    type Err = Error;
-
-    fn from_str(name: &str) -> Result<Self> {
-        match name {
-            "inbox" => Ok(Self::Inbox),
-            "sent" => Ok(Self::Sent),
-            "outbox" => Ok(Self::Outbox),
-            "deleted" => Ok(Self::Deleted),
-            _ => Err(Error::InvalidFolder(name.to_owned())),
-        }
     }
 }
 
@@ -369,15 +290,5 @@ mod tests {
         assert_eq!(kept.len(), LIST_MAX);
         assert_eq!(kept.first().map(|m| m.handle.as_str()), Some("3"));
         assert_eq!(kept.last().map(|m| m.handle.clone()), Some((LIST_MAX + 2).to_string()));
-    }
-
-    #[test]
-    fn folder_whitelist() {
-        assert_eq!("inbox".parse::<Folder>().unwrap().path(), "/telecom/msg/inbox");
-        assert!("../x".parse::<Folder>().is_err());
-        for f in [Folder::Inbox, Folder::Sent, Folder::Outbox, Folder::Deleted] {
-            assert_eq!(f.as_str().parse::<Folder>().unwrap(), f);
-            assert_eq!(serde_json::to_string(&f).unwrap(), format!("\"{}\"", f.as_str()));
-        }
     }
 }
