@@ -12,7 +12,7 @@ mod client;
 #[cfg(test)]
 mod test_support;
 
-pub use client::{Link, client};
+pub use client::{Link, client, forward_open};
 pub use server::{Bound, Clients, Hub, Request, bind, lock_file, spawn_server};
 pub use snapshot::Snapshot;
 pub use windows::{OPEN_ENV, Windows, gui_open};

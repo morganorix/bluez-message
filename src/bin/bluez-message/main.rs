@@ -4,7 +4,7 @@
 use std::fs::{File, TryLockError};
 use std::process::ExitCode;
 
-use bluez_message::model::protocol::Cmd;
+use bluez_message::service::ipc::forward_open;
 use bluez_message::view;
 use clap::Parser;
 use eframe::egui;
@@ -77,29 +77,6 @@ fn instance_lock() -> Result<Option<File>, TryLockError> {
     let f = bluez_message::service::ipc::lock_file(&path).map_err(TryLockError::Error)?;
     f.try_lock()?;
     Ok(Some(f))
-}
-
-/// Window already open: the daemon passes the request on to it ([`Cmd::Open`]). `quit` then closes the
-/// connection once `open` is queued; the snapshot is drained until then, or the daemon would stop at a failed write
-/// before reading the command.
-fn forward_open(number: Option<String>) -> std::io::Result<()> {
-    use std::io::Write;
-    let sock = bluez_message::core::config::socket_path().map_err(std::io::Error::other)?;
-    let mut s = std::os::unix::net::UnixStream::connect(sock)?;
-    let wait = Some(std::time::Duration::from_secs(2));
-    s.set_write_timeout(wait)?;
-    s.set_read_timeout(wait)?;
-    let mut lines = Vec::new();
-    for cmd in [Cmd::Open { number }, Cmd::Quit] {
-        serde_json::to_writer(&mut lines, &cmd).map_err(std::io::Error::other)?;
-        lines.push(b'\n');
-    }
-    s.write_all(&lines)?;
-    match std::io::copy(&mut s, &mut std::io::sink()) {
-        // Already delivered: a daemon slow to close the connection is no failure.
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(()),
-        r => r.map(drop),
-    }
 }
 
 #[cfg(test)]
