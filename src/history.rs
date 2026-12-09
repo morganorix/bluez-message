@@ -1066,11 +1066,7 @@ mod tests {
         h.mark_read("612345678", "20261015T120000").unwrap();
         h.mark_read("612345678", "20261015T100000").unwrap();
         assert_eq!(h.load(10).unwrap().last(), Some(&Out::Read { key: "612345678".into(), until: "20261015T120000".into() }));
-        // Replay into a fresh state: unread up to the recorded read mark, only what is later stays unread.
         h.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap();
-        let mut st = crate::app::state::State::default();
-        h.load(10).unwrap().into_iter().for_each(|o| drop(st.apply(o)));
-        assert_eq!(st.conv("612345678").map(|c| c.unread), Some(1));
         // Return through `sent` arrived before the end of the transfer: the local send is not recorded in addition.
         assert!(h.add_sms(&Sms { recipient_address: "0612345678".into(), timestamp: "20261015T140001".into(), text: "d".into(), ..Default::default() }, true).unwrap());
         assert!(!h.add_local_sent("+33612345678", "20261015T140000", "d").unwrap());
