@@ -12,7 +12,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use crate::addr::BtAddr;
 use crate::error::Error;
 use crate::model::protocol::{CallKind, ConvFlags, Cursor, HITS_PAGE, Hit, Out};
-use crate::model::sms::{CUT_MIN, Folder, SUBJECT_CAP, Sms, sms_peer};
+use crate::model::sms::{CUT_MIN, Folder, SENT_ECHO_SECS, SUBJECT_CAP, Sms, sms_peer};
 use crate::numbering::{self, Id};
 use crate::phone::{clean, fold};
 use crate::stamp;
@@ -70,8 +70,6 @@ const CUT_BAK: &str = ".tronques.bak";
 
 /// Timestamp gap below which an identical SMS (same correspondent, direction and text) is the same one.
 const SAME_SMS_SECS: i64 = 2;
-/// A send from the app that already came back through the `sent` folder (phone clock) within this gap is not recorded again.
-pub const SENT_ECHO_SECS: i64 = 30;
 /// Format of the grouping keys (see [`numbering::key`]), stored with the country in `meta 'key_home'`.
 const KEY_FORMAT: &str = "v1";
 /// Longest wait of a [`Reader`] for a write in progress.

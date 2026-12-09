@@ -132,7 +132,7 @@ impl Settings {
     }
 
     fn path() -> Option<PathBuf> {
-        crate::config::config_dir().map(|d| d.join("bluez-message/settings.json"))
+        crate::paths::config_dir().map(|d| d.join("bluez-message/settings.json"))
     }
 
     /// Saved settings; absent or invalid: defaults (warning in the log).

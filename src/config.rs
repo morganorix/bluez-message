@@ -1,47 +1,8 @@
-//! Shared locations: iPhone address (`~/.config/bluez-message/device`) and daemon socket.
+//! Shared locations: daemon socket and window lock; atomic write of private files.
 
 use std::path::{Path, PathBuf};
 
-use crate::addr::BtAddr;
 use crate::error::Error;
-
-/// XDG `var` directory if absolute, otherwise `~/{fallback}`; a relative or empty `HOME` is
-/// refused (the data would land in the working directory).
-fn xdg_dir(var: &str, fallback: &str) -> Option<PathBuf> {
-    std::env::var_os(var)
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).map(|h| h.join(fallback)))
-}
-
-/// `$XDG_CONFIG_HOME` or `~/.config`.
-#[must_use]
-pub fn config_dir() -> Option<PathBuf> {
-    xdg_dir("XDG_CONFIG_HOME", ".config")
-}
-
-/// `$XDG_DATA_HOME` or `~/.local/share`.
-#[must_use]
-pub fn data_dir() -> Option<PathBuf> {
-    xdg_dir("XDG_DATA_HOME", ".local/share")
-}
-
-/// Address given as argument, otherwise read from `~/.config/bluez-message/device`; validated.
-/// `None`: no device configured yet (missing file).
-///
-/// # Errors
-/// `HOME` missing, unreadable file or invalid address.
-pub fn resolve_addr(arg: Option<BtAddr>) -> crate::error::Result<Option<BtAddr>> {
-    if arg.is_some() {
-        return Ok(arg);
-    }
-    let p = config_dir().ok_or(Error::NoHome)?.join("bluez-message/device");
-    match std::fs::read_to_string(&p) {
-        Ok(raw) => raw.trim().parse().map(Some),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
 
 /// Daemon socket in `$XDG_RUNTIME_DIR` (0700 directory owned by the user).
 ///
@@ -58,15 +19,6 @@ pub fn socket_path() -> crate::error::Result<PathBuf> {
 /// As [`socket_path`].
 pub fn gui_lock_path() -> crate::error::Result<PathBuf> {
     socket_path().map(|s| s.with_file_name("bluez-message-gui.lock"))
-}
-
-/// Saves the iPhone address to `~/.config/bluez-message/device` (atomic write, 0600).
-///
-/// # Errors
-/// `HOME` missing or write impossible.
-pub fn write_device(addr: &BtAddr) -> std::io::Result<()> {
-    let dir = config_dir().ok_or_else(|| std::io::Error::other("HOME not set"))?.join("bluez-message");
-    write_private(&dir.join("device"), format!("{addr}\n").as_bytes())
 }
 
 /// Atomic write of a private file: directory (specific to bluez-message) created or tightened to 0700, temporary

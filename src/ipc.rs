@@ -15,10 +15,9 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, broadcast, mpsc};
 
-use crate::history::SENT_ECHO_SECS;
 use crate::model::call::HfEvent;
 use crate::model::protocol::{CallKind, Cmd, Item, Out, Profile, parse_cmd};
-use crate::model::sms::{Folder, sms_peer};
+use crate::model::sms::{Folder, SENT_ECHO_SECS, sms_peer};
 use crate::numbering;
 use crate::stamp;
 use crate::t;

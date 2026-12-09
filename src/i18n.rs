@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use std::sync::{PoisonError, RwLock};
 
 /// Translations shipped with the binaries.
-const EMBEDDED: &[(&str, &str)] = &[("fr", include_str!("../locales/fr.json"))];
+const EMBEDDED: &[(&str, &str)] = &[("fr", include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/fr.json")))];
 
 /// Template: all keys (empty values), kept up to date by the tests.
-pub const TEMPLATE: &str = include_str!("../locales/template.json");
+pub const TEMPLATE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/locales/template.json"));
 
 type Table = HashMap<String, String>;
 
@@ -54,7 +54,7 @@ fn stored_lang() -> Option<String> {
     struct Only {
         lang: Option<String>,
     }
-    let p = crate::config::config_dir()?.join("bluez-message/settings.json");
+    let p = crate::paths::config_dir()?.join("bluez-message/settings.json");
     let only: Only = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
     only.lang.filter(|l| valid_lang(l))
 }
@@ -158,7 +158,7 @@ fn langs(pref: Option<String>) -> Vec<String> {
 }
 
 fn user_dir() -> Option<PathBuf> {
-    crate::config::config_dir().map(|d| d.join("bluez-message/locales"))
+    crate::paths::config_dir().map(|d| d.join("bluez-message/locales"))
 }
 
 fn load(pref: Option<String>) -> Table {

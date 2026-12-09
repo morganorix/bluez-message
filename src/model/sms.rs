@@ -10,6 +10,9 @@ pub const SUBJECT_CAP: usize = 128;
 /// 3 bytes less), and [`crate::phone::clean`] may drop a few invisible characters. Shorter, a text is whole.
 pub const CUT_MIN: usize = SUBJECT_CAP - 8;
 
+/// A send from the app that already came back through the `sent` folder (phone clock) within this gap is not recorded again.
+pub const SENT_ECHO_SECS: i64 = 30;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sms {
     pub handle: String,

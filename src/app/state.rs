@@ -6,10 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::addr::BtAddr;
-use crate::history::SENT_ECHO_SECS;
 use crate::model::call::{HfEvent, Indicator};
 use crate::model::protocol::{CallKind, Cmd, ConvFlags, Cursor, Device, Hit, Item, MAX_QUERY, Nearby, Out, Profile};
-use crate::model::sms::Sms;
+use crate::model::sms::{SENT_ECHO_SECS, Sms};
 use crate::numbering::{self, Id};
 use crate::phone::{Query, fold};
 use crate::settings::Settings;

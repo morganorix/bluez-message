@@ -3,6 +3,7 @@ pub mod app;
 pub mod bluez;
 pub mod bmsg;
 pub mod config;
+pub mod device;
 pub mod engine;
 pub mod error;
 #[cfg(feature = "gui")]
@@ -16,6 +17,7 @@ pub mod map;
 pub mod model;
 pub mod numbering;
 pub mod obex;
+pub mod paths;
 pub mod pbap;
 pub mod phone;
 pub mod reads;

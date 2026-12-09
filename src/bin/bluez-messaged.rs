@@ -20,7 +20,7 @@ use bluez_message::model::sms::Sms;
 use bluez_message::reads::{Job, Reads};
 use bluez_message::settings::Settings;
 use bluez_message::setup::Setup;
-use bluez_message::{bluez, i18n, ipc, numbering, pbap, t};
+use bluez_message::{bluez, device, i18n, ipc, numbering, paths, pbap, t};
 use clap::Parser;
 use futures_util::StreamExt;
 use tokio::signal::unix::{SignalKind, signal};
@@ -107,7 +107,7 @@ enum Exit {
 async fn run(args: Args) -> Result<Exit> {
     let fixed_addr = args.addr.is_some();
     // No device: setup mode (socket, settings and pairing only) until the wizard registers one.
-    let addr = config::resolve_addr(args.addr)?;
+    let addr = device::resolve_addr(args.addr)?;
     let settings = Settings::load();
     let path = config::socket_path()?;
     let bound = ipc::bind(&path).await?;
@@ -206,7 +206,7 @@ fn need<T>(dev: Option<T>) -> Result<T> {
 
 /// SQLite history; unreadable database: the daemon runs anyway (in-memory history) rather than looping under systemd.
 fn open_history(addr: &BtAddr) -> Result<History> {
-    let db = config::data_dir().ok_or(Error::NoHome)?.join("bluez-message/history.db");
+    let db = paths::data_dir().ok_or(Error::NoHome)?.join("bluez-message/history.db");
     History::open(&db, addr)
         .or_else(|e| {
             tracing::error!("history {}: {e}; in-memory history for this session", db.display());
@@ -641,7 +641,7 @@ impl Daemon {
         if self.addr() == Some(new) {
             return Ok(false);
         }
-        config::write_device(new).map_err(Error::DeviceNotSaved)?;
+        device::write_device(new).map_err(Error::DeviceNotSaved)?;
         tracing::info!("device changed: restarting");
         Ok(true)
     }

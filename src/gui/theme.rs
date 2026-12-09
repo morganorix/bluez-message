@@ -205,7 +205,7 @@ fn style(s: &mut egui::Style) {
 /// Live colour palette, matugen-friendly: `~/.config/bluez-message/colors.plm`.
 #[must_use]
 pub fn colors_path() -> Option<PathBuf> {
-    crate::config::config_dir().map(|d| d.join("bluez-message/colors.plm"))
+    crate::paths::config_dir().map(|d| d.join("bluez-message/colors.plm"))
 }
 
 /// Watches `colors.plm`: when matugen regenerates it (new wallpaper, new scheme), the colours
