@@ -140,14 +140,20 @@ macro_rules! t {
     };
 }
 
+fn env(var: &str) -> Option<String> {
+    std::env::var(var).ok().filter(|s| !s.is_empty())
+}
+
+/// System locale of a category (`LC_MESSAGES`, `LC_TELEPHONE`…): `LC_ALL` > `category` > `LANG`.
+#[must_use]
+pub fn system_locale(category: &str) -> Option<String> {
+    ["LC_ALL", category, "LANG"].iter().find_map(|v| env(v))
+}
+
 /// Codes to try, from the most general to the most specific: `pt_BR.UTF-8@euro` → `["pt", "pt_BR"]`.
 /// `BLUEZ_MESSAGE_LANG`, then `pref` (setting), then the system locale.
 fn langs(pref: Option<String>) -> Vec<String> {
-    let env = |v: &str| std::env::var(v).ok().filter(|s| !s.is_empty());
-    let raw = env("BLUEZ_MESSAGE_LANG")
-        .or(pref)
-        .or_else(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| env(v)))
-        .unwrap_or_default();
+    let raw = env("BLUEZ_MESSAGE_LANG").or(pref).or_else(|| system_locale("LC_MESSAGES")).unwrap_or_default();
     let code = raw.split(['.', '@']).next().unwrap_or_default();
     // File name: letters, digits, `_` and `-` only (no path traversal).
     if code.is_empty() || code == "C" || code == "POSIX" || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {

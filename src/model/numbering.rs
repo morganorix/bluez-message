@@ -44,16 +44,14 @@ pub fn label(id: Id) -> &'static str {
 }
 
 /// Home country: `pref` (setting), else the one of the interface language `lang` when it differs
-/// from the system's (`de` → `de`), else the territory of the system locale
-/// (`LC_ALL` > `LC_TELEPHONE` > `LANG`: `fr_BE.UTF-8` → `be`), else its language (`fr` → `fr`).
+/// from the system's (`de` → `de`), else the territory of the system locale `sys`
+/// (`fr_BE.UTF-8` → `be`), else its language (`fr` → `fr`).
 #[must_use]
-pub fn home(pref: Option<&str>, lang: Option<&str>) -> Option<Id> {
+pub fn home(pref: Option<&str>, lang: Option<&str>, sys: Option<&str>) -> Option<Id> {
     if let Some(p) = pref {
         return parse_code(p);
     }
-    let env = |v: &str| std::env::var(v).ok().filter(|s| !s.is_empty());
-    let sys = ["LC_ALL", "LC_TELEPHONE", "LANG"].iter().find_map(|v| env(v));
-    resolve(sys.as_deref(), lang)
+    resolve(sys, lang)
 }
 
 /// [`home`] without a setting: `sys` system locale, `lang` interface language.
@@ -213,7 +211,7 @@ mod tests {
         assert_eq!(from_locale("de"), Some(Id::DE));
         assert_eq!(from_locale("en_US.UTF-8"), Some(Id::US));
         assert_eq!(from_locale("C"), None);
-        assert_eq!(home(Some("it"), Some("de")), Some(Id::IT));
+        assert_eq!(home(Some("it"), Some("de"), Some("fr_BE.UTF-8")), Some(Id::IT));
         assert_eq!(resolve(Some("fr_BE.UTF-8"), None), Some(Id::BE));
         assert_eq!(resolve(Some("fr_BE.UTF-8"), Some("fr")), Some(Id::BE), "same language: the system's territory");
         assert_eq!(resolve(Some("fr_BE.UTF-8"), Some("de")), Some(Id::DE), "the chosen language decides");

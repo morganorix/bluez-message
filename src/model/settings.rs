@@ -1,7 +1,5 @@
-//! App settings (`~/.config/bluez-message/settings.json`), written by the daemon only; the GUI receives them
+//! App settings (saved in `~/.config/bluez-message/settings.json` by the service layer), written by the daemon only; the GUI receives them
 //! through the `Settings` event of the protocol and changes them through its `Settings` command.
-
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -129,40 +127,6 @@ impl Settings {
             return Err(Error::Invalid(Field::QuickReplies));
         }
         Ok(())
-    }
-
-    fn path() -> Option<PathBuf> {
-        crate::core::paths::config_dir().map(|d| d.join("bluez-message/settings.json"))
-    }
-
-    /// Saved settings; absent or invalid: defaults (warning in the log).
-    pub fn load() -> Self {
-        let Some(p) = Self::path() else { return Self::default() };
-        let raw = match std::fs::read_to_string(&p) {
-            Ok(s) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
-            Err(e) => {
-                tracing::warn!(path = %p.display(), "settings unreadable: {e}");
-                return Self::default();
-            }
-        };
-        match serde_json::from_str::<Self>(&raw).map_err(|e| e.to_string()).and_then(|s| s.validate().map(|()| s).map_err(|e| e.to_string())) {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!(path = %p.display(), "settings ignored: {e}");
-                Self::default()
-            }
-        }
-    }
-
-    /// Atomic write (temporary file 0600 then rename).
-    ///
-    /// # Errors
-    /// `HOME` missing or write impossible.
-    pub fn save(&self) -> std::io::Result<()> {
-        let p = Self::path().ok_or_else(|| std::io::Error::other("HOME not set"))?;
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        crate::core::config::write_private(&p, json.as_bytes())
     }
 }
 

@@ -20,7 +20,7 @@ use bluez_message::service::history::History;
 use bluez_message::service::history_reads::{Job, Reads};
 use bluez_message::service::notify;
 use bluez_message::service::setup::Setup;
-use bluez_message::{core::i18n, core::paths, model::numbering, service::bluez, service::device, service::ipc, service::pbap, t};
+use bluez_message::{core::i18n, core::paths, model::numbering, service::bluez, service::device, service::ipc, service::pbap, service::settings_store, t};
 use clap::Parser;
 use futures_util::StreamExt;
 use tokio::signal::unix::{SignalKind, signal};
@@ -108,7 +108,7 @@ async fn run(args: Args) -> Result<Exit> {
     let fixed_addr = args.addr.is_some();
     // No device: setup mode (socket, settings and pairing only) until the wizard registers one.
     let addr = device::resolve_addr(args.addr)?;
-    let settings = Settings::load();
+    let settings = settings_store::load();
     let path = config::socket_path()?;
     let bound = ipc::bind(&path).await?;
     let mut term = signal(SignalKind::terminate())?;
@@ -542,8 +542,8 @@ impl Daemon {
         let new = new.rebase(&self.settings)?;
         // Other country: conversations regrouped before anything changes; failure: settings refused.
         let old_home = self.state.home();
-        let regrouped = self.rekey(numbering::home(new.country.as_deref(), new.lang.as_deref()))?;
-        if let Err(e) = new.save() {
+        let regrouped = self.rekey(numbering::home(new.country.as_deref(), new.lang.as_deref(), i18n::system_locale("LC_TELEPHONE").as_deref()))?;
+        if let Err(e) = settings_store::save(&new) {
             tracing::warn!("settings: {e}");
             if regrouped {
                 let _ = self.rekey(old_home);
@@ -744,8 +744,9 @@ async fn settings_out(settings: &Settings, addr: Option<&BtAddr>) -> Out {
         vec![]
     });
     let lang = settings.lang.as_deref();
-    let home = numbering::home(settings.country.as_deref(), lang).map(numbering::code);
-    let auto = numbering::home(None, lang).map(numbering::code);
+    let sys = i18n::system_locale("LC_TELEPHONE");
+    let home = numbering::home(settings.country.as_deref(), lang, sys.as_deref()).map(numbering::code);
+    let auto = numbering::home(None, lang, sys.as_deref()).map(numbering::code);
     Out::Settings { settings: settings.clone(), langs: i18n::available(), devices, device: addr.cloned(), home, auto }
 }
 
