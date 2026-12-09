@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
+use crate::error::Refused;
 use crate::history::Reader;
 use crate::model::protocol::{Cursor, Out};
 use crate::t;
@@ -22,26 +23,6 @@ pub enum Job {
     Older { key: String, before: Cursor, limit: usize },
     /// Into `dir`, chosen by the daemon (never a path from the IPC), headed by the `device` name.
     Export { key: Option<String>, dir: PathBuf, device: Option<String> },
-}
-
-/// Why a read was not queued.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Refused {
-    /// Queue full: retry later.
-    Busy,
-    /// Read task stopped.
-    Stopped,
-}
-
-impl Refused {
-    /// Message for the requester.
-    #[must_use]
-    pub fn msg(&self) -> String {
-        match self {
-            Self::Busy => t!("history busy, try again").to_owned(),
-            Self::Stopped => t!("cannot read the history").to_owned(),
-        }
-    }
 }
 
 /// Queue of the read task.

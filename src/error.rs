@@ -51,7 +51,7 @@ pub enum Error {
     /// Device file that cannot be written.
     DeviceNotSaved(std::io::Error),
     /// Slow read not queued.
-    Reads(crate::reads::Refused),
+    Reads(Refused),
     /// Internal channel of the daemon closed.
     Stopped(Channel),
 }
@@ -112,6 +112,26 @@ pub enum Queue {
     Send,
     Hfp,
     Setup,
+}
+
+/// Why a read was not queued.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// Queue full: retry later.
+    Busy,
+    /// Read task stopped.
+    Stopped,
+}
+
+impl Refused {
+    /// Message for the requester.
+    #[must_use]
+    pub fn msg(&self) -> String {
+        match self {
+            Self::Busy => t!("history busy, try again").to_owned(),
+            Self::Stopped => t!("cannot read the history").to_owned(),
+        }
+    }
 }
 
 /// Translated messages (`thiserror` only accepts literals); system details left as is.
