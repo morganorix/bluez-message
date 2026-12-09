@@ -396,21 +396,24 @@ Pour ajouter une langue, voir [`locales/README.md`](locales/README.md).
 src/
 ├── lib.rs, main.rs      bibliothèque (cinq couches ci-dessous) ; CLI bluez-msg
 ├── bin/
-│   ├── bluez-messaged.rs        démon : moteur, notifications, historique, socket, surveillance de la liaison
-│   ├── bluez-message/           fenêtre principale (ui, convs, thread, composer, prefs, assistant de configuration)
-│   └── bluez-msg-call/          fenêtre d'appel
+│   ├── bluez-messaged.rs        point d'entrée du démon (arguments, redémarrage) : lance controller::daemon
+│   ├── bluez-message/main.rs    point d'entrée de la fenêtre principale (arguments, instance unique) : lance view::layout::ui
+│   └── bluez-msg-call/main.rs   point d'entrée de la fenêtre d'appel : lance view::page::call
 ├── core/                socle sans métier : error, log (adresses masquées), i18n, config (socket, fichiers
 │                        privés), paths (dossiers XDG), support/timestamp (dates MAP)
 ├── model/               types et règles partagés, sans accès extérieur : protocol (commandes Cmd / événements
 │                        Out), sms, call, address, bmessage (encodage SMS), numbering, phone, settings,
-│                        state (conversations, appel), tapback (réactions), attachment (pièces jointes)
+│                        state/ (conversations, appel, envois, lectures), tapback (réactions), attachment (pièces jointes)
 ├── service/             accès extérieurs : bluez (appareil, reconnexion), obex + map (MAP), pbap (contacts),
-│                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc (socket lignes JSON),
-│                        setup (agent d'appairage), history + history_reads (SQLite), device (iPhone enregistré),
-│                        settings_store (settings.json), notify (notifications du bureau)
-├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout)
+│                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc/ (socket lignes JSON),
+│                        setup (agent d'appairage), history/ + history_reads (SQLite), device (iPhone enregistré),
+│                        settings_store (settings.json), notify (notifications du bureau), window_launcher
+│                        (lancement des fenêtres), microphone (micro coupé pendant l'appel, via wpctl)
+├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout),
+│                        daemon/ (événements, commandes, contacts, surveillance de la liaison, batterie)
 └── view/                egui : theme/ (thème, icônes MDI), widget/ (widgets, emojis Twemoji, aperçus
-                         de liens), démarrage
+                         de liens), layout/ (fenêtre principale), page/ (liste des conversations, fil,
+                         saisie, réglages, assistant de configuration, fenêtre d'appel), démarrage
 tests/layers.rs          chaque couche n'utilise qu'elle-même et celles placées au-dessus dans cette liste (view jamais controller)
 assets/mdi/              SVG Material Design Icons (blancs), LICENSE, NOTICE
 locales/                 fr.json (intégré), template.json, README

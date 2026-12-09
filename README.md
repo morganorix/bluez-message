@@ -397,21 +397,24 @@ To add a language, see [`locales/README.md`](locales/README.md).
 src/
 ├── lib.rs, main.rs      library (five layers below); bluez-msg CLI
 ├── bin/
-│   ├── bluez-messaged.rs        daemon: engine, notifications, history, socket, link watch
-│   ├── bluez-message/           main window (ui, convs, thread, composer, prefs, setup assistant)
-│   └── bluez-msg-call/          call window
+│   ├── bluez-messaged.rs        daemon entry point (arguments, restart): runs controller::daemon
+│   ├── bluez-message/main.rs    main window entry point (arguments, single instance): runs view::layout::ui
+│   └── bluez-msg-call/main.rs   call window entry point: runs view::page::call
 ├── core/                base without business logic: error, log (masked addresses), i18n, config (socket,
 │                        private files), paths (XDG directories), support/timestamp (MAP dates)
 ├── model/               shared types and rules, no outside access: protocol (Cmd commands / Out events),
 │                        sms, call, address, bmessage (SMS encoding), numbering, phone, settings,
-│                        state (conversations, call), tapback (reactions), attachment
+│                        state/ (conversations, call, sends, reads), tapback (reactions), attachment
 ├── service/             outside access: bluez (device, reconnection), obex + map (MAP), pbap (contacts),
-│                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc (JSON-lines socket),
-│                        setup (pairing agent), history + history_reads (SQLite), device (saved iPhone),
-│                        settings_store (settings.json), notify (desktop notifications)
-├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout)
+│                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc/ (JSON-lines socket),
+│                        setup (pairing agent), history/ + history_reads (SQLite), device (saved iPhone),
+│                        settings_store (settings.json), notify (desktop notifications), window_launcher
+│                        (starts the windows), microphone (call mute via wpctl)
+├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout),
+│                        daemon/ (events, commands, contacts, link watch, battery)
 └── view/                egui: theme/ (theme, icons MDI), widget/ (widgets, emojis Twemoji, link
-                         previews), startup
+                         previews), layout/ (main window), page/ (conversation list, thread, composer,
+                         settings, setup assistant, call window), startup
 tests/layers.rs          each layer only uses itself and the layers above it in this list (view never uses controller)
 assets/mdi/              Material Design Icons SVG (white), LICENSE, NOTICE
 locales/                 fr.json (embedded), template.json, README
