@@ -4,17 +4,17 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use bluez_message::model::attachment;
-use bluez_message::model::protocol::{CallKind, Item};
-use bluez_message::model::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
-use bluez_message::model::tapback::{self, Badge};
-use bluez_message::t;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{CORNER, Palette, font};
-use bluez_message::view::widget as w;
-use bluez_message::view::widget::emoji::{self, Emojis};
-use bluez_message::view::widget::link;
-use bluez_message::view::widget::preview::{Card, Previews};
+use crate::model::attachment;
+use crate::model::protocol::{CallKind, Item};
+use crate::model::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
+use crate::model::tapback::{self, Badge};
+use crate::t;
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{CORNER, Palette, font};
+use crate::view::widget as w;
+use crate::view::widget::emoji::{self, Emojis};
+use crate::view::widget::link;
+use crate::view::widget::preview::{Card, Previews};
 use eframe::egui::{self, Align, Align2, Frame, Layout, Margin, ScrollArea};
 
 /// Action requested in the thread, applied by the window.
@@ -451,7 +451,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
+                ui.ctx().set_fonts(crate::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }
@@ -473,7 +473,7 @@ mod tests {
             let mut fonts = false;
             let mut harness = egui_kittest::Harness::new_ui(|ui| {
                 if !std::mem::replace(&mut fonts, true) {
-                    ui.ctx().set_fonts(bluez_message::view::theme::fonts());
+                    ui.ctx().set_fonts(crate::view::theme::fonts());
                     ui.ctx().request_repaint();
                     return;
                 }

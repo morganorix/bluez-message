@@ -4,16 +4,16 @@
 
 use std::time::{Duration, Instant};
 
-use bluez_message::core::i18n;
-use bluez_message::model::address::BtAddr;
-use bluez_message::model::numbering;
-use bluez_message::model::protocol::Cmd;
-use bluez_message::model::settings::{QUICK_REPLIES_MAX, QUICK_REPLY_LEN, RETENTIONS, Settings, TextSize, clean_reply};
-use bluez_message::model::state::Prefs;
-use bluez_message::t;
-use bluez_message::view::widget as w;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{CORNER, Palette, font, size};
+use crate::core::i18n;
+use crate::model::address::BtAddr;
+use crate::model::numbering;
+use crate::model::protocol::Cmd;
+use crate::model::settings::{QUICK_REPLIES_MAX, QUICK_REPLY_LEN, RETENTIONS, Settings, TextSize, clean_reply};
+use crate::model::state::Prefs;
+use crate::t;
+use crate::view::widget as w;
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{CORNER, Palette, font, size};
 use eframe::egui::{self, Key, ScrollArea};
 
 /// Time during which an action awaiting confirmation waits for its second trigger.

@@ -2,16 +2,16 @@
 //! address), iPhone settings, end. Opened while no device is configured, or from Settings > Devices.
 //! The adapter and pairing belong to the daemon: each step sends commands, the display follows its events.
 
-use bluez_message::model::address::BtAddr;
-use bluez_message::model::protocol::Cmd;
-use bluez_message::model::state::State;
-use bluez_message::t;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{Palette, font, size};
-use bluez_message::view::widget as w;
+use crate::model::address::BtAddr;
+use crate::model::protocol::Cmd;
+use crate::model::state::State;
+use crate::t;
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{Palette, font, size};
+use crate::view::widget as w;
 use eframe::egui::{self, ScrollArea};
 
-use crate::ui::LinkDots;
+use crate::view::layout::ui::LinkDots;
 
 const STEPS: u8 = 4;
 

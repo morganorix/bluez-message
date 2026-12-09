@@ -1,13 +1,6 @@
 //! `bluez-message`: iPhone SMS and calls in an egui window. Client of the `bluez-messaged` daemon
 //! (engine and notifications): closing the window interrupts nothing.
 
-mod composer;
-mod convs;
-mod prefs;
-mod setup;
-mod thread;
-mod ui;
-
 use std::fs::{File, TryLockError};
 use std::process::ExitCode;
 
@@ -74,7 +67,7 @@ fn main() -> ExitCode {
         .with_inner_size([900.0, 640.0])
         .with_min_inner_size([640.0, 420.0])
         .with_active(true);
-    view::run("bluez-message", viewport, true, move |c| ui::App::new(c.palette, c.tx, c.events, args.open))
+    view::run("bluez-message", viewport, true, move |c| view::layout::ui::App::new(c.palette, c.tx, c.events, args.open))
 }
 
 /// Instance lock `bluez-message-gui.lock` next to the daemon socket, released by the system on exit (even

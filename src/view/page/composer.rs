@@ -1,11 +1,11 @@
 //! Message input, like the wifi password: field 34 high, `fg` 10 %, text 12 to 10 from the edge;
 //! emoji picker; button 120 × 34. Only edits the draft: sending goes back to the window.
 
-use bluez_message::t;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{Palette, size};
-use bluez_message::view::widget as w;
-use bluez_message::view::widget::emoji::Emojis;
+use crate::t;
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{Palette, size};
+use crate::view::widget as w;
+use crate::view::widget::emoji::Emojis;
 use eframe::egui::{self, Key};
 
 const EMOJIS: [&str; 40] = [

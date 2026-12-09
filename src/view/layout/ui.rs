@@ -2,37 +2,39 @@
 
 use std::sync::mpsc::Receiver;
 
-use bluez_message::model::address::BtAddr;
-use bluez_message::model::protocol::{Cmd, Out, dial_number, validate_send};
-use bluez_message::model::settings::TextSize;
-use bluez_message::model::state::{Effect, Msg, Phase, State};
-use bluez_message::model::tapback;
-use bluez_message::service::ipc::Link;
-use bluez_message::service::notify;
-use bluez_message::t;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{self, Palette, size};
-use bluez_message::view::widget::emoji::Emojis;
-use bluez_message::view::widget::preview::Previews;
-use bluez_message::view::widget::{self as w, right_of};
 use eframe::egui::{self, CentralPanel, Frame, Key, Margin, Panel};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::composer::{Composer, ComposerAction};
-use crate::convs::{ConvList, ListAction, Tab, Target};
-use crate::prefs::Nav;
-use crate::setup::Wizard;
-use crate::thread::{self, ThreadAction};
+use crate::model::address::BtAddr;
+use crate::model::protocol::{Cmd, Out, dial_number, validate_send};
+use crate::model::settings::TextSize;
+use crate::model::state::{Effect, Msg, Phase, State};
+use crate::model::tapback;
+use crate::service::ipc::Link;
+use crate::service::notify;
+use crate::t;
+use crate::view::page::composer::{Composer, ComposerAction};
+use crate::view::page::convs::{ConvList, ListAction, Tab, Target};
+use crate::view::page::prefs::Nav;
+use crate::view::page::setup::Wizard;
+use crate::view::page::thread::{self, ThreadAction};
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{self, Palette, size};
+use crate::view::widget::emoji::Emojis;
+use crate::view::widget::preview::Previews;
+use crate::view::widget::{self as w, right_of};
+
+use super::hyprland::raise_hyprland;
 
 /// Link status dots (HFP calls, MAP messages, PBAP contacts), shared by the header and the wizard.
-pub struct LinkDots {
-    pub hfp: w::Link,
-    pub map: w::Link,
-    pub pbap: w::Link,
+pub(crate) struct LinkDots {
+    pub(crate) hfp: w::Link,
+    pub(crate) map: w::Link,
+    pub(crate) pbap: w::Link,
 }
 
 impl LinkDots {
-    pub fn of(st: &State) -> Self {
+    pub(crate) fn of(st: &State) -> Self {
         let hfp = match (st.hfp_up, st.slc) {
             (true, true) => w::Link::On,
             (true, false) => w::Link::Pending,
@@ -80,7 +82,7 @@ pub struct App {
     /// Window in the foreground at the previous frame.
     was_focused: bool,
     /// Settings view open in place of the thread.
-    prefs: Option<crate::prefs::View>,
+    prefs: Option<crate::view::page::prefs::View>,
     /// Setup wizard, in place of Settings and the thread.
     setup: Option<Wizard>,
     /// Device of the displayed data; another one in the settings resets the view.
@@ -106,6 +108,7 @@ pub struct App {
 
 impl App {
     /// `open`: number whose conversation is shown at start (`--open`, already validated).
+    #[must_use]
     pub fn new(pal: Palette, tx: UnboundedSender<Cmd>, events: Receiver<Link>, open: Option<String>) -> Self {
         Self { colors: theme::Watch::new(), state: State::default(), pal, tx: Some(tx), events, target: Target::None, list: ConvList::default(), composer: Composer::default(), was_focused: false, prefs: None, setup: None, device: None, lang: Lang::Unset, emojis: Emojis::default(), previews: Previews::default(), text_size: None, raise: false, exporting: None, pending_open: open, quick: false }
     }
@@ -167,7 +170,7 @@ impl App {
                 if let Some(p) = &self.state.settings
                     && !self.lang.is(p.settings.lang.as_deref())
                 {
-                    bluez_message::core::i18n::set_lang(p.settings.lang.as_deref());
+                    crate::core::i18n::set_lang(p.settings.lang.as_deref());
                     self.lang = Lang::Set(p.settings.lang.clone());
                 }
             }
@@ -181,7 +184,7 @@ impl App {
                 None => return,
             },
             // Contact number ("+33 6 12…"): separators removed for sending.
-            Target::Contact { number, .. } => bluez_message::model::phone::strip_separators(number),
+            Target::Contact { number, .. } => crate::model::phone::strip_separators(number),
             Target::None => return,
         };
         let text = self.composer.draft.trim().to_owned();
@@ -317,7 +320,7 @@ impl App {
             return;
         }
         if self.prefs.take().is_none() {
-            self.prefs = Some(crate::prefs::View::default());
+            self.prefs = Some(crate::view::page::prefs::View::default());
             Self::release_focus(ctx);
         } else {
             self.focus_target();
@@ -646,55 +649,8 @@ impl eframe::App for App {
     }
 }
 
-/// Hyprland ignores the Wayland activation request of a background window: focus asked from the compositor
-/// (Lua dispatcher syntax), in a thread, without a shell. Nothing outside Hyprland.
-fn raise_hyprland() {
-    // One request at a time: repeated `Open` while hyprctl hangs do not pile up threads.
-    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
-        return;
-    }
-    if BUSY.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        return;
-    }
-    let focus = format!("hl.dsp.focus({{ window = \"pid:{}\" }})", std::process::id());
-    std::thread::spawn(move || {
-        let null = std::process::Stdio::null;
-        match std::process::Command::new("hyprctl").args(["dispatch", &focus]).stdin(null()).stdout(null()).stderr(null()).spawn() {
-            Ok(mut c) => match wait_for(&mut c, HYPRCTL_WAIT) {
-                Ok(Some(st)) if !st.success() => tracing::warn!("hyprctl focus: {st}"),
-                Ok(Some(_)) => {}
-                Ok(None) => {
-                    tracing::warn!("hyprctl focus: timed out");
-                    let _ = c.kill();
-                    let _ = c.wait();
-                }
-                Err(e) => tracing::warn!("hyprctl focus: {e}"),
-            },
-            Err(e) => tracing::warn!("hyprctl focus: {e}"),
-        }
-        BUSY.store(false, std::sync::atomic::Ordering::Release);
-    });
-}
-
 /// Longest wait for an export answer before another export is accepted.
 const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-/// Longest wait for `hyprctl`: a hung compositor socket must not block the focus for good.
-const HYPRCTL_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
-/// Exit status of `child` within `limit`; `None` once it has passed.
-fn wait_for(child: &mut std::process::Child, limit: std::time::Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
-    let end = std::time::Instant::now() + limit;
-    loop {
-        if let Some(st) = child.try_wait()? {
-            return Ok(Some(st));
-        }
-        if std::time::Instant::now() >= end {
-            return Ok(None);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-}
 
 /// Characters of a quick reply shown on its chip (the full text on hover).
 const CHIP_CHARS: usize = 32;
@@ -709,18 +665,6 @@ fn ellipsis(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn wait_for_bounds_a_hung_child() {
-        let mut quick = std::process::Command::new("true").spawn().unwrap();
-        assert!(wait_for(&mut quick, HYPRCTL_WAIT).unwrap().is_some_and(|s| s.success()));
-        let mut hung = std::process::Command::new("sleep").arg("5").spawn().unwrap();
-        let t = std::time::Instant::now();
-        assert!(wait_for(&mut hung, std::time::Duration::from_millis(100)).unwrap().is_none());
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
-        hung.kill().unwrap();
-        hung.wait().unwrap();
-    }
 
     #[test]
     fn ellipsis_cuts_at_chars() {

@@ -4,18 +4,18 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bluez_message::model::numbering::{self, Id};
-use bluez_message::model::phone::excerpt;
-use bluez_message::model::protocol::{ConvFlags, Hit, dial_number};
-use bluez_message::model::state::{Conv, Hits, Rev, State, matches, shown_number};
-use bluez_message::t;
-use bluez_message::view::theme::icons::Icon;
-use bluez_message::view::theme::{Palette, font, size};
-use bluez_message::view::widget as w;
-use bluez_message::view::widget::emoji::Emojis;
+use crate::model::numbering::{self, Id};
+use crate::model::phone::excerpt;
+use crate::model::protocol::{ConvFlags, Hit, dial_number};
+use crate::model::state::{Conv, Hits, Rev, State, matches, shown_number};
+use crate::t;
+use crate::view::theme::icons::Icon;
+use crate::view::theme::{Palette, font, size};
+use crate::view::widget as w;
+use crate::view::widget::emoji::Emojis;
 use eframe::egui::{self, Key, Margin, ScrollArea, vec2};
 
-use crate::thread::{preview, short_stamp};
+use crate::view::page::thread::{preview, short_stamp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn found_messages_section_asks_more() {
-        use bluez_message::model::protocol::Cursor;
+        use crate::model::protocol::Cursor;
         use egui_kittest::kittest::Queryable;
         let hit = Hit { id: 1, key: "600000001".into(), number: "+33600000001".into(), timestamp: "20261015T103000".into(), text: "☀️ Un bel été 🌊".into(), outgoing: false };
         let h = Hits { query: "ete".into(), items: vec![hit], next: Some(Cursor { ts: "20261015T103000".into(), id: 1 }), busy: false };
@@ -420,7 +420,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
+                ui.ctx().set_fonts(crate::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }
@@ -442,8 +442,8 @@ mod tests {
 
     #[test]
     fn archived_section_and_flags_menu() {
-        use bluez_message::model::protocol::Out;
-        use bluez_message::model::sms::{Folder, Sms};
+        use crate::model::protocol::Out;
+        use crate::model::sms::{Folder, Sms};
         use egui_kittest::kittest::Queryable;
         let mut state = State::default();
         for (handle, address) in [("1", "+33600000001"), ("2", "+33600000002")] {
@@ -458,7 +458,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
+                ui.ctx().set_fonts(crate::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }

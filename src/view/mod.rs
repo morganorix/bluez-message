@@ -1,6 +1,8 @@
 //! Common base of the egui windows (`bluez-message`, `bluez-msg-call`): theme, widgets and startup
 //! (tokio runtime, palette, daemon IPC client).
 
+pub mod layout;
+pub mod page;
 pub mod theme;
 pub mod widget;
 
