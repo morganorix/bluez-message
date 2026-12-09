@@ -4,12 +4,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::addr::BtAddr;
-use crate::bmsg;
-use crate::error::{Error, Field, Result};
+use crate::core::error::{Error, Field, Result};
+use crate::model::address::BtAddr;
+use crate::model::bmessage;
 use crate::model::call::HfEvent;
+use crate::model::settings::Settings;
 use crate::model::sms::{Folder, Sms};
-use crate::settings::Settings;
 
 /// Maximum length of an accepted SMS text (characters).
 pub const MAX_TEXT: usize = 2000;
@@ -109,7 +109,7 @@ impl Cursor {
     }
 
     fn is_valid(&self) -> bool {
-        crate::stamp::is_valid(&self.ts) && self.id >= 0
+        crate::core::support::timestamp::is_valid(&self.ts) && self.id >= 0
     }
 }
 
@@ -128,7 +128,7 @@ pub struct ConvFlags {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hit {
     pub id: i64,
-    /// Conversation key (see [`crate::numbering::key`]).
+    /// Conversation key (see [`crate::model::numbering::key`]).
     pub key: String,
     pub number: String,
     /// MAP timestamp.
@@ -179,10 +179,10 @@ pub struct Nearby {
 }
 
 impl Nearby {
-    /// The name comes from any device in range: cleaned ([`crate::phone::clean`]) and capped at [`MAX_NAME`] characters.
+    /// The name comes from any device in range: cleaned ([`crate::model::phone::clean`]) and capped at [`MAX_NAME`] characters.
     #[must_use]
     pub fn new(addr: BtAddr, name: &str, paired: bool, connected: bool, phone: bool) -> Self {
-        let name = crate::phone::clean(name, false).chars().take(MAX_NAME).collect();
+        let name = crate::model::phone::clean(name, false).chars().take(MAX_NAME).collect();
         Self { addr, name, paired, connected, phone }
     }
 }
@@ -245,7 +245,7 @@ pub enum Out {
         number: Option<String>,
     },
     /// Settings in effect, available languages, paired devices and tracked address; `home`: country
-    /// numbers are read with (ISO code, see [`crate::numbering`]), `auto`: the one without a setting.
+    /// numbers are read with (ISO code, see [`crate::model::numbering`]), `auto`: the one without a setting.
     Settings {
         settings: Settings,
         langs: Vec<String>,
@@ -350,7 +350,7 @@ impl CallKind {
 /// # Errors
 /// Invalid recipient, empty or too long text.
 pub fn validate_send(to: &str, text: &str) -> Result<()> {
-    bmsg::validate_number(to)?;
+    bmessage::validate_number(to)?;
     if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
         return Err(Error::Invalid(Field::Text(MAX_TEXT)));
     }
@@ -364,7 +364,7 @@ pub fn validate_send(to: &str, text: &str) -> Result<()> {
 /// # Errors
 /// [`Error::InvalidNumber`] if the number does not have that form.
 pub fn dial_number(n: &str) -> Result<String> {
-    let n = crate::phone::strip_separators(n);
+    let n = crate::model::phone::strip_separators(n);
     let body = n.strip_prefix('+').unwrap_or(&n);
     if (2..=30).contains(&body.len()) && body.bytes().all(|b| b.is_ascii_digit()) {
         Ok(n)
@@ -378,14 +378,14 @@ fn is_key(key: &str) -> bool {
 }
 
 fn validate_read(key: &str, until: &str) -> Result<()> {
-    if !is_key(key) || !crate::stamp::is_valid(until) {
+    if !is_key(key) || !crate::core::support::timestamp::is_valid(until) {
         return Err(Error::Invalid(Field::ReadMarker));
     }
     Ok(())
 }
 
 fn validate_search(query: &str, before: Option<&Cursor>) -> Result<()> {
-    let n = crate::phone::clean(query, false).trim().chars().count();
+    let n = crate::model::phone::clean(query, false).trim().chars().count();
     if !(1..=MAX_QUERY).contains(&n) || before.is_some_and(|c| !c.is_valid()) {
         return Err(Error::Invalid(Field::Search));
     }
@@ -400,7 +400,7 @@ fn validate_older(key: &str, before: &Cursor, limit: u32) -> Result<()> {
 }
 
 fn validate_delete(key: &str, item: Option<&Item>) -> Result<()> {
-    if !is_key(key) || item.is_some_and(|i| !crate::stamp::is_valid(&i.timestamp) || (i.call && !i.text.is_empty())) {
+    if !is_key(key) || item.is_some_and(|i| !crate::core::support::timestamp::is_valid(&i.timestamp) || (i.call && !i.text.is_empty())) {
         return Err(Error::Invalid(Field::Deletion));
     }
     Ok(())

@@ -4,17 +4,17 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use bluez_message::app::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
-use bluez_message::app::attach;
-use bluez_message::app::tapback::{self, Badge};
-use bluez_message::gui::emoji::{self, Emojis};
-use bluez_message::gui::icons::Icon;
-use bluez_message::gui::link;
-use bluez_message::gui::preview::{Card, Previews};
-use bluez_message::gui::theme::{CORNER, Palette, font};
-use bluez_message::gui::widgets as w;
+use bluez_message::model::attachment;
 use bluez_message::model::protocol::{CallKind, Item};
+use bluez_message::model::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
+use bluez_message::model::tapback::{self, Badge};
 use bluez_message::t;
+use bluez_message::view::component::widgets as w;
+use bluez_message::view::theme::emoji::{self, Emojis};
+use bluez_message::view::theme::icons::Icon;
+use bluez_message::view::theme::{CORNER, Palette, font};
+use bluez_message::view::widget::link;
+use bluez_message::view::widget::preview::{Card, Previews};
 use eframe::egui::{self, Align, Align2, Frame, Layout, Margin, ScrollArea};
 
 /// Action requested in the thread, applied by the window.
@@ -186,7 +186,7 @@ fn bubble(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, previews: Optio
                 ui.set_max_width(max_w);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
-                    let t = emojis.label(ui, attach::shown(&m.text).as_deref().unwrap_or(&m.text), font::BODY, ink);
+                    let t = emojis.label(ui, attachment::shown(&m.text).as_deref().unwrap_or(&m.text), font::BODY, ink);
                     if let Some(p) = previews
                         && let Some(url) = link::links(&m.text).first().copied()
                         && let Some(c) = if ui.is_rect_visible(t.rect) { p.get(ui.ctx(), url) } else { p.ready(url) }
@@ -391,7 +391,7 @@ pub fn preview(m: &Msg) -> Cow<'_, str> {
     if let Some((k, s)) = m.call {
         return Cow::Owned(call_label(k, s));
     }
-    if let Some(a) = attach::shown(&m.text) {
+    if let Some(a) = attachment::shown(&m.text) {
         return Cow::Owned(a);
     }
     match tapback::parse(&m.text) {
@@ -451,7 +451,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::gui::theme::fonts());
+                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }
@@ -473,7 +473,7 @@ mod tests {
             let mut fonts = false;
             let mut harness = egui_kittest::Harness::new_ui(|ui| {
                 if !std::mem::replace(&mut fonts, true) {
-                    ui.ctx().set_fonts(bluez_message::gui::theme::fonts());
+                    ui.ctx().set_fonts(bluez_message::view::theme::fonts());
                     ui.ctx().request_repaint();
                     return;
                 }

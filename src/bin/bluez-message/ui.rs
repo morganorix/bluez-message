@@ -2,19 +2,19 @@
 
 use std::sync::mpsc::Receiver;
 
-use bluez_message::addr::BtAddr;
-use bluez_message::app::notify;
-use bluez_message::app::state::{Effect, Msg, Phase, State};
-use bluez_message::app::tapback;
-use bluez_message::gui::emoji::Emojis;
-use bluez_message::gui::icons::Icon;
-use bluez_message::gui::preview::Previews;
-use bluez_message::gui::theme::{self, Palette, size};
-use bluez_message::gui::widgets::{self as w, right_of};
-use bluez_message::ipc::Link;
+use bluez_message::model::address::BtAddr;
 use bluez_message::model::protocol::{Cmd, Out, dial_number, validate_send};
-use bluez_message::settings::TextSize;
+use bluez_message::model::settings::TextSize;
+use bluez_message::model::state::{Effect, Msg, Phase, State};
+use bluez_message::model::tapback;
+use bluez_message::service::ipc::Link;
+use bluez_message::service::notify;
 use bluez_message::t;
+use bluez_message::view::component::widgets::{self as w, right_of};
+use bluez_message::view::theme::emoji::Emojis;
+use bluez_message::view::theme::icons::Icon;
+use bluez_message::view::theme::{self, Palette, size};
+use bluez_message::view::widget::preview::Previews;
 use eframe::egui::{self, CentralPanel, Frame, Key, Margin, Panel};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -167,7 +167,7 @@ impl App {
                 if let Some(p) = &self.state.settings
                     && !self.lang.is(p.settings.lang.as_deref())
                 {
-                    bluez_message::i18n::set_lang(p.settings.lang.as_deref());
+                    bluez_message::core::i18n::set_lang(p.settings.lang.as_deref());
                     self.lang = Lang::Set(p.settings.lang.clone());
                 }
             }
@@ -181,7 +181,7 @@ impl App {
                 None => return,
             },
             // Contact number ("+33 6 12…"): separators removed for sending.
-            Target::Contact { number, .. } => bluez_message::phone::strip_separators(number),
+            Target::Contact { number, .. } => bluez_message::model::phone::strip_separators(number),
             Target::None => return,
         };
         let text = self.composer.draft.trim().to_owned();

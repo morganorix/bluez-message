@@ -6,14 +6,14 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use bluez_message::app::state::{Call, Phase, State, shown_number};
-use bluez_message::gui::icons::Icon;
-use bluez_message::gui::theme::{self, Palette, font, size};
-use bluez_message::gui::widgets::{self, Tone};
-use bluez_message::gui::{self, Client};
-use bluez_message::ipc::Link;
 use bluez_message::model::protocol::Cmd;
+use bluez_message::model::state::{Call, Phase, State, shown_number};
+use bluez_message::service::ipc::Link;
 use bluez_message::t;
+use bluez_message::view::component::widgets::{self, Tone};
+use bluez_message::view::theme::icons::Icon;
+use bluez_message::view::theme::{self, Palette, font, size};
+use bluez_message::view::{self, Client};
 use clap::Parser;
 use eframe::egui::{self, Align, Align2, Layout, Margin, UiBuilder, vec2};
 use tokio::sync::mpsc as tokio_mpsc;
@@ -32,7 +32,7 @@ struct Args {
 }
 
 fn main() -> ExitCode {
-    bluez_message::log::init();
+    bluez_message::core::log::init();
     let args = Args::parse();
     let viewport = egui::ViewportBuilder::default()
         .with_title(t!("Call"))
@@ -42,7 +42,7 @@ fn main() -> ExitCode {
         .with_decorations(false)
         .with_always_on_top();
     // Demo: no daemon, the buttons have no effect.
-    gui::run("bluez-msg-call", viewport, !args.demo, move |c| {
+    view::run("bluez-msg-call", viewport, !args.demo, move |c| {
         let mut popin = Popin::new(c);
         if args.demo {
             popin.state.call = demo_call();

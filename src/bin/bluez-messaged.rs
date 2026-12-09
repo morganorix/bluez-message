@@ -8,19 +8,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::time::{Duration, Instant};
 
-use bluez_message::addr::BtAddr;
-use bluez_message::app::notify;
-use bluez_message::app::state::{Effect, Phase, State, phone_reads, sms_peer};
-use bluez_message::config;
-use bluez_message::engine::{Engine, KnownFull, Nudge};
-use bluez_message::error::{Channel, Error, Field, Refusal, Result, Store};
-use bluez_message::history::History;
+use bluez_message::controller::engine::{Engine, KnownFull, Nudge};
+use bluez_message::core::config;
+use bluez_message::core::error::{Channel, Error, Field, Refusal, Result, Store};
+use bluez_message::model::address::BtAddr;
 use bluez_message::model::protocol::{Cmd, ConvFlags, Item, Out, Profile};
+use bluez_message::model::settings::Settings;
 use bluez_message::model::sms::Sms;
-use bluez_message::reads::{Job, Reads};
-use bluez_message::settings::Settings;
-use bluez_message::setup::Setup;
-use bluez_message::{bluez, device, i18n, ipc, numbering, paths, pbap, t};
+use bluez_message::model::state::{Effect, Phase, State, phone_reads, sms_peer};
+use bluez_message::service::history::History;
+use bluez_message::service::history_reads::{Job, Reads};
+use bluez_message::service::notify;
+use bluez_message::service::setup::Setup;
+use bluez_message::{core::i18n, core::paths, model::numbering, service::bluez, service::device, service::ipc, service::pbap, t};
 use clap::Parser;
 use futures_util::StreamExt;
 use tokio::signal::unix::{SignalKind, signal};
@@ -79,7 +79,7 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    bluez_message::log::init();
+    bluez_message::core::log::init();
     let args = Args::parse();
     match run(args).await {
         Ok(Exit::Done) => ExitCode::SUCCESS,
@@ -709,7 +709,7 @@ impl Daemon {
         self.dev
             .as_mut()?
             .history
-            .purge_before(&bluez_message::stamp::ago(u64::from(days) * 86_400))
+            .purge_before(&bluez_message::core::support::timestamp::ago(u64::from(days) * 86_400))
             .inspect_err(|e| tracing::warn!("history (retention): {e}"))
             .ok()
     }
@@ -1106,13 +1106,13 @@ fn run_ui(bin: &str, env: &[(&str, &str)]) {
 /// Brings the window forward, on the conversation with `number` if any: a subscribed window receives
 /// [`Out::Open`]; one holding its lock without being subscribed yet, or being started, gets it on
 /// [`Cmd::Window`]; otherwise one is started. The number is not logged: a rejection only says it is invalid.
-fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> bluez_message::error::Result<()> {
+fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> bluez_message::core::error::Result<()> {
     // One launch at a time: repeated `Open` before the window subscribes start nothing more.
     static LAUNCHING: AtomicBool = AtomicBool::new(false);
     let number = number
         .map(|n| {
-            let n = bluez_message::phone::strip_separators(n);
-            bluez_message::bmsg::validate_number(&n)?;
+            let n = bluez_message::model::phone::strip_separators(n);
+            bluez_message::model::bmessage::validate_number(&n)?;
             Ok::<_, Error>(n)
         })
         .transpose()?;
@@ -1211,7 +1211,7 @@ impl MicHold {
 }
 
 /// Call mute: mutes the default PipeWire source (the one feeding the call), not the iPhone.
-async fn toggle_mute(state: &mut State, mic: &mut Option<MicHold>) -> bluez_message::error::Result<Vec<Effect>> {
+async fn toggle_mute(state: &mut State, mic: &mut Option<MicHold>) -> bluez_message::core::error::Result<Vec<Effect>> {
     if state.call.is_idle() {
         return Err(Error::MicNoCall);
     }
@@ -1292,7 +1292,7 @@ mod tests {
         let fr = Some(numbering::Id::FR);
         let s = Settings::default();
         let ring = |number: Option<&str>, s: &Settings| {
-            let mut c = bluez_message::app::state::Call::default();
+            let mut c = bluez_message::model::state::Call::default();
             (c.phase, c.number) = (Phase::Incoming, number.map(Into::into));
             match for_notify(Effect::Call(c), s, fr) {
                 Some(Effect::Ring(_, d)) => d,
@@ -1303,10 +1303,10 @@ mod tests {
         assert_eq!(ring(Some("+33 1 23 45 67 89"), &s), None, "landline");
         assert_eq!(ring(Some("INFO"), &s), None, "not a number");
         assert_eq!(ring(None, &s), None, "hidden");
-        let mut active = bluez_message::app::state::Call::default();
+        let mut active = bluez_message::model::state::Call::default();
         active.phase = Phase::Active;
         assert!(matches!(for_notify(Effect::Call(active), &s, fr), Some(Effect::Call(_))));
         let off = Settings { notify_calls: false, ..Settings::default() };
-        assert_eq!(for_notify(Effect::Call(bluez_message::app::state::Call::default()), &off, fr), None);
+        assert_eq!(for_notify(Effect::Call(bluez_message::model::state::Call::default()), &off, fr), None);
     }
 }

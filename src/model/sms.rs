@@ -2,12 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, Result};
+use crate::core::error::{Error, Result};
 
 /// Longest preview (bytes) of an SMS in a MAP listing of the iPhone (`Subject`): a text that long may be cut.
 pub const SUBJECT_CAP: usize = 128;
 /// Shortest cut preview (bytes): the iPhone cuts at [`SUBJECT_CAP`] on a character boundary (up to
-/// 3 bytes less), and [`crate::phone::clean`] may drop a few invisible characters. Shorter, a text is whole.
+/// 3 bytes less), and [`crate::model::phone::clean`] may drop a few invisible characters. Shorter, a text is whole.
 pub const CUT_MIN: usize = SUBJECT_CAP - 8;
 
 /// A send from the app that already came back through the `sent` folder (phone clock) within this gap is not recorded again.

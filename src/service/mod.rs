@@ -1,0 +1,16 @@
+//! Access to the outside world: BlueZ and OBEX over D-Bus (MAP, PBAP), hands-free calls (HFP, PipeWire
+//! telephony), the SQLite history, the daemon socket, the saved device and desktop notifications.
+
+pub mod bluez;
+pub mod device;
+pub mod hfp;
+pub mod history;
+pub mod history_reads;
+pub mod ipc;
+pub mod map;
+#[cfg(feature = "notify")]
+pub mod notify;
+pub mod obex;
+pub mod pbap;
+pub mod setup;
+pub mod telephony;

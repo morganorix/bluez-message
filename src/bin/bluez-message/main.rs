@@ -11,8 +11,8 @@ mod ui;
 use std::fs::{File, TryLockError};
 use std::process::ExitCode;
 
-use bluez_message::gui;
 use bluez_message::model::protocol::Cmd;
+use bluez_message::view;
 use clap::Parser;
 use eframe::egui;
 
@@ -24,26 +24,26 @@ struct Args {
     open: Option<String>,
 }
 
-/// Number set by the daemon in the environment ([`bluez_message::ipc::OPEN_ENV`]); an invalid or
+/// Number set by the daemon in the environment ([`bluez_message::service::ipc::OPEN_ENV`]); an invalid or
 /// inherited value is ignored (never printed: it is a number).
 fn env_open() -> Option<String> {
-    let raw = std::env::var(bluez_message::ipc::OPEN_ENV).ok()?;
+    let raw = std::env::var(bluez_message::service::ipc::OPEN_ENV).ok()?;
     let n = open_number(&raw);
     if n.is_err() {
-        tracing::warn!("{}: invalid number ignored", bluez_message::ipc::OPEN_ENV);
+        tracing::warn!("{}: invalid number ignored", bluez_message::service::ipc::OPEN_ENV);
     }
     n.ok()
 }
 
 /// Same form as the daemon check: separators removed, `+` then 3 to 20 digits.
 fn open_number(raw: &str) -> Result<String, String> {
-    let n = bluez_message::phone::strip_separators(raw);
-    bluez_message::bmsg::validate_number(&n).map_err(|e| e.to_string())?;
+    let n = bluez_message::model::phone::strip_separators(raw);
+    bluez_message::model::bmessage::validate_number(&n).map_err(|e| e.to_string())?;
     Ok(n)
 }
 
 fn main() -> ExitCode {
-    bluez_message::log::init();
+    bluez_message::core::log::init();
     let mut args = Args::parse();
     args.open = args.open.or_else(env_open);
     // Single window: a second launch brings the first forward and exits.
@@ -74,14 +74,14 @@ fn main() -> ExitCode {
         .with_inner_size([900.0, 640.0])
         .with_min_inner_size([640.0, 420.0])
         .with_active(true);
-    gui::run("bluez-message", viewport, true, move |c| ui::App::new(c.palette, c.tx, c.events, args.open))
+    view::run("bluez-message", viewport, true, move |c| ui::App::new(c.palette, c.tx, c.events, args.open))
 }
 
 /// Instance lock `bluez-message-gui.lock` next to the daemon socket, released by the system on exit (even
 /// on crash). `WouldBlock`: a window is already open. Without `XDG_RUNTIME_DIR`: no lock.
 fn instance_lock() -> Result<Option<File>, TryLockError> {
-    let Ok(path) = bluez_message::config::gui_lock_path() else { return Ok(None) };
-    let f = bluez_message::ipc::lock_file(&path).map_err(TryLockError::Error)?;
+    let Ok(path) = bluez_message::core::config::gui_lock_path() else { return Ok(None) };
+    let f = bluez_message::service::ipc::lock_file(&path).map_err(TryLockError::Error)?;
     f.try_lock()?;
     Ok(Some(f))
 }
@@ -91,7 +91,7 @@ fn instance_lock() -> Result<Option<File>, TryLockError> {
 /// before reading the command.
 fn forward_open(number: Option<String>) -> std::io::Result<()> {
     use std::io::Write;
-    let sock = bluez_message::config::socket_path().map_err(std::io::Error::other)?;
+    let sock = bluez_message::core::config::socket_path().map_err(std::io::Error::other)?;
     let mut s = std::os::unix::net::UnixStream::connect(sock)?;
     let wait = Some(std::time::Duration::from_secs(2));
     s.set_write_timeout(wait)?;

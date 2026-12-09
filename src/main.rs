@@ -4,12 +4,12 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
 
-use bluez_message::addr::BtAddr;
-use bluez_message::error::Result;
-use bluez_message::serve::emit;
+use bluez_message::controller::json_lines::emit;
+use bluez_message::core::error::Result;
+use bluez_message::model::address::BtAddr;
 use bluez_message::model::call::HfEvent;
 use bluez_message::model::sms::Folder;
-use bluez_message::{hfp, i18n, map::MapClient, t};
+use bluez_message::{core::i18n, service::hfp, service::map::MapClient, t};
 
 #[derive(Parser)]
 #[command(about = "iPhone SMS/call relay over Bluetooth (MAP + HFP)")]
@@ -49,7 +49,7 @@ enum LocaleCmd {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    bluez_message::log::init();
+    bluez_message::core::log::init();
     match run(Cli::parse()).await {
         Ok(code) => code,
         Err(e) => {
@@ -131,7 +131,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             }
         }
         Cmd::Serve { addr, interval } => {
-            bluez_message::serve::serve(&addr, Duration::from_secs(interval.max(1))).await?;
+            bluez_message::controller::json_lines::serve(&addr, Duration::from_secs(interval.max(1))).await?;
         }
         Cmd::Export { key } => match tokio::task::spawn_blocking(move || export(key)).await.map_err(std::io::Error::other)?? {
             Ok(path) => println!("{path}"),
@@ -165,11 +165,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
 /// Asks the running daemon for an export ([`Request::Export`]) and waits for its answer, skipping the snapshot sent
 /// first; returns the path of the written file, or the daemon's refusal (already translated).
 fn export(key: Option<String>) -> Result<std::result::Result<String, String>> {
-    use std::io::{BufRead, Read, Write};
     use bluez_message::model::protocol::Cmd as Request;
+    use std::io::{BufRead, Read, Write};
     /// Snapshot lines can carry a whole conversation page: generous bound, still finite.
     const MAX: u64 = 16 * 1024 * 1024;
-    let mut s = std::os::unix::net::UnixStream::connect(bluez_message::config::socket_path()?)?;
+    let mut s = std::os::unix::net::UnixStream::connect(bluez_message::core::config::socket_path()?)?;
     s.set_write_timeout(Some(Duration::from_secs(5)))?;
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut line = serde_json::to_vec(&Request::Export { key }).map_err(std::io::Error::other)?;

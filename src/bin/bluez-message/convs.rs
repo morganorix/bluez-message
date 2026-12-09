@@ -4,15 +4,15 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bluez_message::app::state::{Conv, Hits, Rev, State, matches, shown_number};
+use bluez_message::model::numbering::{self, Id};
+use bluez_message::model::phone::excerpt;
 use bluez_message::model::protocol::{ConvFlags, Hit, dial_number};
-use bluez_message::numbering::{self, Id};
-use bluez_message::phone::excerpt;
-use bluez_message::gui::emoji::Emojis;
-use bluez_message::gui::icons::Icon;
-use bluez_message::gui::theme::{Palette, font, size};
-use bluez_message::gui::widgets as w;
+use bluez_message::model::state::{Conv, Hits, Rev, State, matches, shown_number};
 use bluez_message::t;
+use bluez_message::view::component::widgets as w;
+use bluez_message::view::theme::emoji::Emojis;
+use bluez_message::view::theme::icons::Icon;
+use bluez_message::view::theme::{Palette, font, size};
 use eframe::egui::{self, Key, Margin, ScrollArea, vec2};
 
 use crate::thread::{preview, short_stamp};
@@ -420,7 +420,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::gui::theme::fonts());
+                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }
@@ -458,7 +458,7 @@ mod tests {
         let mut fonts = false;
         let mut harness = egui_kittest::Harness::new_ui(|ui| {
             if !std::mem::replace(&mut fonts, true) {
-                ui.ctx().set_fonts(bluez_message::gui::theme::fonts());
+                ui.ctx().set_fonts(bluez_message::view::theme::fonts());
                 ui.ctx().request_repaint();
                 return;
             }
