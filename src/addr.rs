@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 
+/// Bluetooth adapter used.
+pub(crate) const ADAPTER: &str = "/org/bluez/hci0";
+
 /// Bluetooth address: six hexadecimal bytes separated by `:`, normalised to uppercase (BlueZ form).
 /// Serialised as a string; an invalid address is rejected as soon as it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,7 +31,7 @@ impl BtAddr {
     /// Full D-Bus path of the device on the adapter.
     #[must_use]
     pub fn path(&self) -> String {
-        format!("{}/{}", crate::bluez::ADAPTER, self.node())
+        format!("{}/{}", ADAPTER, self.node())
     }
 }
 

@@ -10,8 +10,8 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 use zbus::{Connection, ObjectPath, Variant, interface, proxy};
 
-use crate::addr::BtAddr;
-use crate::bluez::{self, ADAPTER, bounded, is_phone, prop_bool};
+use crate::addr::{ADAPTER, BtAddr};
+use crate::bluez::{self, bounded, is_phone, prop_bool};
 use crate::error::{Error, Queue, Result};
 use crate::ipc::Clients;
 use crate::model::protocol::{Cmd, Nearby, Out};

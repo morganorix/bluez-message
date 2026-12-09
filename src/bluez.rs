@@ -9,12 +9,9 @@ use std::time::Duration;
 use zbus::fdo::ManagedObjects;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, proxy};
 
-use crate::addr::BtAddr;
+use crate::addr::{ADAPTER, BtAddr};
 use crate::error::{Error, Result};
 use crate::model::protocol::Device;
-
-/// Bluetooth adapter used.
-pub(crate) const ADAPTER: &str = "/org/bluez/hci0";
 
 /// Textual D-Bus property of an `a{sv}` dictionary.
 pub(crate) fn prop_str<'a>(p: &'a HashMap<String, OwnedVariant>, k: &str) -> Option<&'a str> {
