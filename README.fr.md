@@ -97,7 +97,7 @@ signé avec la clé `0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0`.
 — toute dérivée d'Arch basée sur systemd. (Sur un Arch sans systemd comme Artix, utiliser [la compilation source](#autres-distributions-compilation-source) avec le gestionnaire de services de ton init.)
 
 ```sh
-VER=1.1.3
+VER=2.0.0
 base="https://github.com/morganorix/bluez-message/releases/download/v$VER"
 
 # Une seule fois : faire confiance à la clé de signature
@@ -134,7 +134,7 @@ signature et la clé publique, vérifie, puis installe :
 — et autres dérivées Debian/Ubuntu (amd64).
 
 ```sh
-VER=1.1.3
+VER=2.0.0
 base="https://github.com/morganorix/bluez-message/releases/download/v$VER"
 curl -LO "$base/bluez-message_${VER}-1_amd64.deb"
 curl -LO "$base/bluez-message_${VER}-1_amd64.deb.sig"
@@ -162,7 +162,7 @@ signé GPG avec la même clé :
 — les clones RHEL nécessitent probablement EPEL pour certaines dépendances.
 
 ```sh
-VER=1.1.3
+VER=2.0.0
 base="https://github.com/morganorix/bluez-message/releases/download/v$VER"
 curl -LO "$base/bluez-message-${VER}-1.x86_64.rpm"
 curl -LO "$base/bluez-message-${VER}-1.x86_64.rpm.sig"
