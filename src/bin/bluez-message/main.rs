@@ -11,8 +11,8 @@ mod ui;
 use std::fs::{File, TryLockError};
 use std::process::ExitCode;
 
-use bluez_message::engine::Cmd;
 use bluez_message::gui;
+use bluez_message::model::protocol::Cmd;
 use clap::Parser;
 use eframe::egui;
 

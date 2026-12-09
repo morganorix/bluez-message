@@ -182,7 +182,7 @@ pub enum HfCmd {
     HoldAnswer,
     /// Switches between the current call and the one on hold (resumes a single held call).
     Swap,
-    /// Number already validated ([`crate::engine::dial_number`]).
+    /// Number already validated ([`crate::model::protocol::dial_number`]).
     Dial(String),
 }
 

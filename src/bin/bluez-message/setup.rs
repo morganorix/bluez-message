@@ -4,10 +4,10 @@
 
 use bluez_message::addr::BtAddr;
 use bluez_message::app::state::State;
-use bluez_message::engine::Cmd;
 use bluez_message::gui::icons::Icon;
 use bluez_message::gui::theme::{Palette, font, size};
 use bluez_message::gui::widgets as w;
+use bluez_message::model::protocol::Cmd;
 use bluez_message::t;
 use eframe::egui::{self, ScrollArea};
 

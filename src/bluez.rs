@@ -10,8 +10,8 @@ use zbus::fdo::ManagedObjects;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, proxy};
 
 use crate::addr::BtAddr;
-use crate::engine::Device;
 use crate::error::{Error, Result};
+use crate::model::protocol::Device;
 
 /// Bluetooth adapter used.
 pub(crate) const ADAPTER: &str = "/org/bluez/hci0";

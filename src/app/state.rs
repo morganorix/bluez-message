@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use crate::addr::BtAddr;
-use crate::engine::{CallKind, Cmd, ConvFlags, Cursor, Device, Hit, Item, MAX_QUERY, Nearby, Out, Profile};
 use crate::history::SENT_ECHO_SECS;
 use crate::model::call::{HfEvent, Indicator};
+use crate::model::protocol::{CallKind, Cmd, ConvFlags, Cursor, Device, Hit, Item, MAX_QUERY, Nearby, Out, Profile};
 use crate::model::sms::Sms;
 use crate::numbering::{self, Id};
 use crate::phone::{Query, fold};
@@ -167,7 +167,7 @@ impl Call {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// `reply`: number the notification's "Reply" action opens ([`Cmd::Open`](crate::engine::Cmd::Open)), `None`
+    /// `reply`: number the notification's "Reply" action opens ([`Cmd::Open`](crate::model::protocol::Cmd::Open)), `None`
     /// when the sender cannot be answered (alphanumeric, short code) or for a summary.
     Sms { from: String, text: String, reply: Option<String> },
     /// Call in progress (ringing, talking, double call): view to display, emitted on every change.

@@ -166,7 +166,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
 /// first; returns the path of the written file, or the daemon's refusal (already translated).
 fn export(key: Option<String>) -> Result<std::result::Result<String, String>> {
     use std::io::{BufRead, Read, Write};
-    use bluez_message::engine::Cmd as Request;
+    use bluez_message::model::protocol::Cmd as Request;
     /// Snapshot lines can carry a whole conversation page: generous bound, still finite.
     const MAX: u64 = 16 * 1024 * 1024;
     let mut s = std::os::unix::net::UnixStream::connect(bluez_message::config::socket_path()?)?;
@@ -187,9 +187,9 @@ fn export(key: Option<String>) -> Result<std::result::Result<String, String>> {
     }
 }
 
-/// Answer to [`bluez_message::engine::Cmd::Export`] among the daemon's lines; anything else (snapshot, broadcast errors) is skipped.
-fn export_reply(out: bluez_message::engine::Out) -> Option<std::result::Result<String, String>> {
-    use bluez_message::engine::Out;
+/// Answer to [`bluez_message::model::protocol::Cmd::Export`] among the daemon's lines; anything else (snapshot, broadcast errors) is skipped.
+fn export_reply(out: bluez_message::model::protocol::Out) -> Option<std::result::Result<String, String>> {
+    use bluez_message::model::protocol::Out;
     match out {
         Out::Exported { path } => Some(Ok(path)),
         Out::ExportFailed { msg } => Some(Err(msg)),
@@ -200,7 +200,7 @@ fn export_reply(out: bluez_message::engine::Out) -> Option<std::result::Result<S
 #[cfg(test)]
 mod tests {
     use super::export_reply;
-    use bluez_message::engine::Out;
+    use bluez_message::model::protocol::Out;
 
     #[test]
     fn export_waits_for_its_own_answer() {

@@ -15,7 +15,7 @@ use std::time::Duration;
 use eframe::egui;
 use tokio::sync::mpsc as tokio_mpsc;
 
-use crate::engine::Cmd;
+use crate::model::protocol::Cmd;
 use crate::{config, ipc};
 
 use theme::Palette;

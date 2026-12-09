@@ -7,13 +7,13 @@ use std::sync::Arc;
 use bluez_message::app::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
 use bluez_message::app::attach;
 use bluez_message::app::tapback::{self, Badge};
-use bluez_message::engine::{CallKind, Item};
 use bluez_message::gui::emoji::{self, Emojis};
 use bluez_message::gui::icons::Icon;
 use bluez_message::gui::link;
 use bluez_message::gui::preview::{Card, Previews};
 use bluez_message::gui::theme::{CORNER, Palette, font};
 use bluez_message::gui::widgets as w;
+use bluez_message::model::protocol::{CallKind, Item};
 use bluez_message::t;
 use eframe::egui::{self, Align, Align2, Frame, Layout, Margin, ScrollArea};
 

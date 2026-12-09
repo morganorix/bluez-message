@@ -7,9 +7,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::addr::BtAddr;
-use crate::engine::{Cmd, Engine, Out, parse_cmd};
+use crate::engine::Engine;
 use crate::error::Result;
 use crate::ipc::MAX_LINE;
+use crate::model::protocol::{Cmd, Out, parse_cmd};
 use crate::t;
 
 /// Writes a value as JSON on one stdout line (format of CLI and daemon outputs).

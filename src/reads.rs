@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::engine::{Cursor, Out};
 use crate::history::Reader;
+use crate::model::protocol::{Cursor, Out};
 use crate::t;
 
 /// Reads waiting for their turn; beyond, the requester is told to retry.

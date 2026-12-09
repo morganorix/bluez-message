@@ -13,7 +13,7 @@ use futures_util::StreamExt;
 use zbus::{Connection, Variant, block_on};
 
 use super::state::{Call, Effect, Phase};
-use crate::engine::Cmd;
+use crate::model::protocol::Cmd;
 use crate::t;
 
 const APP: &str = "Navi";

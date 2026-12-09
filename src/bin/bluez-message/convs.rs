@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bluez_message::app::state::{Conv, Hits, Rev, State, matches, shown_number};
-use bluez_message::engine::{ConvFlags, Hit, dial_number};
+use bluez_message::model::protocol::{ConvFlags, Hit, dial_number};
 use bluez_message::numbering::{self, Id};
 use bluez_message::phone::excerpt;
 use bluez_message::gui::emoji::Emojis;
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn found_messages_section_asks_more() {
-        use bluez_message::engine::Cursor;
+        use bluez_message::model::protocol::Cursor;
         use egui_kittest::kittest::Queryable;
         let hit = Hit { id: 1, key: "600000001".into(), number: "+33600000001".into(), timestamp: "20261015T103000".into(), text: "☀️ Un bel été 🌊".into(), outgoing: false };
         let h = Hits { query: "ete".into(), items: vec![hit], next: Some(Cursor { ts: "20261015T103000".into(), id: 1 }), busy: false };
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn archived_section_and_flags_menu() {
-        use bluez_message::engine::Out;
+        use bluez_message::model::protocol::Out;
         use bluez_message::model::sms::{Folder, Sms};
         use egui_kittest::kittest::Queryable;
         let mut state = State::default();

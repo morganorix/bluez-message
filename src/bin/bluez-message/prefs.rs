@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 
 use bluez_message::addr::BtAddr;
 use bluez_message::app::state::Prefs;
-use bluez_message::engine::Cmd;
 use bluez_message::gui::icons::Icon;
 use bluez_message::gui::theme::{CORNER, Palette, font, size};
 use bluez_message::gui::widgets as w;
 use bluez_message::i18n;
+use bluez_message::model::protocol::Cmd;
 use bluez_message::numbering;
 use bluez_message::settings::{QUICK_REPLIES_MAX, QUICK_REPLY_LEN, RETENTIONS, Settings, TextSize, clean_reply};
 use bluez_message::t;

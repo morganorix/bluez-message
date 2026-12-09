@@ -12,9 +12,9 @@ use zbus::{Connection, ObjectPath, Variant, interface, proxy};
 
 use crate::addr::BtAddr;
 use crate::bluez::{self, ADAPTER, bounded, is_phone, prop_bool};
-use crate::engine::{Cmd, Nearby, Out};
 use crate::error::{Error, Queue, Result};
 use crate::ipc::Clients;
+use crate::model::protocol::{Cmd, Nearby, Out};
 
 /// Agent object exported on the system bus.
 const AGENT_PATH: &str = "/org/bluez_message/agent";

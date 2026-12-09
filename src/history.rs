@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
 use crate::addr::BtAddr;
-use crate::engine::{CallKind, ConvFlags, Cursor, HITS_PAGE, Hit, Out};
 use crate::error::Error;
+use crate::model::protocol::{CallKind, ConvFlags, Cursor, HITS_PAGE, Hit, Out};
 use crate::model::sms::{CUT_MIN, Folder, SUBJECT_CAP, Sms};
 use crate::numbering::{self, Id};
 use crate::phone::{clean, fold, sms_peer};
@@ -373,7 +373,7 @@ impl History {
     ///
     /// # Errors
     /// SQLite error.
-    pub fn delete(&self, key: &str, item: Option<&crate::engine::Item>) -> rusqlite::Result<usize> {
+    pub fn delete(&self, key: &str, item: Option<&crate::model::protocol::Item>) -> rusqlite::Result<usize> {
         let d = &self.device;
         let n = match item {
             None => {
@@ -1076,10 +1076,10 @@ mod tests {
         assert!(!h.add_local_sent("+33612345678", "20261015T140000", "d").unwrap());
         assert!(h.add_local_sent("+33612345678", "20261015T150000", "d").unwrap(), "resent later: recorded");
         // Deletion: hidden, does not come back at the MAP relisting.
-        let item = crate::engine::Item { timestamp: "20261015T130000".into(), text: "c".into(), outgoing: false, call: false };
+        let item = crate::model::protocol::Item { timestamp: "20261015T130000".into(), text: "c".into(), outgoing: false, call: false };
         assert_eq!(h.delete("612345678", Some(&item)).unwrap(), 1);
         assert!(!h.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap());
-        let call = crate::engine::Item { timestamp: "20261015T110000".into(), text: String::new(), outgoing: false, call: true };
+        let call = crate::model::protocol::Item { timestamp: "20261015T110000".into(), text: String::new(), outgoing: false, call: true };
         assert_eq!(h.delete("612345678", Some(&call)).unwrap(), 1);
         assert!(!h.load(10).unwrap().iter().any(|o| matches!(o, Out::CallLog { .. }) || matches!(o, Out::Sms { sms: Sms { text, .. }, .. } if text == "c")));
         h.delete("612345678", None).unwrap();
@@ -1128,7 +1128,7 @@ mod tests {
         let h = History::memory(&dev()).unwrap();
         let (short, full) = cut(SUBJECT_CAP - 3);
         h.add_sms(&sms("+33612345678", "20261015T100000", &short), false).unwrap();
-        let item = crate::engine::Item { timestamp: "20261015T100000".into(), text: short, outgoing: false, call: false };
+        let item = crate::model::protocol::Item { timestamp: "20261015T100000".into(), text: short, outgoing: false, call: false };
         assert_eq!(h.delete("612345678", Some(&item)).unwrap(), 1);
         assert!(!h.add_sms(&sms("+33612345678", "20261015T100000", &full), false).unwrap());
         assert!(visible(&h).is_empty(), "still deleted");
@@ -1239,7 +1239,7 @@ mod tests {
         assert_eq!(h.purge_before("20261010T000000").unwrap(), 2);
         // The stale SMS still on the iPhone does not come back: `since` has advanced.
         assert_eq!(h.since(), "20261010T000000");
-        let item = crate::engine::Item { timestamp: "20261015T100000".into(), text: "new".into(), outgoing: false, call: false };
+        let item = crate::model::protocol::Item { timestamp: "20261015T100000".into(), text: "new".into(), outgoing: false, call: false };
         h.delete("612345678", Some(&item)).unwrap();
         assert_eq!(h.purge_hidden().unwrap(), 1);
         assert_eq!(h.purge_hidden().unwrap(), 0);
@@ -1528,7 +1528,7 @@ mod tests {
         assert!(h.reader().unwrap().search("\\", None).unwrap().0.is_empty());
         assert!(h.reader().unwrap().search("\u{301}\u{301}", None).unwrap().0.is_empty(), "nothing left once folded: no match-all");
         // Deleted messages and another device's history left out.
-        let item = crate::engine::Item { timestamp: "20261015T100300".into(), text: "ETE encore".into(), outgoing: false, call: false };
+        let item = crate::model::protocol::Item { timestamp: "20261015T100300".into(), text: "ETE encore".into(), outgoing: false, call: false };
         h.delete("600000002", Some(&item)).unwrap();
         let other = History::open(&db, &"00:11:22:33:44:66".parse().unwrap()).unwrap();
         other.add_sms(&sms("+33600000001", "20261015T110000", "été ailleurs"), false).unwrap();
@@ -1584,7 +1584,7 @@ mod tests {
         h.add_sms(&sms("+33600000002", "20261015T110000", "c"), false).unwrap();
         h.add_call("+33600000001", "20261015T120000", CallKind::Missed, 0).unwrap();
         h.replace_contacts(&[("+33600000001".into(), "Bob".into()), ("+33600000002".into(), "Alice".into())]).unwrap();
-        let item = crate::engine::Item { timestamp: "20261015T100500".into(), text: "hidden".into(), outgoing: false, call: false };
+        let item = crate::model::protocol::Item { timestamp: "20261015T100500".into(), text: "hidden".into(), outgoing: false, call: false };
         h.delete("600000001", Some(&item)).unwrap();
 
         let mut all = vec![];

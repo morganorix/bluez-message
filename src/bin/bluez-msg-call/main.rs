@@ -7,12 +7,12 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use bluez_message::app::state::{Call, Phase, State, shown_number};
-use bluez_message::engine::Cmd;
 use bluez_message::gui::icons::Icon;
 use bluez_message::gui::theme::{self, Palette, font, size};
 use bluez_message::gui::widgets::{self, Tone};
 use bluez_message::gui::{self, Client};
 use bluez_message::ipc::Link;
+use bluez_message::model::protocol::Cmd;
 use bluez_message::t;
 use clap::Parser;
 use eframe::egui::{self, Align, Align2, Layout, Margin, UiBuilder, vec2};
