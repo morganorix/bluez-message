@@ -9,9 +9,13 @@ pub mod history_reads;
 pub mod ipc;
 pub mod map;
 #[cfg(feature = "notify")]
+pub mod microphone;
+#[cfg(feature = "notify")]
 pub mod notify;
 pub mod obex;
 pub mod pbap;
 pub mod settings_store;
 pub mod setup;
 pub mod telephony;
+#[cfg(feature = "notify")]
+pub mod window_launcher;
