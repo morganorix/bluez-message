@@ -822,7 +822,8 @@ impl State {
         if new && !sent && !self.flags(&self.key(&number)).muted {
             let reply = Some(crate::phone::strip_separators(&number)).filter(|n| crate::bmsg::validate_number(n).is_ok());
             let from = self.name_of(&number).or((!sms.sender.is_empty()).then_some(sms.sender)).unwrap_or(number);
-            return vec![Effect::Sms { from, text: sms.text, reply }];
+            let text = super::attach::shown(&sms.text).unwrap_or(sms.text);
+            return vec![Effect::Sms { from, text, reply }];
         }
         vec![]
     }
@@ -1266,6 +1267,16 @@ mod tests {
         let Out::Sms { sms: s, .. } = self::sms("2", "INFO", "t", "code", false) else { unreachable!() };
         let fx = st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true });
         assert!(matches!(&fx[..], [Effect::Sms { reply: None, .. }]));
+    }
+
+    #[test]
+    fn photo_placeholder_notifies_a_label() {
+        let mut st = State::default();
+        let Out::Sms { sms: s, .. } = sms("1", "+331234", "t", "Attachment: 1 Photo", false) else { unreachable!() };
+        let fx = st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true });
+        let label = crate::app::attach::label(crate::app::attach::Kind::Photo, 1);
+        assert!(matches!(&fx[..], [Effect::Sms { text, .. }] if *text == label), "{fx:?}");
+        assert_eq!(st.convs[0].msgs[0].text, "Attachment: 1 Photo", "original kept");
     }
 
     fn ind(name: &str, value: u8) -> Out {

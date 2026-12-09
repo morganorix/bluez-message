@@ -2,5 +2,6 @@
 
 #[cfg(feature = "notify")]
 pub mod notify;
+pub mod attach;
 pub mod state;
 pub mod tapback;

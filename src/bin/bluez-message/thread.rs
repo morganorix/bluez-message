@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use bluez_message::app::state::{Conv, Delivery, FOCUS_FOR, Focus, Msg, Rev};
+use bluez_message::app::attach;
 use bluez_message::app::tapback::{self, Badge};
 use bluez_message::engine::{CallKind, Item};
 use bluez_message::gui::emoji::{self, Emojis};
@@ -184,7 +185,7 @@ fn bubble(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, previews: Optio
                 ui.set_max_width(max_w);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
-                    let t = emojis.label(ui, &m.text, font::BODY, ink);
+                    let t = emojis.label(ui, attach::shown(&m.text).as_deref().unwrap_or(&m.text), font::BODY, ink);
                     if let Some(p) = previews
                         && let Some(url) = link::links(&m.text).first().copied()
                         && let Some(c) = if ui.is_rect_visible(t.rect) { p.get(ui.ctx(), url) } else { p.ready(url) }
@@ -384,10 +385,13 @@ fn header(ui: &mut egui::Ui, pal: &Palette, name: &str, number: &str) -> bool {
     dial.clicked()
 }
 
-/// Conversation preview: call or reaction as a translated label, otherwise the first line of the text.
+/// Conversation preview: call, attachment or reaction as a translated label, otherwise the first line of the text.
 pub fn preview(m: &Msg) -> Cow<'_, str> {
     if let Some((k, s)) = m.call {
         return Cow::Owned(call_label(k, s));
+    }
+    if let Some(a) = attach::shown(&m.text) {
+        return Cow::Owned(a);
     }
     match tapback::parse(&m.text) {
         Some((e, q, cut)) => Cow::Owned(t!("{0} “{1}”", tapback::label(e), if cut { format!("{q}…") } else { q.to_owned() })),
