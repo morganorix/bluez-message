@@ -528,6 +528,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unescape_keeps_multibyte_text() {
+        assert_eq!(unescape("é&amp;ü &#x1F600; &#233; &bogus; &"), "é&ü 😀 é &bogus; &");
+        // Name of 10 bytes or more: not an entity.
+        assert_eq!(unescape("&abcdefghij;é"), "&abcdefghij;é");
+        assert_eq!(unescape("&é;"), "&é;");
+    }
+
+    #[test]
     fn reads_open_graph_then_falls_back() {
         let og = &format!(
             r#"<html><head><title>Plain</title>

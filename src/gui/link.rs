@@ -56,6 +56,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn spans_keep_accented_text_around_links() {
+        assert_eq!(spans("été https://a.fr/é ok…"), vec![Span::Text("été "), Span::Link("https://a.fr/é"), Span::Text(" ok…")]);
+    }
+
+    #[test]
     fn splits_text_and_links() {
         assert_eq!(
             spans("Look: https://example.com/a?b=1, then http://example.org."),

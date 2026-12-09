@@ -153,6 +153,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallback_key_keeps_the_last_nine_digits() {
+        assert_eq!(fallback_key("é 12 34 56 78 90 1"), "345678901");
+        assert_eq!(fallback_key(" Élodie "), "Élodie");
+        assert_eq!(fallback_key("n°123"), "123");
+    }
+
+    #[test]
     fn landlines_and_mobiles() {
         let fr = Some(Id::FR);
         assert!(is_landline("03 89 00 00 00", fr));

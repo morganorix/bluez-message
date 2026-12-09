@@ -243,6 +243,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fill_keeps_multibyte_text_around_markers() {
+        assert_eq!(fill("é{0}è {1}…", &[&"ü", &"😀"]), "éüè 😀…");
+        // Unknown, unterminated or non-numeric markers stay as they are.
+        assert_eq!(fill("{é} {9} {12 {", &[&"x"]), "{é} {9} {12 {");
+        assert_eq!(markers("é{0}😀{1}{"), BTreeSet::from([0, 1]));
+    }
+
+    #[test]
     fn fill_replaces_markers() {
         assert_eq!(fill("{1}/{0} {2}", &[&"a", &2, &"c"]), "2/a c");
         assert_eq!(fill("none", &[&1]), "none");

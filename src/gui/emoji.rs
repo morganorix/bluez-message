@@ -396,6 +396,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn split_keeps_accented_text_around_emojis() {
+        assert_eq!(split("é😀👍ü"), vec![Piece::Text("é"), Piece::Emoji("😀👍"), Piece::Text("ü")]);
+        assert_eq!(split(""), vec![]);
+    }
+
+    #[test]
     fn links_are_hyperlinks() {
         use egui::{OutputCommand, accesskit::Role};
         use egui_kittest::kittest::Queryable;

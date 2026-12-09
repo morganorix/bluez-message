@@ -93,6 +93,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn redact_masks_addresses_between_multibyte_characters() {
+        assert_eq!(redact("é AA:BB:CC:DD:EE:FF 😀"), "é XX:XX:XX:XX:XX:XX 😀");
+        assert_eq!(redact("😀AA_BB_CC_DD_EE_FFé"), "😀XX_XX_XX_XX_XX_XXé");
+        // Bounded by a hex digit: not an address.
+        assert_eq!(redact("0AA:BB:CC:DD:EE:FF"), "0AA:BB:CC:DD:EE:FF");
+    }
+
+    #[test]
     fn info_by_default() {
         assert_eq!(level(None), Ok(LevelFilter::INFO));
         assert_eq!(level(Some("verbose")), Err(()));

@@ -139,6 +139,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn matches_national_form_and_accents() {
+        assert!(matches("06 12", "", "+33 6 12 34 56 78"));
+        assert!(!matches("06 12", "", "12345"));
+        assert!(matches("ele", "Hélène", ""));
+    }
+
+    #[test]
     fn clean_strips_controls_and_bidi() {
         assert_eq!(clean("Banque\u{202E}gnp.exe", false), "Banquegnp.exe");
         assert_eq!(clean("+33\u{2066}6\u{200F}12\0", false), "+33612");
