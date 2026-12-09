@@ -22,7 +22,6 @@ const MAX_CLIENTS: usize = 16;
 
 /// A client that stops reading is disconnected after this delay.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
-
 const BROADCAST: usize = 4096;
 
 /// Command from a client, with the channel to send back an error that concerns only that client.

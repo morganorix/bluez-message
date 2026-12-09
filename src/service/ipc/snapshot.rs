@@ -10,9 +10,7 @@ use crate::model::protocol::{CallKind, Item, Out, Profile};
 use crate::model::sms::{Folder, SENT_ECHO_SECS, sms_peer};
 
 const MAX_SMS: usize = 1000;
-
 const MAX_SENT: usize = 200;
-
 const MAX_CALL: usize = 64;
 
 /// Call history replayed to the clients.
