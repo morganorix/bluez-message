@@ -16,6 +16,9 @@ const MAX_DAEMON_LINE: usize = 16 * 1024 * 1024;
 
 const RETRY: Duration = Duration::from_secs(2);
 
+/// Delay between two daemon starts while it stays unreachable (one that dies at startup is tried again).
+const START_RETRY: Duration = Duration::from_secs(30);
+
 /// GUI side: state of the link with the daemon.
 #[derive(Debug)]
 pub enum Link {
@@ -28,22 +31,28 @@ pub enum Link {
 /// Connects to the daemon and stays there (retry every 2 s) until `cmds` is closed.
 pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut on: impl FnMut(Link)) {
     let mut reported = false;
+    let mut last_start: Option<tokio::time::Instant> = None;
     loop {
         match UnixStream::connect(&path).await {
             Ok(s) => {
                 reported = false;
+                last_start = None;
                 on(Link::Up);
                 match session(s, &mut cmds, &mut on).await {
                     Ok(()) => return,
                     Err(msg) => on(Link::Down(msg)),
                 }
             }
-            Err(e) if !reported => {
-                reported = true;
-                on(Link::Down(t!("bluez-messaged daemon unreachable: {0}", e)));
-                tokio::spawn(start_daemon());
+            Err(e) => {
+                if !reported {
+                    reported = true;
+                    on(Link::Down(t!("bluez-messaged daemon unreachable: {0}", e)));
+                }
+                if start_due(last_start, tokio::time::Instant::now()) {
+                    last_start = Some(tokio::time::Instant::now());
+                    tokio::spawn(crate::service::daemon_launcher::start_daemon());
+                }
             }
-            Err(_) => {}
         }
         tokio::select! {
             () = tokio::time::sleep(RETRY) => {}
@@ -55,22 +64,9 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
     }
 }
 
-/// Starts the daemon service (not enabled, or launched before its target was reached); without waiting:
-/// the client's periodic reconnection will find it. Service missing (manual install): no effect.
-async fn start_daemon() {
-    let r = tokio::process::Command::new("systemctl")
-        .args(["--user", "start", "--no-block", "bluez-messaged.service"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .status();
-    match tokio::time::timeout(Duration::from_secs(5), r).await {
-        Err(_) => tracing::debug!("systemctl start bluez-messaged: timed out"),
-        Ok(Ok(st)) if st.success() => tracing::info!("bluez-messaged service start requested"),
-        Ok(Ok(st)) => tracing::debug!("systemctl start bluez-messaged: {st}"),
-        Ok(Err(e)) => tracing::debug!("systemctl: {e}"),
-    }
+/// A start is due on the first failure, then every [`START_RETRY`].
+fn start_due(last: Option<tokio::time::Instant>, now: tokio::time::Instant) -> bool {
+    last.is_none_or(|t| now.duration_since(t) >= START_RETRY)
 }
 
 /// `Ok`: `cmds` closed; `Err`: link lost.
@@ -128,5 +124,18 @@ pub fn forward_open(number: Option<String>) -> std::io::Result<()> {
         // Already delivered: a daemon slow to close the connection is no failure.
         Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(()),
         r => r.map(drop),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_retried_every_start_retry() {
+        let t0 = tokio::time::Instant::now();
+        assert!(start_due(None, t0));
+        assert!(!start_due(Some(t0), t0 + START_RETRY - Duration::from_secs(1)));
+        assert!(start_due(Some(t0), t0 + START_RETRY));
     }
 }

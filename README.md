@@ -94,7 +94,7 @@ signed with key `0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0`.
 ![Manjaro](https://img.shields.io/badge/Manjaro-35BF5C?logo=manjaro&logoColor=white)
 ![EndeavourOS](https://img.shields.io/badge/EndeavourOS-7F7FFF?logo=endeavouros&logoColor=white)
 ![Garuda](https://img.shields.io/badge/Garuda-2974A8)
-— any systemd-based Arch derivative. (On non-systemd Arch systems such as Artix, use [build from source](#other-distributions-build-from-source) with your own init's service manager.)
+— any systemd-based Arch derivative. (On non-systemd Arch systems such as Artix, use [build from source](#other-distributions-build-from-source), then [without systemd](#without-systemd).)
 
 ```sh
 VER=2.0.0
@@ -239,6 +239,45 @@ Dependency names and notes per distribution:
 - ![Gentoo](https://img.shields.io/badge/Gentoo-54487A?logo=gentoo&logoColor=white) — `dev-db/sqlite`, `dev-libs/wayland`, `x11-libs/libxkbcommon`, `net-wireless/bluez` (with the `obex` USE flag), `media-video/pipewire`, `media-video/wireplumber`; Rust from `dev-lang/rust` or rustup. Follow the steps above.
 - ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine is musl-based: the CLI (`bluez-msg`) builds cleanly; the GUI (wgpu/winit) may need extra work, and `gcompat` if a dependency expects glibc. Alpine uses OpenRC, so run the daemon with your own supervisor instead of the systemd user service.
 - ![NixOS](https://img.shields.io/badge/NixOS-5277C3?logo=nixos&logoColor=white) — the immutable layout does not fit the `install -D` steps. Package it as a Nix derivation (`rustPlatform.buildRustPackage` with `sqlite`, `wayland`, `libxkbcommon` in `buildInputs`), enable `hardware.bluetooth`, `services.pipewire` and WirePlumber at the system level, and run `bluez-messaged` as a Home Manager user service. (A flake may be provided later.)
+
+### Without systemd
+
+When a window cannot reach the daemon, it starts it by the first means that works: the systemd user service,
+then the dinit user service (`dinitctl start`), then a runit service supervised by your own `runsvdir`
+(`sv up`, looked up in `$SVDIR`, `~/.config/service`, `~/service`), and lastly a direct launch, detached from
+the window, logging to `${XDG_STATE_HOME:-~/.local/state}/bluez-messaged.log`. Two daemons never run together:
+the second one stops at once. Without a service manager, a crashed daemon is restarted the next time a window
+loses it; with one, the manager restarts it.
+
+The service files assume `/usr/bin/bluez-messaged`; after a build from source, point them at `~/.local/bin`
+as for the systemd service (`sed -i "s#/usr/bin/#$HOME/.local/bin/#" <file>`).
+
+**dinit** (Artix, Chimera). The user instance of dinit must run with your graphical session (turnstile or
+`dinit-user-spawn`), or the daemon has neither the session D-Bus (notifications) nor Wayland (call window).
+
+```sh
+install -Dm644 packaging/dinit/bluez-messaged ~/.config/dinit.d/bluez-messaged
+dinitctl enable bluez-messaged
+```
+
+**runit** (Artix, Void). runit has no per-user manager started at login: run a `runsvdir` of your own from
+the graphical session, so that it gets the session's environment. With Hyprland, for example:
+`exec-once = sh -c 'pkill -HUP -u "$USER" -xf "runsvdir $HOME/.config/service"; exec runsvdir "$HOME/.config/service"'`
+(the `pkill` stops the `runsvdir` left by a previous session and its services, which keep the old display; use this
+line instead of any line that starts `bluez-messaged` itself, or that daemon would hold the lock and runit would
+restart its own copy in a loop). A `runsvdir` started at boot, as in the Void handbook, does not work as is: the
+daemon needs `XDG_RUNTIME_DIR` (a 0700 directory of yours, which does not exist before login) and `HOME`, to be
+set in the `run` script; even then it has no notifications nor call window. Logs: `svlogd`, in
+`${XDG_STATE_HOME:-~/.local/state}/bluez-messaged/current`.
+
+```sh
+mkdir -p ~/.config/service
+cp -r packaging/runit/bluez-messaged ~/.config/service/
+SVDIR=~/.config/service sv status bluez-messaged
+```
+
+**Other** (OpenRC, s6, none). Nothing to install: opening the window starts the daemon (direct launch). To start
+it with the session instead, run `bluez-messaged` from your compositor's autostart.
 
 ### Call volume
 
@@ -409,7 +448,8 @@ src/
 │                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc/ (JSON-lines socket),
 │                        setup (pairing agent), history/ + history_reads (SQLite), device (saved iPhone),
 │                        settings_store (settings.json), notify (desktop notifications), window_launcher
-│                        (starts the windows), microphone (call mute via wpctl)
+│                        (starts the windows), daemon_launcher (starts the daemon: systemd, dinit, runit
+│                        or direct), microphone (call mute via wpctl)
 ├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout),
 │                        daemon/ (events, commands, contacts, link watch, battery)
 └── view/                egui: theme/ (theme, icons MDI), widget/ (widgets, emojis Twemoji, link
@@ -421,6 +461,8 @@ locales/                 fr.json (embedded), template.json, README
 packaging/arch/          PKGBUILD, systemd service, .desktop, icon, WirePlumber config
 packaging/aur/           AUR PKGBUILD (sources from the GitHub tag)
 packaging/debian/        .deb maintainer scripts (enable the user service)
+packaging/dinit/         dinit user service
+packaging/runit/         runit service (run + svlogd log) for a user runsvdir
 .github/workflows/       CI (clippy/tests) and Packages (signed .deb/.rpm/Arch on tags)
 ```
 

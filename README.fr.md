@@ -94,7 +94,7 @@ signé avec la clé `0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0`.
 ![Manjaro](https://img.shields.io/badge/Manjaro-35BF5C?logo=manjaro&logoColor=white)
 ![EndeavourOS](https://img.shields.io/badge/EndeavourOS-7F7FFF?logo=endeavouros&logoColor=white)
 ![Garuda](https://img.shields.io/badge/Garuda-2974A8)
-— toute dérivée d'Arch basée sur systemd. (Sur un Arch sans systemd comme Artix, utiliser [la compilation source](#autres-distributions-compilation-source) avec le gestionnaire de services de ton init.)
+— toute dérivée d'Arch basée sur systemd. (Sur un Arch sans systemd comme Artix, utiliser [la compilation source](#autres-distributions-compilation-source), puis [sans systemd](#sans-systemd).)
 
 ```sh
 VER=2.0.0
@@ -238,6 +238,45 @@ Noms des dépendances et notes par distribution :
 - ![Gentoo](https://img.shields.io/badge/Gentoo-54487A?logo=gentoo&logoColor=white) — `dev-db/sqlite`, `dev-libs/wayland`, `x11-libs/libxkbcommon`, `net-wireless/bluez` (avec le USE flag `obex`), `media-video/pipewire`, `media-video/wireplumber` ; Rust via `dev-lang/rust` ou rustup. Suivre les étapes ci-dessus.
 - ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine est basée sur musl : le CLI (`bluez-msg`) compile sans souci ; le GUI (wgpu/winit) peut demander du travail, et `gcompat` si une dépendance attend la glibc. Alpine utilise OpenRC → lancer le démon avec ton propre superviseur plutôt que le service systemd.
 - ![NixOS](https://img.shields.io/badge/NixOS-5277C3?logo=nixos&logoColor=white) — la structure immuable ne convient pas aux `install -D`. Empaqueter en dérivation Nix (`rustPlatform.buildRustPackage` avec `sqlite`, `wayland`, `libxkbcommon` dans `buildInputs`), activer `hardware.bluetooth`, `services.pipewire` et WirePlumber au niveau système, et lancer `bluez-messaged` en service utilisateur via Home Manager. (Un flake pourra être fourni plus tard.)
+
+### Sans systemd
+
+Quand une fenêtre ne joint pas le démon, elle le démarre par le premier moyen qui fonctionne : le service
+utilisateur systemd, puis le service utilisateur dinit (`dinitctl start`), puis un service runit surveillé par
+ton propre `runsvdir` (`sv up`, cherché dans `$SVDIR`, `~/.config/service`, `~/service`), et en dernier un
+lancement direct, détaché de la fenêtre, avec son journal dans `${XDG_STATE_HOME:-~/.local/state}/bluez-messaged.log`.
+Deux démons ne tournent jamais ensemble : le second s'arrête aussitôt. Sans gestionnaire de services, un démon
+planté est relancé à la prochaine perte de connexion d'une fenêtre ; avec un gestionnaire, c'est lui qui le relance.
+
+Les fichiers de service visent `/usr/bin/bluez-messaged` ; après une compilation source, les pointer vers
+`~/.local/bin` comme pour le service systemd (`sed -i "s#/usr/bin/#$HOME/.local/bin/#" <fichier>`).
+
+**dinit** (Artix, Chimera). L'instance utilisateur de dinit doit tourner avec ta session graphique (turnstile ou
+`dinit-user-spawn`), sinon le démon n'a ni le D-Bus de session (notifications) ni Wayland (fenêtre d'appel).
+
+```sh
+install -Dm644 packaging/dinit/bluez-messaged ~/.config/dinit.d/bluez-messaged
+dinitctl enable bluez-messaged
+```
+
+**runit** (Artix, Void). runit n'a pas de gestionnaire par utilisateur lancé à la connexion : lancer ton propre
+`runsvdir` depuis la session graphique, pour qu'il en reçoive l'environnement. Avec Hyprland, par exemple :
+`exec-once = sh -c 'pkill -HUP -u "$USER" -xf "runsvdir $HOME/.config/service"; exec runsvdir "$HOME/.config/service"'`
+(le `pkill` arrête le `runsvdir` laissé par une session précédente et ses services, qui gardent l'ancien affichage ;
+cette ligne remplace toute ligne qui lance `bluez-messaged` lui-même, sinon ce démon tiendrait le verrou et runit
+relancerait sa propre copie en boucle). Un `runsvdir` lancé au démarrage, comme dans le manuel Void, ne marche pas
+tel quel : le démon a besoin de `XDG_RUNTIME_DIR` (un dossier 0700 à toi, qui n'existe pas avant la connexion) et de
+`HOME`, à fournir dans le script `run` ; même alors, il n'a ni notifications ni fenêtre d'appel. Journaux : `svlogd`,
+dans `${XDG_STATE_HOME:-~/.local/state}/bluez-messaged/current`.
+
+```sh
+mkdir -p ~/.config/service
+cp -r packaging/runit/bluez-messaged ~/.config/service/
+SVDIR=~/.config/service sv status bluez-messaged
+```
+
+**Autres** (OpenRC, s6, aucun). Rien à installer : ouvrir la fenêtre démarre le démon (lancement direct). Pour le
+démarrer avec la session, lancer `bluez-messaged` depuis le démarrage automatique de ton compositeur.
 
 ### Volume des appels
 
@@ -408,7 +447,8 @@ src/
 │                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc/ (socket lignes JSON),
 │                        setup (agent d'appairage), history/ + history_reads (SQLite), device (iPhone enregistré),
 │                        settings_store (settings.json), notify (notifications du bureau), window_launcher
-│                        (lancement des fenêtres), microphone (micro coupé pendant l'appel, via wpctl)
+│                        (lancement des fenêtres), daemon_launcher (démarrage du démon : systemd, dinit,
+│                        runit ou direct), microphone (micro coupé pendant l'appel, via wpctl)
 ├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout),
 │                        daemon/ (événements, commandes, contacts, surveillance de la liaison, batterie)
 └── view/                egui : theme/ (thème, icônes MDI), widget/ (widgets, emojis Twemoji, aperçus
@@ -420,6 +460,8 @@ locales/                 fr.json (intégré), template.json, README
 packaging/arch/          PKGBUILD, service systemd, .desktop, icône, configuration WirePlumber
 packaging/aur/           PKGBUILD AUR (sources depuis le tag GitHub)
 packaging/debian/        scripts mainteneur .deb (activation du service utilisateur)
+packaging/dinit/         service utilisateur dinit
+packaging/runit/         service runit (run + journal svlogd) pour un runsvdir utilisateur
 .github/workflows/       CI (clippy/tests) et Packages (.deb/.rpm/Arch signés, sur tags)
 ```
 

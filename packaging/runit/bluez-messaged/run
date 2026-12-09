@@ -1,0 +1,5 @@
+#!/bin/sh
+# runit service of bluez-messaged, for a runsvdir run by the user (not the system one), e.g. started by the
+# graphical session: `runsvdir ~/.config/service`. Install: copy this directory to ~/.config/service/.
+exec 2>&1
+exec /usr/bin/bluez-messaged

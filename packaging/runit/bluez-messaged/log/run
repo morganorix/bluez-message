@@ -1,0 +1,5 @@
+#!/bin/sh
+# Daemon log, rotated by svlogd: ${XDG_STATE_HOME:-~/.local/state}/bluez-messaged/current
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/bluez-messaged"
+mkdir -p "$dir"
+exec svlogd -tt "$dir"

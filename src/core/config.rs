@@ -21,6 +21,12 @@ pub fn gui_lock_path() -> crate::core::error::Result<PathBuf> {
     socket_path().map(|s| s.with_file_name("bluez-message-gui.lock"))
 }
 
+/// Log of a daemon started directly by a window (no service manager): `$XDG_STATE_HOME/bluez-messaged.log`.
+#[must_use]
+pub fn daemon_log_path() -> Option<PathBuf> {
+    crate::core::paths::state_dir().map(|d| d.join("bluez-messaged.log"))
+}
+
 /// Atomic write of a private file: directory (specific to bluez-message) created or tightened to 0700, temporary
 /// file 0600 synced then renamed.
 ///

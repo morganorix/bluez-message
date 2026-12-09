@@ -18,6 +18,12 @@ pub fn config_dir() -> Option<PathBuf> {
     xdg_dir("XDG_CONFIG_HOME", ".config")
 }
 
+/// `$XDG_STATE_HOME` or `~/.local/state`.
+#[must_use]
+pub fn state_dir() -> Option<PathBuf> {
+    xdg_dir("XDG_STATE_HOME", ".local/state")
+}
+
 /// `$XDG_DATA_HOME` or `~/.local/share`.
 #[must_use]
 pub fn data_dir() -> Option<PathBuf> {

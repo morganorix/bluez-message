@@ -1,0 +1,8 @@
+# dinit user service of bluez-messaged (iPhone SMS/call relay).
+# Install: ~/.config/dinit.d/bluez-messaged, then `dinitctl enable bluez-messaged`.
+# The user instance of dinit must be started with the graphical session (turnstile or dinit-user-spawn), or the
+# daemon has no session D-Bus (notifications) nor Wayland (call window).
+# restart = true: restarted after any stop that dinit did not ask for (crash or normal exit).
+type = process
+command = /usr/bin/bluez-messaged
+restart = true
