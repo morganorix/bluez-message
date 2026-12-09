@@ -1,0 +1,132 @@
+//! One-time repair of sends recorded twice (full local text, then the cut text returned by the phone).
+
+use std::path::Path;
+
+use rusqlite::{Connection, params};
+
+use crate::core::support::timestamp;
+use crate::model::phone::fold;
+use crate::model::sms::{CUT_MIN, SENT_ECHO_SECS, SUBJECT_CAP};
+
+use super::schema::backup;
+use super::store::as_phone;
+
+/// `meta` key set once [`repair_cut_echoes`] has run: the repair is done once per database.
+pub(super) const CUT_REPAIRED: &str = "repaired:cut-echoes";
+
+/// Copy made before merging sends recorded twice (full local text + cut return), see [`repair_cut_echoes`].
+pub(super) const CUT_BAK: &str = ".tronques.bak";
+
+/// `true` if `cut` can be the MAP preview of `full`: [`CUT_MIN`] to [`SUBJECT_CAP`] bytes, and a
+/// strict start of `full`.
+pub(super) fn is_cut_of(cut: &str, full: &str) -> bool {
+    (CUT_MIN..=SUBJECT_CAP).contains(&cut.len()) && full.len() > cut.len() && full.starts_with(cut)
+}
+
+/// Sends recorded twice by older versions: the full local send (`local = 1`) and its return from
+/// the `sent` folder cut to the preview, within [`SENT_ECHO_SECS`]. The phone row takes the full text
+/// and the local one goes. The database is copied to `<file>.tronques.bak` first, only if there is
+/// something to repair; running it again changes nothing. Run once per database ([`CUT_REPAIRED`]).
+pub(super) fn repair_cut_echoes(db: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<()> {
+    let mut pairs: Vec<(i64, i64, String, bool)> = vec![];
+    {
+        let mut st = db.prepare(
+            "SELECT l.id, l.ts, l.text, p.id, p.ts, p.text, l.hidden FROM messages l JOIN messages p \
+             ON p.device = l.device AND p.key = l.key AND p.outgoing = 1 AND p.local = 0 \
+             WHERE l.outgoing = 1 AND l.local = 1 ORDER BY l.id, p.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, bool>(6)?,
+            ))
+        })?;
+        for row in rows {
+            let (local, lts, full, phone, pts, cut, hidden) = row?;
+            let close = timestamp::secs(&lts).zip(timestamp::secs(&pts)).is_some_and(|(a, b)| (a - b).abs() <= SENT_ECHO_SECS);
+            if close && is_cut_of(&cut, &as_phone(&full)) && !pairs.iter().any(|&(l, p, _, _)| l == local || p == phone) {
+                pairs.push((local, phone, full, hidden));
+            }
+        }
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    backup(db, path, CUT_BAK)?;
+    let tx = db.transaction()?;
+    for (local, phone, full, hidden) in &pairs {
+        // Visible if either copy was (the user may have deleted only one of the two bubbles).
+        tx.execute("UPDATE OR IGNORE messages SET text = ?2, folded = ?3, hidden = min(hidden, ?4) WHERE id = ?1", params![phone, full, fold(full), hidden])?;
+        tx.execute("DELETE FROM messages WHERE id = ?1", [local])?;
+    }
+    tx.commit()?;
+    tracing::info!(merged = pairs.len(), "history: sends recorded twice merged");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    use crate::model::sms::SUBJECT_CAP;
+    use crate::service::history::History;
+    use crate::service::history::schema::backup_path;
+    use crate::service::history::test_support::{cut, dev, tmp, visible};
+
+    #[test]
+    fn repairs_existing_cut_echoes() {
+        let dir = tmp("cut-echoes");
+        let path = dir.join("history.db");
+        let (short, full) = cut(SUBJECT_CAP);
+        {
+            let h = History::open(&path, &dev()).unwrap();
+            // State left by the previous version: full local send + cut return one second later.
+            h.insert_msg("+33612345678", "20261015T100000", &full, true, true).unwrap();
+            h.insert_msg("+33612345678", "20261015T100001", &short, true, false).unwrap();
+            // Not a pair: return too late, and a local send whose return never came.
+            h.insert_msg("+33700000000", "20261015T100000", &full, true, true).unwrap();
+            h.insert_msg("+33700000000", "20261015T110000", &short, true, false).unwrap();
+            // Pair whose cut bubble was deleted by the user, the full one kept: stays visible.
+            h.insert_msg("+33711111111", "20261015T100000", &full, true, true).unwrap();
+            h.insert_msg("+33711111111", "20261015T100001", &short, true, false).unwrap();
+            h.db.execute("UPDATE messages SET hidden = 1 WHERE number = '+33711111111' AND local = 0", []).unwrap();
+            // Database of a version that did not repair.
+            h.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
+        }
+        let bak = backup_path(Some(&path), CUT_BAK).unwrap();
+        let _ = std::fs::remove_file(&bak);
+        let h = History::open(&path, &dev()).unwrap();
+        let rows = visible(&h);
+        assert_eq!(rows.len(), 4, "{rows:?}");
+        assert!(rows.contains(&("20261015T100001".to_owned(), full.clone(), true, false)), "pair merged into the phone row");
+        assert_eq!(rows.iter().filter(|r| r.1 == full && !r.3).count(), 2, "deleted copy: the merged message stays visible");
+        assert!(bak.exists(), "copy made before the repair");
+        h.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
+        drop(h);
+        let _ = std::fs::remove_file(&bak);
+        let h = History::open(&path, &dev()).unwrap();
+        assert_eq!(visible(&h).len(), 4, "idempotent");
+        assert!(!bak.exists(), "no copy when there is nothing to repair");
+        drop(h);
+        // Copy present: clearing the history removes it too (it holds SMS).
+        std::fs::write(&bak, b"x").unwrap();
+        History::open(&path, &dev()).unwrap().clear().unwrap();
+        assert!(!bak.exists(), "copy removed by clear");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
