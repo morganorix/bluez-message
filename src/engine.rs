@@ -698,7 +698,7 @@ struct Map {
 #[derive(Default)]
 struct Memory {
     /// Handles already listed, per folder ([`FOLDERS`]).
-    seen: [Option<HashSet<String>>; 2],
+    seen: [Option<HashSet<String>>; FOLDERS.len()],
     /// Failed fetches of a full text, per handle (see [`FULL_TRIES`]).
     full_failures: HashMap<String, u8>,
 }
@@ -784,7 +784,7 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
             };
             // After the SMS: the read marks apply to conversations already known.
             let flags = (!folder.is_sent()).then(|| all.clone());
-            // One slot per entry of `FOLDERS`.
+            // Always found: `seen` has one slot per entry of `FOLDERS`.
             let Some(seen) = mem.seen.get_mut(i) else { continue };
             let (new, list) = match seen.as_mut() {
                 None => {

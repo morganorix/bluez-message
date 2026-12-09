@@ -533,6 +533,7 @@ impl View {
                 }
                 match at {
                     Some(i) => {
+                        // `at` indexes `list` (edited reply); a stale index changes nothing.
                         if let Some(slot) = list.get_mut(i) {
                             *slot = clean;
                         }

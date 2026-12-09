@@ -336,7 +336,8 @@ async fn session(fd: OwnedFd, cmds: &mut mpsc::Receiver<HfCmd>, on_event: &mut i
             },
         };
         let Some(n) = n else { return Ok(true) };
-        let Some(read) = buf.get(..n) else { return Ok(true) };
+        // `n` is what `read` wrote into `buf`: never longer, otherwise the link is not trusted.
+        let Some(read) = buf.get(..n) else { return Err(std::io::Error::other("HFP read longer than its buffer").into()) };
         acc.extend_from_slice(read);
         while let Some(p) = acc.windows(2).position(|w| w == b"\r\n") {
             let raw: Vec<u8> = acc.drain(..p + 2).collect();

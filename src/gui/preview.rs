@@ -334,7 +334,8 @@ fn read_head(mut r: impl Read) -> std::io::Result<String> {
         }
         // Tag possibly split between two reads.
         let from = buf.len().saturating_sub(6);
-        let Some(read) = chunk.get(..n) else { break };
+        // `Read` never reports more than `chunk.len()` bytes; otherwise the page is not trusted.
+        let Some(read) = chunk.get(..n) else { return Err(std::io::Error::other("read longer than its buffer")) };
         buf.extend_from_slice(read);
         if let Some(i) = buf.get(from..).and_then(|tail| tail.windows(7).position(|w| w.eq_ignore_ascii_case(b"</head>"))) {
             buf.truncate(from + i + 7);

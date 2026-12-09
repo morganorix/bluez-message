@@ -47,19 +47,20 @@ pub enum Piece<'a> {
 
 /// Splits `text` into text and emoji runs, by grapheme cluster.
 #[must_use]
-#[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
 pub fn split(text: &str) -> Vec<Piece<'_>> {
     let piece = |emoji, s| if emoji { Piece::Emoji(s) } else { Piece::Text(s) };
     let (mut out, mut start, mut emoji) = (vec![], 0, false);
     for (i, g) in text.grapheme_indices(true) {
         let e = is_emoji(g);
         if e != emoji && i > start {
+            #[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
             out.push(piece(emoji, &text[start..i]));
             start = i;
         }
         emoji = e;
     }
     if start < text.len() {
+        #[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
         out.push(piece(emoji, &text[start..]));
     }
     out
@@ -288,6 +289,7 @@ impl Emojis {
                 });
                 let marked = mark.map_or_else(|| TextFormat::simple(font.clone(), c), |(_, f, mc)| TextFormat::simple((*f).clone(), *mc));
                 for (part, fmt) in [(s.get(..a), TextFormat::simple(font.clone(), c)), (s.get(a..b), marked), (s.get(b..), TextFormat::simple(font.clone(), c))] {
+                    // Never empty by mistake: `a <= b` lie in `s`, on boundaries kept by `split` and checked by the caller.
                     let part = part.unwrap_or_default();
                     if !part.is_empty() {
                         job.append(part, 0.0, fmt);

@@ -80,7 +80,6 @@ pub struct Fold {
 /// is truncated); a failed reaction or one without target stays a bubble. Like Messages, a new
 /// reaction from the same author replaces the previous one.
 #[must_use]
-#[expect(clippy::indexing_slicing, reason = "`badges` and `folded` have one entry per message; `i` and `t` index `msgs`")]
 pub fn fold(msgs: &[Msg]) -> Fold {
     let mut f = Fold { badges: vec![vec![]; msgs.len()], folded: vec![false; msgs.len()] };
     for (i, m) in msgs.iter().enumerate() {
@@ -92,8 +91,9 @@ pub fn fold(msgs: &[Msg]) -> Fold {
             t.call.is_none() && parse(&t.text).is_none() && if cut { t.text.starts_with(quote) } else { t.text.trim() == quote }
         });
         let Some(t) = target else { continue };
-        f.folded[i] = true;
-        let b = &mut f.badges[t];
+        // Always found: `folded` and `badges` have one entry per message, `i` and `t` index `msgs`.
+        let (Some(folded), Some(b)) = (f.folded.get_mut(i), f.badges.get_mut(t)) else { continue };
+        *folded = true;
         b.retain(|x| x.mine != m.outgoing);
         b.push(Badge { emoji, mine: m.outgoing, pending: m.delivery == Delivery::Pending });
     }

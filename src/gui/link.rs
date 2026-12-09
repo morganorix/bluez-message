@@ -23,17 +23,18 @@ fn finder() -> LinkFinder {
 
 /// Splits `text` into plain text and web links (trailing punctuation stays text).
 #[must_use]
-#[expect(clippy::string_slice, reason = "bounds come from `linkify` matches: always character boundaries")]
 pub fn spans(text: &str) -> Vec<Span<'_>> {
     let (mut out, mut start) = (vec![], 0);
     for l in finder().links(text).filter(|l| web(l.as_str())) {
         if l.start() > start {
+            #[expect(clippy::string_slice, reason = "bounds come from `linkify` matches: always character boundaries")]
             out.push(Span::Text(&text[start..l.start()]));
         }
         out.push(Span::Link(l.as_str()));
         start = l.end();
     }
     if start < text.len() {
+        #[expect(clippy::string_slice, reason = "bounds come from `linkify` matches: always character boundaries")]
         out.push(Span::Text(&text[start..]));
     }
     out
