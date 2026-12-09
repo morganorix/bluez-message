@@ -395,26 +395,24 @@ To add a language, see [`locales/README.md`](locales/README.md).
 
 ```
 src/
-├── main.rs              bluez-msg CLI
+├── lib.rs, main.rs      library (five layers below); bluez-msg CLI
 ├── bin/
 │   ├── bluez-messaged.rs        daemon: engine, notifications, history, socket, link watch
 │   ├── bluez-message/           main window (ui, convs, thread, composer, prefs, setup assistant)
 │   └── bluez-msg-call/          call window
-├── model/               shared types: daemon ↔ clients protocol (Cmd commands / Out events), SMS, call events
-├── engine.rs            shared engine: MAP polling, sending, calls
-├── map.rs, obex.rs      MAP client over bluez-obex (D-Bus)
-├── bmsg.rs              bMessage encoding/decoding (SMS)
-├── pbap.rs              contacts (vCard)
-├── telephony.rs         org.pipewire.Telephony D-Bus client (calls, HFP audio held by PipeWire)
-├── hfp.rs               raw RFCOMM hands-free unit (AT commands, CLI only)
-├── bluez.rs             device state and reconnection (org.bluez)
-├── ipc.rs               JSON-lines protocol daemon ↔ clients
-├── history.rs, reads.rs SQLite database (user_version migrations), slow reads (search, pages, export)
-├── setup.rs             pairing agent and adapter control (setup assistant)
-├── serve.rs, log.rs     JSON-lines engine on stdin/stdout, logs with masked addresses
-├── settings.rs, config.rs, i18n.rs, phone.rs, numbering.rs, stamp.rs, addr.rs, error.rs
-├── app/                 shared state (conversations, call), notifications, reactions
-└── gui/                 theme, widgets, icons (MDI), emojis (Twemoji), link previews, egui startup
+├── core/                base without business logic: error, log (masked addresses), i18n, config (socket,
+│                        private files), paths (XDG directories), support/timestamp (MAP dates)
+├── model/               shared types and rules, no outside access: protocol (Cmd commands / Out events),
+│                        sms, call, address, bmessage (SMS encoding), numbering, phone, settings,
+│                        state (conversations, call), tapback (reactions), attachment
+├── service/             outside access: bluez (device, reconnection), obex + map (MAP), pbap (contacts),
+│                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc (JSON-lines socket),
+│                        setup (pairing agent), history + history_reads (SQLite), device (saved iPhone),
+│                        notify (desktop notifications)
+├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout)
+└── view/                egui: theme/ (theme, icons MDI, emojis Twemoji), component/ (widgets),
+                         widget/ (link previews), startup
+tests/layers.rs          each layer only uses itself and the layers above it in this list (view never uses controller)
 assets/mdi/              Material Design Icons SVG (white), LICENSE, NOTICE
 locales/                 fr.json (embedded), template.json, README
 packaging/arch/          PKGBUILD, systemd service, .desktop, icon, WirePlumber config

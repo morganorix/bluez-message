@@ -394,26 +394,24 @@ Pour ajouter une langue, voir [`locales/README.md`](locales/README.md).
 
 ```
 src/
-├── main.rs              CLI bluez-msg
+├── lib.rs, main.rs      bibliothèque (cinq couches ci-dessous) ; CLI bluez-msg
 ├── bin/
 │   ├── bluez-messaged.rs        démon : moteur, notifications, historique, socket, surveillance de la liaison
 │   ├── bluez-message/           fenêtre principale (ui, convs, thread, composer, prefs, assistant de configuration)
 │   └── bluez-msg-call/          fenêtre d'appel
-├── model/               types partagés : protocole démon ↔ clients (commandes Cmd / événements Out), SMS, événements d'appel
-├── engine.rs            moteur partagé : interrogation MAP, envoi, appels
-├── map.rs, obex.rs      client MAP via bluez-obex (D-Bus)
-├── bmsg.rs              encodage/décodage bMessage (SMS)
-├── pbap.rs              contacts (vCard)
-├── telephony.rs         client D-Bus org.pipewire.Telephony (appels, audio HFP géré par PipeWire)
-├── hfp.rs               unité mains libres RFCOMM brute (commandes AT, CLI uniquement)
-├── bluez.rs             état de l'appareil et reconnexion (org.bluez)
-├── ipc.rs               protocole lignes JSON démon ↔ clients
-├── history.rs, reads.rs base SQLite (migrations user_version), lectures lentes (recherche, pages, export)
-├── setup.rs             agent d'appairage et contrôle de l'adaptateur (assistant de configuration)
-├── serve.rs, log.rs     moteur lignes JSON sur stdin/stdout, journaux avec adresses masquées
-├── settings.rs, config.rs, i18n.rs, phone.rs, numbering.rs, stamp.rs, addr.rs, error.rs
-├── app/                 état partagé (conversations, appel), notifications, réactions
-└── gui/                 thème, widgets, icônes (MDI), emojis (Twemoji), aperçus de liens, démarrage egui
+├── core/                socle sans métier : error, log (adresses masquées), i18n, config (socket, fichiers
+│                        privés), paths (dossiers XDG), support/timestamp (dates MAP)
+├── model/               types et règles partagés, sans accès extérieur : protocol (commandes Cmd / événements
+│                        Out), sms, call, address, bmessage (encodage SMS), numbering, phone, settings,
+│                        state (conversations, appel), tapback (réactions), attachment (pièces jointes)
+├── service/             accès extérieurs : bluez (appareil, reconnexion), obex + map (MAP), pbap (contacts),
+│                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc (socket lignes JSON),
+│                        setup (agent d'appairage), history + history_reads (SQLite), device (iPhone enregistré),
+│                        notify (notifications du bureau)
+├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout)
+└── view/                egui : theme/ (thème, icônes MDI, emojis Twemoji), component/ (widgets),
+                         widget/ (aperçus de liens), démarrage
+tests/layers.rs          chaque couche n'utilise qu'elle-même et celles placées au-dessus dans cette liste (view jamais controller)
 assets/mdi/              SVG Material Design Icons (blancs), LICENSE, NOTICE
 locales/                 fr.json (intégré), template.json, README
 packaging/arch/          PKGBUILD, service systemd, .desktop, icône, configuration WirePlumber
