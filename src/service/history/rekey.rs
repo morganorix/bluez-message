@@ -6,8 +6,8 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::model::numbering::{self, Id};
 
-use super::{History, KEYS_BAK};
 use super::schema::backup;
+use super::{History, KEYS_BAK};
 
 /// Format of the grouping keys (see [`numbering::key`]), stored with the country in `meta 'key_home'`.
 const KEY_FORMAT: &str = "v1";

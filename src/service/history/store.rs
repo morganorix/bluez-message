@@ -9,9 +9,9 @@ use crate::model::phone::{clean, fold};
 use crate::model::protocol::{CallKind, ConvFlags, Out};
 use crate::model::sms::{Folder, SENT_ECHO_SECS, Sms, sms_peer};
 
-use super::{History, KEYS_BAK, SAME_SMS_SECS, since_key};
 use super::repair::{CUT_BAK, is_cut_of};
 use super::schema::{V3_BAK, V4_BAK, backup_path, is_empty};
+use super::{History, KEYS_BAK, SAME_SMS_SECS, since_key};
 
 impl History {
     /// `true` if the SMS is new to the history (to be published). A sent one coming back from the
@@ -356,7 +356,7 @@ impl History {
 
 /// `LIMIT` of a page of `n`: one more row tells whether a following page exists.
 /// SMS row seen by [`History::nearby`].
-pub(super) struct Row {
+struct Row {
     id: i64,
     text: String,
     local: bool,

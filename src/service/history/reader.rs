@@ -7,8 +7,8 @@ use crate::model::phone::fold;
 use crate::model::protocol::{Cursor, HITS_PAGE, Hit};
 use crate::model::sms::{Sms, sms_peer};
 
-use super::{History, Reader, SAME_SMS_SECS, since_key};
 use super::repair::is_cut_of;
+use super::{History, Reader, SAME_SMS_SECS, since_key};
 
 /// Longest wait of a [`Reader`] for a write in progress.
 const READ_BUSY: std::time::Duration = std::time::Duration::from_secs(5);
