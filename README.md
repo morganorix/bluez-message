@@ -408,10 +408,10 @@ src/
 ├── service/             outside access: bluez (device, reconnection), obex + map (MAP), pbap (contacts),
 │                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc (JSON-lines socket),
 │                        setup (pairing agent), history + history_reads (SQLite), device (saved iPhone),
-│                        notify (desktop notifications)
+│                        settings_store (settings.json), notify (desktop notifications)
 ├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout)
-└── view/                egui: theme/ (theme, icons MDI, emojis Twemoji), component/ (widgets),
-                         widget/ (link previews), startup
+└── view/                egui: theme/ (theme, icons MDI), widget/ (widgets, emojis Twemoji, link
+                         previews), startup
 tests/layers.rs          each layer only uses itself and the layers above it in this list (view never uses controller)
 assets/mdi/              Material Design Icons SVG (white), LICENSE, NOTICE
 locales/                 fr.json (embedded), template.json, README

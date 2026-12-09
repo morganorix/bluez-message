@@ -407,10 +407,10 @@ src/
 ├── service/             accès extérieurs : bluez (appareil, reconnexion), obex + map (MAP), pbap (contacts),
 │                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc (socket lignes JSON),
 │                        setup (agent d'appairage), history + history_reads (SQLite), device (iPhone enregistré),
-│                        notify (notifications du bureau)
+│                        settings_store (settings.json), notify (notifications du bureau)
 ├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout)
-└── view/                egui : theme/ (thème, icônes MDI, emojis Twemoji), component/ (widgets),
-                         widget/ (aperçus de liens), démarrage
+└── view/                egui : theme/ (thème, icônes MDI), widget/ (widgets, emojis Twemoji, aperçus
+                         de liens), démarrage
 tests/layers.rs          chaque couche n'utilise qu'elle-même et celles placées au-dessus dans cette liste (view jamais controller)
 assets/mdi/              SVG Material Design Icons (blancs), LICENSE, NOTICE
 locales/                 fr.json (intégré), template.json, README
