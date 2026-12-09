@@ -1,14 +1,6 @@
-//! Numbers and correspondents: correspondent of an SMS, search by name or number.
+//! Numbers and correspondents: search by name or number.
 
 use std::ops::Range;
-
-use crate::model::sms::Sms;
-
-/// Number and name (MAP) of an SMS correspondent.
-#[must_use]
-pub fn sms_peer(sms: &Sms, sent: bool) -> (&str, &str) {
-    if sent { (pick(&sms.recipient_address, &sms.recipient), &sms.recipient) } else { (pick(&sms.address, &sms.sender), &sms.sender) }
-}
 
 /// Number without its formatting separators (spaces, `-`, `.`, parentheses).
 #[must_use]
@@ -127,10 +119,6 @@ pub fn clean(s: &str, multiline: bool) -> String {
             c => Some(c),
         })
         .collect()
-}
-
-fn pick<'a>(a: &'a str, b: &'a str) -> &'a str {
-    if a.is_empty() { b } else { a }
 }
 
 #[cfg(test)]

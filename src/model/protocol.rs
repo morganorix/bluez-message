@@ -352,7 +352,7 @@ impl CallKind {
 pub fn validate_send(to: &str, text: &str) -> Result<()> {
     bmsg::validate_number(to)?;
     if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
-        return Err(Error::Invalid(Field::Text));
+        return Err(Error::Invalid(Field::Text(MAX_TEXT)));
     }
     Ok(())
 }

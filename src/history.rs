@@ -12,9 +12,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use crate::addr::BtAddr;
 use crate::error::Error;
 use crate::model::protocol::{CallKind, ConvFlags, Cursor, HITS_PAGE, Hit, Out};
-use crate::model::sms::{CUT_MIN, Folder, SUBJECT_CAP, Sms};
+use crate::model::sms::{CUT_MIN, Folder, SUBJECT_CAP, Sms, sms_peer};
 use crate::numbering::{self, Id};
-use crate::phone::{clean, fold, sms_peer};
+use crate::phone::{clean, fold};
 use crate::stamp;
 
 /// Single-device schema (v1 to v3): starting point of [`MIGRATIONS`].

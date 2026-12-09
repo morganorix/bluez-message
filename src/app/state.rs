@@ -16,7 +16,8 @@ use crate::settings::Settings;
 use crate::stamp;
 use crate::t;
 
-pub use crate::phone::{matches, sms_peer};
+pub use crate::model::sms::sms_peer;
+pub use crate::phone::matches;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Msg {

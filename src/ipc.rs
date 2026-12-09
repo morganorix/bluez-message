@@ -18,9 +18,8 @@ use tokio::sync::{Semaphore, broadcast, mpsc};
 use crate::history::SENT_ECHO_SECS;
 use crate::model::call::HfEvent;
 use crate::model::protocol::{CallKind, Cmd, Item, Out, Profile, parse_cmd};
-use crate::model::sms::Folder;
+use crate::model::sms::{Folder, sms_peer};
 use crate::numbering;
-use crate::phone::sms_peer;
 use crate::stamp;
 use crate::t;
 

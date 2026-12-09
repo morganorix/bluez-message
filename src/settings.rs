@@ -1,5 +1,5 @@
 //! App settings (`~/.config/bluez-message/settings.json`), written by the daemon only; the GUI receives them
-//! through [`crate::model::protocol::Out::Settings`] and changes them through [`crate::model::protocol::Cmd::Settings`].
+//! through the `Settings` event of the protocol and changes them through its `Settings` command.
 
 use std::path::PathBuf;
 

@@ -93,8 +93,8 @@ pub enum Channel {
 /// Client field rejected by [`Error::Invalid`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
-    /// Empty text or longer than [`crate::model::protocol::MAX_TEXT`].
-    Text,
+    /// Empty text or longer than the given number of characters.
+    Text(usize),
     ReadMarker,
     Search,
     HistoryRequest,
@@ -152,7 +152,7 @@ impl fmt::Display for Error {
             Self::DbVersion(v) => t!("history database version {0} is not supported", v),
             Self::PairingBusy => t!("pairing already in progress").to_owned(),
             Self::NoConfirmation => t!("no pairing waiting for confirmation").to_owned(),
-            Self::Invalid(Field::Text) => t!("empty text or longer than {0} characters", crate::model::protocol::MAX_TEXT),
+            Self::Invalid(Field::Text(max)) => t!("empty text or longer than {0} characters", max),
             Self::Invalid(Field::ReadMarker) => t!("invalid read marker").to_owned(),
             Self::Invalid(Field::Search) => t!("invalid search").to_owned(),
             Self::Invalid(Field::HistoryRequest) => t!("invalid history request").to_owned(),

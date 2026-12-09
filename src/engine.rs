@@ -16,9 +16,8 @@ use crate::hfp::HfCmd;
 use crate::map::{self, MapClient};
 use crate::model::call::HfEvent;
 use crate::model::protocol::{Cmd, Out, Profile, dial_number, validate_send};
-use crate::model::sms::{Folder, Sms};
+use crate::model::sms::{Folder, Sms, sms_peer};
 use crate::numbering::{self, Id};
-use crate::phone::sms_peer;
 use crate::telephony;
 use crate::t;
 

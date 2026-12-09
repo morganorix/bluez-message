@@ -84,6 +84,16 @@ impl std::str::FromStr for Folder {
     }
 }
 
+/// Number and name (MAP) of an SMS correspondent.
+#[must_use]
+pub fn sms_peer(sms: &Sms, sent: bool) -> (&str, &str) {
+    if sent { (pick(&sms.recipient_address, &sms.recipient), &sms.recipient) } else { (pick(&sms.address, &sms.sender), &sms.sender) }
+}
+
+fn pick<'a>(a: &'a str, b: &'a str) -> &'a str {
+    if a.is_empty() { b } else { a }
+}
+
 #[cfg(test)]
 mod tests {
 
