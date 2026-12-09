@@ -3,8 +3,13 @@
 //! `core` (no business logic) ← `model` (shared types and rules) ← `service` (outside access) ←
 //! `controller` (orchestration). `view` (egui) uses `core`, `model` and `service`, never `controller`.
 //! A file breaking the rule fails this test with its path and the offending path.
+//!
+//! The files are read as text: a path in a comment counts too, on purpose. A doc link to a higher
+//! layer is a dependency of the documentation, and is refused like an import.
+//! `model` must moreover stay without outside access (files, environment, network, processes, D-Bus,
+//! database, async runtime, windows).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,8 +22,12 @@ const LAYERS: [(&str, &[&str]); 5] = [
     ("view", &["core", "model", "service", "view"]),
 ];
 
-/// What `src/` may hold besides the layer folders.
+/// What `src/` may hold besides the layer folders (hidden files, such as editor swap files, are ignored).
 const ROOT_ENTRIES: [&str; 3] = ["bin", "lib.rs", "main.rs"];
+
+/// Modules of `std` and dependencies that reach outside the program, forbidden in `model`.
+const OUTSIDE_STD: [&str; 5] = ["env", "fs", "net", "os", "process"];
+const OUTSIDE_CRATES: [&str; 9] = ["dirs", "eframe", "libc", "rusqlite", "tempfile", "tokio", "ureq", "winit", "zbus"];
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -35,18 +44,23 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// First path segment of every `crate::…` path in `text`, grouped imports included
-/// (`crate::{core::config, service::ipc}` gives `core` and `service`). The `t!` macro counts as `core`.
-fn used_modules(text: &str) -> BTreeSet<String> {
+fn is_ident(c: char) -> bool {
+    c == '_' || c.is_alphanumeric()
+}
+
+/// Offsets of `word` in `text` where it is not glued to a preceding identifier or `$`
+/// (`$crate::`, `other_crate::` and `format!` are not `crate::` nor `t!`).
+fn starts_of<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    text.match_indices(word).map(|(at, _)| at).filter(move |&at| !text.get(..at).and_then(|b| b.chars().next_back()).is_some_and(|c| c == '$' || is_ident(c)))
+}
+
+/// First segment of every `root::…` path in `text`, grouped imports included
+/// (`crate::{core::config, service::ipc}` gives `core` and `service`).
+fn first_segments(text: &str, root: &str) -> BTreeSet<String> {
+    let prefix = format!("{root}::");
     let mut found = BTreeSet::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("crate::") {
-        let before = rest.get(..at).and_then(|b| b.chars().next_back());
-        rest = rest.get(at + "crate::".len()..).unwrap_or_default();
-        // `$crate::` (macros) and `other_crate::` are not paths of this crate.
-        if before.is_some_and(|c| c == '$' || c == '_' || c.is_alphanumeric()) {
-            continue;
-        }
+    for at in starts_of(text, &prefix) {
+        let rest = text.get(at + prefix.len()..).unwrap_or_default();
         if let Some(group) = rest.strip_prefix('{') {
             let mut depth = 1_usize;
             let end = group
@@ -61,19 +75,17 @@ fn used_modules(text: &str) -> BTreeSet<String> {
                 })
                 .map_or(group.len(), |(i, _)| i);
             for item in split_top_level(group.get(..end).unwrap_or_default()) {
-                if let Some(first) = item.split("::").next().map(str::trim).filter(|s| !s.is_empty()) {
-                    found.insert(first.to_owned());
+                let first: String = item.trim().chars().take_while(|&c| is_ident(c)).collect();
+                if !first.is_empty() {
+                    found.insert(first);
                 }
             }
         } else {
-            let name: String = rest.chars().take_while(|&c| c.is_alphanumeric() || c == '_').collect();
+            let name: String = rest.chars().take_while(|&c| is_ident(c)).collect();
             if !name.is_empty() {
                 found.insert(name);
             }
         }
-    }
-    if text.contains("t!(") {
-        found.insert("core".to_owned());
     }
     found
 }
@@ -98,6 +110,47 @@ fn split_top_level(list: &str) -> Vec<&str> {
     items
 }
 
+/// Names of the `#[macro_export]` macros of `text`: they live at the crate root whatever their file.
+fn exported_macros(text: &str) -> Vec<String> {
+    text.split("#[macro_export]")
+        .skip(1)
+        .filter_map(|after| after.trim_start().strip_prefix("macro_rules!"))
+        .map(|rest| rest.trim_start().chars().take_while(|&c| is_ident(c)).collect::<String>())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// Modules used by `text`: the first segment of its `crate::…` paths, plus the layer of every
+/// exported macro it calls (`t!(…)` and `crate::t!(…)` count as `core`, where `t!` is defined).
+fn used_layers(text: &str, macros: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let mut found = first_segments(text, "crate");
+    for (name, layer) in macros {
+        if starts_of(text, &format!("{name}!")).next().is_some() {
+            found.insert(layer.clone());
+        }
+    }
+    found
+}
+
+/// Every file of the layers, with its layer and text.
+fn layer_files() -> Vec<(&'static str, PathBuf, String)> {
+    let mut all = Vec::new();
+    for (layer, _) in LAYERS {
+        let mut files = Vec::new();
+        rust_files(&src().join(layer), &mut files);
+        assert!(!files.is_empty(), "no file in src/{layer}");
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap();
+            all.push((layer, file, text));
+        }
+    }
+    all
+}
+
+fn shown(file: &Path) -> String {
+    file.strip_prefix(src()).unwrap_or(file).display().to_string()
+}
+
 #[test]
 fn src_holds_only_the_layers() {
     let layers: BTreeSet<&str> = LAYERS.iter().map(|&(name, _)| name).collect();
@@ -105,7 +158,7 @@ fn src_holds_only_the_layers() {
         .unwrap()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|name| !layers.contains(name.as_str()) && !ROOT_ENTRIES.contains(&name.as_str()))
+        .filter(|name| !name.starts_with('.') && !layers.contains(name.as_str()) && !ROOT_ENTRIES.contains(&name.as_str()))
         .collect();
     assert!(stray.is_empty(), "src/ holds entries outside the layers: {stray:?}");
 }
@@ -113,27 +166,64 @@ fn src_holds_only_the_layers() {
 #[test]
 fn layers_only_use_lower_layers() {
     let layers: BTreeSet<&str> = LAYERS.iter().map(|&(name, _)| name).collect();
+    let files = layer_files();
+    let macros: BTreeMap<String, String> =
+        files.iter().flat_map(|(layer, _, text)| exported_macros(text).into_iter().map(|name| (name, (*layer).to_owned()))).collect();
+    assert!(macros.get("t").is_some_and(|layer| layer == "core"), "t! is not exported by core: {macros:?}");
     let mut faults = Vec::new();
-    for (layer, allowed) in LAYERS {
-        let mut files = Vec::new();
-        rust_files(&src().join(layer), &mut files);
-        assert!(!files.is_empty(), "no file in src/{layer}");
-        for file in files {
-            let text = fs::read_to_string(&file).unwrap();
-            for used in used_modules(&text) {
-                if layers.contains(used.as_str()) && !allowed.contains(&used.as_str()) {
-                    faults.push(format!("{} uses {used}", file.strip_prefix(src()).unwrap_or(&file).display()));
-                }
+    for (layer, file, text) in &files {
+        let allowed = LAYERS.iter().find(|(name, _)| name == layer).map_or(&[][..], |&(_, allowed)| allowed);
+        for used in used_layers(text, &macros) {
+            if layers.contains(used.as_str()) && !allowed.contains(&used.as_str()) {
+                faults.push(format!("{} uses {used}", shown(file)));
             }
         }
     }
     assert!(faults.is_empty(), "layer rule broken:\n{}", faults.join("\n"));
 }
 
+/// Paths the detector cannot follow: `super::super::…` (climbs out of a folder) and an alias of the crate.
+#[test]
+fn no_path_hides_a_layer() {
+    let faults: Vec<String> = layer_files()
+        .iter()
+        .filter(|(_, _, text)| text.contains("super::super") || starts_of(text, "crate as ").next().is_some())
+        .map(|(_, file, _)| shown(file))
+        .collect();
+    assert!(faults.is_empty(), "write crate::<layer>::… instead of super::super or a crate alias in: {faults:?}");
+}
+
+#[test]
+fn model_has_no_outside_access() {
+    let outside_std: BTreeSet<String> = OUTSIDE_STD.iter().map(|&m| m.to_owned()).collect();
+    let mut faults = Vec::new();
+    for (layer, file, text) in layer_files() {
+        if layer != "model" {
+            continue;
+        }
+        for module in first_segments(&text, "std").intersection(&outside_std) {
+            faults.push(format!("{} uses std::{module}", shown(&file)));
+        }
+        for name in OUTSIDE_CRATES {
+            if starts_of(&text, &format!("{name}::")).next().is_some() {
+                faults.push(format!("{} uses {name}", shown(&file)));
+            }
+        }
+    }
+    assert!(faults.is_empty(), "outside access in model:\n{}", faults.join("\n"));
+}
+
 #[test]
 fn detector_sees_plain_grouped_and_macro_paths() {
-    let text = "use crate::model::sms::Sms;\nuse crate::{core::config, service::{ipc, map::MapClient}};\n\
-                /// See [`crate::controller::engine`].\nmacro_rules! m { () => { $crate::view::x() } }\nlet s = t!(\"Hi\");";
-    let found: Vec<String> = used_modules(text).into_iter().collect();
-    assert_eq!(found, ["controller", "core", "model", "service"]);
+    let macros = BTreeMap::from([("t".to_owned(), "core".to_owned()), ("up".to_owned(), "view".to_owned())]);
+    let text = "use crate::model::sms::Sms;\nuse crate::{service::{ipc, map::MapClient}};\n\
+                /// See [`crate::controller::engine`].\nmacro_rules! m { () => { $crate::view::x() } }\nother_crate::view::y();";
+    assert_eq!(used_layers(text, &macros).into_iter().collect::<Vec<_>>(), ["controller", "model", "service"]);
+    // An exported macro counts as the layer that defines it, called bare or by path; a longer name does not.
+    assert_eq!(used_layers("let s = t!(\"Hi\");", &macros).into_iter().collect::<Vec<_>>(), ["core"]);
+    assert_eq!(used_layers("crate::up!();", &macros).into_iter().collect::<Vec<_>>(), ["up", "view"]);
+    assert!(used_layers("format!(\"{x}\"); assert!(ok); print!(\"\");", &macros).is_empty());
+    assert_eq!(exported_macros("#[macro_export]\nmacro_rules! t {\n() => {}\n}\nmacro_rules! local {}"), ["t"]);
+    let std_paths = first_segments("use std::{fs, io::Write};\nstd::env::var(\"X\");", "std");
+    assert_eq!(std_paths.into_iter().collect::<Vec<_>>(), ["env", "fs", "io"]);
 }
