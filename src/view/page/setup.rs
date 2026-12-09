@@ -11,7 +11,7 @@ use crate::view::theme::{Palette, font, size};
 use crate::view::widget as w;
 use eframe::egui::{self, ScrollArea};
 
-use crate::view::layout::ui::LinkDots;
+use crate::view::layout::LinkDots;
 
 const STEPS: u8 = 4;
 

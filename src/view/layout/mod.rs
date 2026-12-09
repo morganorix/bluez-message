@@ -1,4 +1,7 @@
 //! Window frames: the main window and its navigation between pages.
 
 mod hyprland;
-pub mod ui;
+mod ui;
+
+pub use ui::App;
+pub(crate) use ui::LinkDots;

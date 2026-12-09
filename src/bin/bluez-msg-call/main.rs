@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use bluez_message::view::page::call::Popin;
+use bluez_message::view::page::Popin;
 use bluez_message::{t, view};
 use clap::Parser;
 use eframe::egui;
