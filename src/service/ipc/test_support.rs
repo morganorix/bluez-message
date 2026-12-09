@@ -1,0 +1,18 @@
+use crate::model::call::HfEvent;
+use crate::model::protocol::Out;
+use crate::model::sms::Folder;
+
+    use crate::model::sms::Sms;
+
+
+pub(super) fn sms(h: &str, new: bool) -> Out {
+    Out::Sms { sms: Sms { handle: h.into(), text: "t".into(), ..Default::default() }, folder: Folder::Inbox, new }
+}
+
+pub(super) fn ind(name: &str, value: u8) -> Out {
+    Out::Call(HfEvent::Indicator { name: name.into(), value })
+}
+
+pub(super) fn open(number: Option<&str>) -> Out {
+    Out::Open { number: number.map(str::to_owned) }
+}
