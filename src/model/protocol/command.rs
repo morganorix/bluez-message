@@ -42,7 +42,7 @@ pub enum Cmd {
         #[serde(default)]
         number: Option<String>,
     },
-    /// Sent by the main window once connected: it receives [`Out::Open`] from then on. Handled by the daemon.
+    /// Sent by the main window once connected: it receives [`Out::Open`](crate::model::protocol::Out::Open) from then on. Handled by the daemon.
     Window,
     /// Powers the Bluetooth adapter on or off: handled by the daemon (setup).
     Powered { on: bool },
@@ -50,26 +50,26 @@ pub enum Cmd {
     Discover { on: bool },
     /// Pairs a device (then trusts and connects it): handled by the daemon (setup).
     Pair { addr: BtAddr },
-    /// Answer to the pending passkey confirmation ([`Out::Confirm`]): handled by the daemon (setup).
+    /// Answer to the pending passkey confirmation ([`Out::Confirm`](crate::model::protocol::Out::Confirm)): handled by the daemon (setup).
     Confirm { ok: bool },
     /// Connects a paired device: handled by the daemon (setup).
     Connect { addr: BtAddr },
     /// Removes a paired device from BlueZ (not the one in use): handled by the daemon.
     Forget { addr: BtAddr },
     /// Searches the SMS of the history (accents and case ignored), newest first, page after `before`:
-    /// handled by the daemon, answered to the requester only ([`Out::Hits`]).
+    /// handled by the daemon, answered to the requester only ([`Out::Hits`](crate::model::protocol::Out::Hits)).
     Search {
         query: String,
         #[serde(default)]
         before: Option<Cursor>,
     },
-    /// SMS of conversation `key` older than `before`, at most `limit` ([`MAX_OLDER`]): handled by the daemon,
-    /// answered to the requester only ([`Out::Older`]).
+    /// SMS of conversation `key` older than `before`, at most `limit` ([`MAX_OLDER`](crate::model::protocol::MAX_OLDER)): handled by the daemon,
+    /// answered to the requester only ([`Out::Older`](crate::model::protocol::Out::Older)).
     Older { key: String, before: Cursor, limit: u32 },
-    /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conv`].
+    /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conv`](crate::model::protocol::Out::Conv).
     ConvFlags { key: String, #[serde(flatten)] flags: ConvFlags },
     /// Writes the history (conversation `key`, or all of it) to a JSON file of the download folder:
-    /// handled by the daemon, answered to the requester only ([`Out::Exported`]).
+    /// handled by the daemon, answered to the requester only ([`Out::Exported`](crate::model::protocol::Out::Exported)).
     Export {
         #[serde(default)]
         key: Option<String>,

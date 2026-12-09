@@ -86,7 +86,7 @@ pub enum Out {
     /// Phone battery level (0..=100), `None` when BlueZ does not expose it.
     Battery { percent: Option<u8> },
     /// The open window must take the focus, and show the conversation with `number` if any (transient, sent to
-    /// the windows subscribed with [`Cmd::Window`] only).
+    /// the windows subscribed with [`Cmd::Window`](crate::model::protocol::Cmd::Window) only).
     Open {
         #[serde(default)]
         number: Option<String>,
@@ -114,7 +114,7 @@ pub enum Out {
     Adapter { present: bool, powered: bool, discovering: bool },
     /// Devices seen by the search, at most [`MAX_FOUND`] (see [`Out::found`]).
     Found { devices: Vec<Nearby> },
-    /// Pairing in progress: the passkey shown by the phone must be confirmed ([`Cmd::Confirm`]).
+    /// Pairing in progress: the passkey shown by the phone must be confirmed ([`Cmd::Confirm`](crate::model::protocol::Cmd::Confirm)).
     Confirm { addr: BtAddr, passkey: u32 },
     /// End of a pairing.
     Paired {
@@ -123,15 +123,15 @@ pub enum Out {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    /// Page of [`Cmd::Search`] results for `query` (as sent), to the requester only; `next`: the following page, if any.
+    /// Page of [`Cmd::Search`](crate::model::protocol::Cmd::Search) results for `query` (as sent), to the requester only; `next`: the following page, if any.
     Hits { query: String, items: Vec<Hit>, next: Option<Cursor> },
-    /// SMS of conversation `key` asked by [`Cmd::Older`], newest first, to the requester only; `next`: the following page, if any.
+    /// SMS of conversation `key` asked by [`Cmd::Older`](crate::model::protocol::Cmd::Older), newest first, to the requester only; `next`: the following page, if any.
     Older { key: String, items: Vec<Hit>, next: Option<Cursor> },
     /// Flags of conversation `key` (replayed in the snapshot; an incoming SMS takes it out of the archive).
     Conv { key: String, #[serde(flatten)] flags: ConvFlags },
-    /// File written by [`Cmd::Export`], to the requester only.
+    /// File written by [`Cmd::Export`](crate::model::protocol::Cmd::Export), to the requester only.
     Exported { path: String },
-    /// [`Cmd::Export`] refused or failed (translated reason), to the requester only: unlike a broadcast
+    /// [`Cmd::Export`](crate::model::protocol::Cmd::Export) refused or failed (translated reason), to the requester only: unlike a broadcast
     /// [`Out::Error`], it always answers that request.
     ExportFailed { msg: String },
     /// Inbox listing with the phone's read flags, for the daemon only: never serialised nor published.
