@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Field, Result};
+use crate::i18n::valid_lang;
 use crate::t;
 
 /// Offered retention periods (days); `None`: keep everything.
@@ -95,12 +96,6 @@ impl Default for Settings {
 pub fn clean_reply(text: &str) -> String {
     let text: String = text.chars().filter(|c| !c.is_control()).collect();
     text.trim().chars().take(QUICK_REPLY_LEN).collect::<String>().trim_end().to_owned()
-}
-
-/// Language code usable as a file name: letters, digits, `_`, `-` (no traversal).
-#[must_use]
-pub fn valid_lang(code: &str) -> bool {
-    !code.is_empty() && code.len() <= 16 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 impl Settings {

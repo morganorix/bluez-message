@@ -20,6 +20,12 @@ type Table = HashMap<String, String>;
 /// language change) so that the `&'static str` already rendered stay valid.
 static TABLE: RwLock<Option<&'static Table>> = RwLock::new(None);
 
+/// Language code usable as a file name: letters, digits, `_`, `-` (no traversal).
+#[must_use]
+pub fn valid_lang(code: &str) -> bool {
+    !code.is_empty() && code.len() <= 16 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Translation of `s` in the chosen language, or `s` itself.
 pub fn tr(s: &'static str) -> &'static str {
     table().get(s).map_or(s, String::as_str)
@@ -37,7 +43,7 @@ fn table() -> &'static Table {
 /// Each language is loaded (and left in memory) only once.
 pub fn set_lang(lang: Option<&str>) {
     static LOADED: std::sync::Mutex<BTreeMap<Option<String>, &'static Table>> = std::sync::Mutex::new(BTreeMap::new());
-    let key = lang.filter(|l| crate::settings::valid_lang(l)).map(str::to_owned);
+    let key = lang.filter(|l| valid_lang(l)).map(str::to_owned);
     let t = *LOADED.lock().unwrap_or_else(PoisonError::into_inner).entry(key.clone()).or_insert_with(|| Box::leak(Box::new(load(key))));
     *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(t);
 }
@@ -50,7 +56,7 @@ fn stored_lang() -> Option<String> {
     }
     let p = crate::config::config_dir()?.join("bluez-message/settings.json");
     let only: Only = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
-    only.lang.filter(|l| crate::settings::valid_lang(l))
+    only.lang.filter(|l| valid_lang(l))
 }
 
 /// Available languages: English, embedded translations and the user's files.
@@ -62,7 +68,7 @@ pub fn available() -> Vec<String> {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "json")
                 && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
-                && crate::settings::valid_lang(stem)
+                && valid_lang(stem)
             {
                 out.insert(stem.to_owned());
             }
