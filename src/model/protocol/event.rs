@@ -181,8 +181,8 @@ mod tests {
     fn output_shapes() {
         let call = serde_json::to_string(&Out::Call(HandsFreeEvent::Clip { number: "+331".into() })).unwrap();
         assert_eq!(call, r#"{"event":"call","type":"clip","number":"+331"}"#);
-        let state = serde_json::to_string(&Out::Status { link: Profile::Map, up: true }).unwrap();
-        assert_eq!(state, r#"{"event":"status","link":"map","up":true}"#);
+        let status_line = serde_json::to_string(&Out::Status { link: Profile::Map, up: true }).unwrap();
+        assert_eq!(status_line, r#"{"event":"status","link":"map","up":true}"#);
         let battery = serde_json::to_string(&Out::Battery { percent: Some(80) }).unwrap();
         assert_eq!(battery, r#"{"event":"battery","percent":80}"#);
         assert_eq!(serde_json::from_str::<Out>(r#"{"event":"battery","percent":null}"#).unwrap(), Out::Battery { percent: None });

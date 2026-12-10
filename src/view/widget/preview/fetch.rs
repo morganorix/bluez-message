@@ -96,7 +96,7 @@ fn page(agent: &Agent, url: &str) -> Result<(Meta, Option<egui::ColorImage>), Fa
     if meta.title.is_empty() {
         return Err(Fail::NoTitle);
     }
-    let image = meta.image.as_deref().and_then(|address| absolute(&base, address)).and_then(|address| thumbnail(agent, &address));
+    let image = meta.image.as_deref().and_then(|link| absolute(&base, link)).and_then(|address| thumbnail(agent, &address));
     Ok((meta, image))
 }
 

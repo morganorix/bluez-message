@@ -100,8 +100,8 @@ fn asset(emoji: &str) -> Option<&'static SvgTwemojiAsset> {
 /// Twemoji images of a grapheme: the sequence itself, otherwise each part of a ZWJ sequence
 /// that Twemoji does not draw (as a font would); `None` if a part is missing.
 fn assets(grapheme: &str, out: &mut Vec<&'static SvgTwemojiAsset>) -> Option<()> {
-    if let Some(mark_start) = asset(grapheme) {
-        out.push(mark_start);
+    if let Some(single) = asset(grapheme) {
+        out.push(single);
         return Some(());
     }
     if !grapheme.contains('\u{200D}') {
@@ -204,7 +204,7 @@ impl Emojis {
 
     /// Width of the `run` at height `h`; `None` if it is displayed as text.
     pub fn width(&mut self, ctx: &egui::Context, run: &str, height: f32) -> Option<f32> {
-        self.images(ctx, run).map(|images| images.iter().map(|text| width(text, height)).sum())
+        self.images(ctx, run).map(|images| images.iter().map(|texture| width(texture, height)).sum())
     }
 
     /// `text` at `size` and `ink`, colour emojis and clickable web links; wraps like a label.

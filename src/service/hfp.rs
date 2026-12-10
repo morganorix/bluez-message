@@ -97,8 +97,8 @@ impl Agent {
         if device.as_str().ends_with(&self.device_suffix) {
             // Never awaits: a blocked handler would stall every BlueZ call on this connection.
             // Queue full: the error reply makes BlueZ drop the link, so the phone reconnects instead of hanging.
-            if let Err(events) = self.tx.try_send(fd.into()) {
-                tracing::warn!("HFP connection refused: {events}");
+            if let Err(error) = self.tx.try_send(fd.into()) {
+                tracing::warn!("HFP connection refused: {error}");
                 return Err(zbus::fdo::Error::LimitsExceeded("HFP connection queue full".into()));
             }
         } // otherwise: fd closed on drop, foreign device ignored

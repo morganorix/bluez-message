@@ -48,7 +48,7 @@ trait Message {
 
 /// Sorted by timestamp, the [`LIST_MAX`] most recent kept (bound if the phone ignores the specification).
 fn newest(mut messages: Vec<Sms>) -> Vec<Sms> {
-    messages.sort_by(|first, bytes| first.timestamp.cmp(&bytes.timestamp));
+    messages.sort_by(|first, second| first.timestamp.cmp(&second.timestamp));
     if messages.len() > LIST_MAXIMUM {
         tracing::warn!("MAP listing of {} messages: {LIST_MAXIMUM} most recent kept", messages.len());
         messages.drain(..messages.len() - LIST_MAXIMUM);
@@ -85,7 +85,7 @@ fn sms_from(path: &OwnedObjectPath, properties: &HashMap<String, OwnedVariant>) 
 /// the listing are forgotten: `seen` stays bounded by the folder size. An empty listing (transient
 /// phone answer) keeps `seen`, otherwise the next full listing would replay the whole inbox.
 pub fn new_messages(seen: &mut HashSet<String>, mut all: Vec<Sms>) -> Vec<Sms> {
-    all.sort_by(|first, bytes| first.timestamp.cmp(&bytes.timestamp));
+    all.sort_by(|first, second| first.timestamp.cmp(&second.timestamp));
     if !all.is_empty() {
         let listed: HashSet<&str> = all.iter().map(|message| message.handle.as_str()).collect();
         seen.retain(|handle| listed.contains(handle.as_str()));

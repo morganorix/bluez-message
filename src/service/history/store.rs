@@ -68,8 +68,8 @@ impl History {
     /// SMS of conversation `key` in direction `outgoing`, hidden ones included, within `secs` of `ts`.
     fn nearby(&self, key: &str, timestamp: &str, outgoing: bool, seconds: i64) -> rusqlite::Result<Vec<Row>> {
         let Some(sent_at) = timestamp::seconds(timestamp) else { return Ok(vec![]) };
-        let mut state = self.database.prepare_cached("SELECT id, ts, text, local, hidden FROM messages WHERE device = ?1 AND key = ?2 AND outgoing = ?3")?;
-        let rows = state.query_map(params![self.device, key, outgoing], |row| {
+        let mut statement = self.database.prepare_cached("SELECT id, ts, text, local, hidden FROM messages WHERE device = ?1 AND key = ?2 AND outgoing = ?3")?;
+        let rows = statement.query_map(params![self.device, key, outgoing], |row| {
             Ok((Row { id: row.get(0)?, text: row.get(2)?, local: row.get(3)?, hidden: row.get(4)? }, row.get::<_, String>(1)?))
         })?;
         let mut out = vec![];

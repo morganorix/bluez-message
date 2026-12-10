@@ -80,7 +80,7 @@ impl Page {
     }
 
     fn index(self) -> usize {
-        Self::ALL.iter().position(|&preferences| preferences == self).unwrap_or(0)
+        Self::ALL.iter().position(|&variant| variant == self).unwrap_or(0)
     }
 
     /// Tab at `i`, clamped to the last one.
@@ -148,8 +148,8 @@ enum Action {
 }
 
 /// Label of the choice `i`; empty if the list was not built.
-fn chosen<'a>(code: &Choices<'a>, i: usize) -> &'a str {
-    code.get(i).map_or("", |(_, label)| label)
+fn chosen<'a>(choices: &Choices<'a>, i: usize) -> &'a str {
+    choices.get(i).map_or("", |(_, label)| label)
 }
 
 /// Key pressed at this frame, auto-repeat excluded: holding Enter confirms nothing.
@@ -169,8 +169,8 @@ impl Preferences {
         // Keyboard only if no field has focus.
         let free = ui.ctx().memory(egui::Memory::focused).is_none() && !egui::Popup::is_any_open(ui.ctx());
         let (down, up, go, esc) = if free {
-            let (device, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
-            (device, up, pressed(ui, Key::Enter) || pressed(ui, Key::Space), pressed(ui, Key::Escape))
+            let (down, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
+            (down, up, pressed(ui, Key::Enter) || pressed(ui, Key::Space), pressed(ui, Key::Escape))
         } else {
             (false, false, false, false)
         };

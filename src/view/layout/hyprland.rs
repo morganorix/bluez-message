@@ -16,7 +16,7 @@ pub(super) fn raise_hyprland() {
         let null = std::process::Stdio::null;
         match std::process::Command::new("hyprctl").args(["dispatch", &focus]).stdin(null()).stdout(null()).stderr(null()).spawn() {
             Ok(mut child) => match wait_for(&mut child, HYPRCTL_WAIT) {
-                Ok(Some(state)) if !state.success() => tracing::warn!("hyprctl focus: {state}"),
+                Ok(Some(status)) if !status.success() => tracing::warn!("hyprctl focus: {status}"),
                 Ok(Some(_)) => {}
                 Ok(None) => {
                     tracing::warn!("hyprctl focus: timed out");

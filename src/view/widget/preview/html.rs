@@ -26,7 +26,7 @@ pub(super) fn parse(head: &str) -> Meta {
     let tags = || dom.nodes().iter().filter_map(tl::Node::as_tag);
     let named = |tag: &tl::HTMLTag, name: &str| tag.name().as_bytes().eq_ignore_ascii_case(name.as_bytes());
     for tag in tags().filter(|tag| named(tag, "meta")) {
-        let attribute = |key: &str| tag.attributes().get(key).flatten().map(|fallback| fallback.as_utf8_str().into_owned());
+        let attribute = |key: &str| tag.attributes().get(key).flatten().map(|value| value.as_utf8_str().into_owned());
         let Some(content) = attribute("content") else { continue };
         match attribute("property").or_else(|| attribute("name")).map(|key| key.to_ascii_lowercase()).as_deref() {
             Some("og:title") => og.title = content,
@@ -43,7 +43,7 @@ pub(super) fn parse(head: &str) -> Meta {
     Meta {
         title: tidy(&pick(og.title, plain.title), TITLE_MAXIMUM),
         description: tidy(&pick(og.description, plain.description), DESCRIPTION_MAXIMUM),
-        image: og.image.map(|address| unescape(address.trim())),
+        image: og.image.map(|link| unescape(link.trim())),
     }
 }
 

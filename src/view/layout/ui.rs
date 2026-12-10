@@ -159,8 +159,8 @@ impl App {
             }
             Link::Event(event) => {
                 // Except the export result, asked by this window: notified from here, off the UI thread.
-                for effects in self.state.apply(*event) {
-                    if let Effect::Exported(result) = effects {
+                for effect in self.state.apply(*event) {
+                    if let Effect::Exported(result) = effect {
                         self.exporting = None;
                         std::thread::spawn(move || notify::exported(&result));
                     }
@@ -263,9 +263,9 @@ impl App {
 
     /// No field keeps focus (arrows for the side view).
     fn release_focus(ctx: &egui::Context) {
-        ctx.memory_mut(|message| {
-            if let Some(id) = message.focused() {
-                message.surrender_focus(id);
+        ctx.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
             }
         });
     }

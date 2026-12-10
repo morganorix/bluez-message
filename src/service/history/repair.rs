@@ -30,12 +30,12 @@ pub(super) fn is_cut_of(cut: &str, full: &str) -> bool {
 pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<()> {
     let mut pairs: Vec<(i64, i64, String, bool)> = vec![];
     {
-        let mut state = database.prepare(
+        let mut statement = database.prepare(
             "SELECT l.id, l.ts, l.text, p.id, p.ts, p.text, l.hidden FROM messages l JOIN messages p \
              ON p.device = l.device AND p.key = l.key AND p.outgoing = 1 AND p.local = 0 \
              WHERE l.outgoing = 1 AND l.local = 1 ORDER BY l.id, p.id",
         )?;
-        let rows = state.query_map([], |row| {
+        let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,

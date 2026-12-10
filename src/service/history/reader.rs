@@ -44,11 +44,11 @@ impl Reader {
         }
         let Some(sent_at) = timestamp::seconds(&sms.timestamp) else { return Ok(false) };
         let preview = &sms.text;
-        let mut state = self.database.prepare_cached(
+        let mut statement = self.database.prepare_cached(
             "SELECT ts, text FROM messages WHERE device = ?1 AND number = ?2 AND outgoing = ?3 \
              AND ((length(text) > length(?4) AND substr(text, 1, length(?4)) = ?4) OR (hidden = 1 AND text = ''))",
         )?;
-        let rows = state.query_map(params![self.device, sms_peer(sms, sent).0, sent, preview], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+        let rows = statement.query_map(params![self.device, sms_peer(sms, sent).0, sent, preview], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
         for row in rows {
             let (at, text) = row?;
             if (text.is_empty() || is_cut_of(preview, &text)) && timestamp::seconds(&at).is_some_and(|other_at| (other_at - sent_at).abs() <= SAME_SMS_SECONDS) {
@@ -73,11 +73,11 @@ impl Reader {
         let pattern = format!("%{}%", like_escape(&folded));
         let top = Cursor::after("99991231T235959");
         let cursor = before.unwrap_or(&top);
-        let state = self.database.prepare_cached(
+        let statement = self.database.prepare_cached(
             "SELECT id, key, number, ts, text, outgoing FROM messages WHERE device = ?1 AND hidden = 0 \
              AND folded LIKE ?2 ESCAPE '\\' AND (ts < ?3 OR (ts = ?3 AND id < ?4)) ORDER BY ts DESC, id DESC LIMIT ?5",
         )?;
-        page(state, params![self.device, pattern, cursor.timestamp, cursor.id, page_limit(HITS_PAGE)], HITS_PAGE)
+        page(statement, params![self.device, pattern, cursor.timestamp, cursor.id, page_limit(HITS_PAGE)], HITS_PAGE)
     }
 
     /// SMS of conversation `key` strictly before `before`, newest first, at most `limit`; deleted ones left out.
@@ -99,8 +99,8 @@ fn page_limit(limit: usize) -> i64 {
 }
 
 /// Rows `id, key, number, ts, text, outgoing` of `st`: the first `n`, and the cursor after them if more came.
-fn page(mut state: rusqlite::CachedStatement<'_>, parameters: impl rusqlite::Params, limit: usize) -> rusqlite::Result<(Vec<Hit>, Option<Cursor>)> {
-    let mut items = state
+fn page(mut statement: rusqlite::CachedStatement<'_>, parameters: impl rusqlite::Params, limit: usize) -> rusqlite::Result<(Vec<Hit>, Option<Cursor>)> {
+    let mut items = statement
         .query_map(parameters, |row| Ok(Hit { id: row.get(0)?, key: row.get(1)?, number: row.get(2)?, timestamp: row.get(3)?, text: row.get(4)?, outgoing: row.get(5)? }))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let more = items.len() > limit;
@@ -109,10 +109,10 @@ fn page(mut state: rusqlite::CachedStatement<'_>, parameters: impl rusqlite::Par
     Ok((items, next))
 }
 
-/// `s` taken literally by `LIKE … ESCAPE '\'`.
-fn like_escape(since: &str) -> String {
-    let mut out = String::with_capacity(since.len());
-    for character in since.chars() {
+/// `text` taken literally by `LIKE … ESCAPE '\'`.
+fn like_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
         if matches!(character, '%' | '_' | '\\') {
             out.push('\\');
         }

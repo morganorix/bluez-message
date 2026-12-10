@@ -102,7 +102,7 @@ async fn run(step: &Starter) -> Result<(), String> {
         .status();
     match tokio::time::timeout(STEP_TIMEOUT, status).await {
         Err(_) => Err("timed out".into()),
-        Ok(Ok(state)) if state.success() => Ok(()),
+        Ok(Ok(status)) if status.success() => Ok(()),
         Ok(Ok(state)) => Err(state.to_string()),
         Ok(Err(error)) => Err(format!("{program}: {error}")),
     }

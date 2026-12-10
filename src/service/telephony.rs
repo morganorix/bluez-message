@@ -37,7 +37,7 @@ type Objects = HashMap<OwnedObjectPath, HashMap<String, Properties>>;
 /// AG whose `Address` matches `addr` (case ignored: the address read is normalised).
 fn pick_audio_gateway(objs: &Objects, address: &BluetoothAddress) -> Option<OwnedObjectPath> {
     objs.iter()
-        .find(|(_, ifs)| ifs.get(AUDIO_GATEWAY_INTERFACE).and_then(|properties| property_string(properties, "Address")).is_some_and(|first| first.parse::<BluetoothAddress>().is_ok_and(|first| first == *address)))
+        .find(|(_, ifs)| ifs.get(AUDIO_GATEWAY_INTERFACE).and_then(|properties| property_string(properties, "Address")).is_some_and(|reported| reported.parse::<BluetoothAddress>().is_ok_and(|parsed| parsed == *address)))
         .map(|(path, _)| path.clone())
 }
 
@@ -167,7 +167,7 @@ impl Tracker {
             .values()
             .filter(|call| !call.app)
             .filter_map(|call| call.state.rank().map(|rank| (rank, call)))
-            .min_by(|(ra, first), (rb, second)| ra.cmp(rb).then_with(|| first.number.cmp(&second.number)))
+            .min_by(|(first_rank, first), (second_rank, second)| first_rank.cmp(second_rank).then_with(|| first.number.cmp(&second.number)))
             .map(|(_, call)| call.clone());
         // Secondary: a call put on hold behind the displayed call, a second ringing call.
         let other = |state: CallState| self.calls.values().filter(|call| !call.app && call.state == state).map(|call| call.number.clone()).min();

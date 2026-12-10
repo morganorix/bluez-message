@@ -30,8 +30,8 @@ impl Daemon {
             }
         }
         let mut logs = vec![];
-        for effects in self.state.apply(event.clone()) {
-            if let Effect::CallEnd(ended) = &effects
+        for effect in self.state.apply(event.clone()) {
+            if let Effect::CallEnd(ended) = &effect
                 && !ended.number.is_empty()
             {
                 if let Err(err) = device.history.add_call(&ended.number, &ended.timestamp, ended.kind, ended.seconds) {
@@ -39,13 +39,13 @@ impl Daemon {
                 }
                 logs.push(Out::CallLog { number: ended.number.clone(), timestamp: ended.timestamp.clone(), kind: ended.kind, seconds: ended.seconds, read: false });
             }
-            if let Effect::Call(call) = &effects
+            if let Effect::Call(call) = &effect
                 && matches!(call.phase, Phase::Active | Phase::Outgoing)
             {
                 self.popin.ensure();
             }
-            if let Some(effects) = for_notify(effects, &self.settings, self.state.home()) {
-                let _ = self.effects_tx.send(effects);
+            if let Some(effect) = for_notify(effect, &self.settings, self.state.home()) {
+                let _ = self.effects_tx.send(effect);
             }
         }
         if self.state.call.is_idle()
@@ -114,8 +114,8 @@ impl Daemon {
 }
 
 /// What the settings let through to Navi notifications; a ringing mobile caller gets "Quick reply".
-fn for_notify(effects: Effect, settings: &Settings, home: Option<numbering::Id>) -> Option<Effect> {
-    match effects {
+fn for_notify(effect: Effect, settings: &Settings, home: Option<numbering::Id>) -> Option<Effect> {
+    match effect {
         Effect::Sms { .. } if !settings.notify_sms => None,
         Effect::Sms { from, reply, .. } if settings.hide_preview => Some(Effect::Sms { from, text: t!("New message").to_owned(), reply }),
         Effect::Call(_) if !settings.notify_calls => None,
@@ -123,7 +123,7 @@ fn for_notify(effects: Effect, settings: &Settings, home: Option<numbering::Id>)
             let reply = call.sms_number(home);
             Some(Effect::Ring(call, reply))
         }
-        effects => Some(effects),
+        effect => Some(effect),
     }
 }
 

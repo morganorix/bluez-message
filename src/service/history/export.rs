@@ -89,8 +89,8 @@ fn json_rows(
     parameters: impl rusqlite::Params,
     item: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<serde_json::Value>,
 ) -> crate::core::error::Result<()> {
-    let mut state = tx.prepare(sql)?;
-    let mut rows = state.query(parameters)?;
+    let mut statement = tx.prepare(sql)?;
+    let mut rows = statement.query(parameters)?;
     writer.write_all(b"[")?;
     let mut first = true;
     while let Some(row) = rows.next()? {
