@@ -199,8 +199,8 @@ impl HandsFreeCommand {
     }
 }
 
-/// Registers the HF profile then chains the sessions of `addr` (reconnection included); `on_event`
-/// receives `Connected`/`Disconnected` and the AT events. Ends when `cmds` is closed.
+/// Registers the HF profile then chains the sessions of `address` (reconnection included); `on_event`
+/// receives `Connected`/`Disconnected` and the AT events. Ends when `commands` is closed.
 /// Outside a session, commands are ignored.
 ///
 /// # Errors
@@ -243,7 +243,7 @@ pub async fn run(address: &BluetoothAddress, mut commands: mpsc::Receiver<HandsF
     result
 }
 
-/// `Ok(true)`: end of session (peer gone); `Ok(false)`: `cmds` closed, stop requested.
+/// `Ok(true)`: end of session (peer gone); `Ok(false)`: `commands` closed, stop requested.
 async fn session(fd: OwnedFd, commands: &mut mpsc::Receiver<HandsFreeCommand>, on_event: &mut impl FnMut(&HandsFreeEvent)) -> Result<bool> {
     let io = Rfcomm::new(fd)?;
     let mut service_level_connection = ServiceLevelConnection::default();
@@ -260,7 +260,7 @@ async fn session(fd: OwnedFd, commands: &mut mpsc::Receiver<HandsFreeCommand>, o
             },
         };
         let Some(count) = count else { return Ok(true) };
-        // `n` is what `read` wrote into `buf`: never longer, otherwise the link is not trusted.
+        // `count` is what `read` wrote into `buffer`: never longer, otherwise the link is not trusted.
         let Some(read) = buffer.get(..count) else { return Err(std::io::Error::other("HFP read longer than its buffer").into()) };
         acc.extend_from_slice(read);
         while let Some(position) = acc.windows(2).position(|pair| pair == b"\r\n") {

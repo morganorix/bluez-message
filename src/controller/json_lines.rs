@@ -28,7 +28,7 @@ pub fn emit<T: serde::Serialize>(value: &T) -> std::io::Result<()> {
 /// `serve` mode loop: JSON commands on stdin, outputs on stdout, until `quit` or end of stdin.
 ///
 /// # Errors
-/// Reading stdin impossible. A line longer than [`MAX_LINE`] bytes ends the loop, like on the socket.
+/// Reading stdin impossible. A line longer than [`MAXIMUM_LINE`] bytes ends the loop, like on the socket.
 pub async fn serve(address: &BluetoothAddress, interval: Duration) -> Result<()> {
     let (engine, mut events) = Engine::start(address, interval);
     let printer = tokio::spawn(async move {

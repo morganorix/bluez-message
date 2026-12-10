@@ -16,7 +16,7 @@ pub const TEMPLATE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/lo
 
 type Table = HashMap<String, String>;
 
-/// Table in effect. Hot-replaceable ([`set_lang`]): the old one stays in memory (a few KB per
+/// Table in effect. Hot-replaceable ([`set_language`]): the old one stays in memory (a few KB per
 /// language change) so that the `&'static str` already rendered stay valid.
 static TABLE: RwLock<Option<&'static Table>> = RwLock::new(None);
 
@@ -26,7 +26,7 @@ pub fn valid_language(code: &str) -> bool {
     !code.is_empty() && code.len() <= 16 && code.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
 }
 
-/// Translation of `s` in the chosen language, or `s` itself.
+/// Translation of `text` in the chosen language, or `text` itself.
 pub fn tr(text: &'static str) -> &'static str {
     table().get(text).map_or(text, String::as_str)
 }
@@ -152,7 +152,7 @@ pub fn system_locale(category: &str) -> Option<String> {
 }
 
 /// Codes to try, from the most general to the most specific: `pt_BR.UTF-8@euro` → `["pt", "pt_BR"]`.
-/// `BLUEZ_MESSAGE_LANG`, then `pref` (setting), then the system locale.
+/// `BLUEZ_MESSAGE_LANG`, then `preference` (setting), then the system locale.
 fn langs(preference: Option<String>) -> Vec<String> {
     let raw = env("BLUEZ_MESSAGE_LANG").or(preference).or_else(|| system_locale("LC_MESSAGES")).unwrap_or_default();
     let code = raw.split(['.', '@']).next().unwrap_or_default();
@@ -207,7 +207,7 @@ fn merge(table: &mut HashMap<String, String>, json: &str, origin: &str) {
     }
 }
 
-/// Markers `{0}`, `{1}`… present in `s`.
+/// Markers `{0}`, `{1}`… present in `text`.
 #[must_use]
 pub fn markers(text: &str) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();

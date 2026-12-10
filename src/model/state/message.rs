@@ -19,7 +19,7 @@ pub struct Message {
     /// Arrived unread (received SMS, missed call): counted while it is after the last read mark.
     pub fresh: bool,
     pub delivery: Delivery,
-    /// Send request (`Pending` bubble): beyond [`PENDING_MAX`], it turns into a failure.
+    /// Send request (`Pending` bubble): beyond [`PENDING_MAXIMUM`], it turns into a failure.
     pub asked: Option<Instant>,
 }
 

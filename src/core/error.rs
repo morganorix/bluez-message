@@ -65,7 +65,7 @@ pub enum Refusal {
     CallUnavailable,
     InCall,
     ReconnectRunning,
-    /// Address forced by `--addr`: the device cannot change.
+    /// Address given on the command line: the device cannot change.
     AddressFromCli,
     /// Address not among the paired devices.
     UnknownDevice,

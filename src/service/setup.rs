@@ -72,7 +72,7 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// Exports the agent on `conn` (the only system connection of the pairing) and starts the actor;
+    /// Exports the agent on `connection` (the only system connection of the pairing) and starts the actor;
     /// the agent is registered with BlueZ at each pairing (BlueZ may have restarted).
     ///
     /// # Errors
@@ -86,7 +86,7 @@ impl Setup {
         Ok(Self { tx, task: tokio::spawn(actor.run(rx)) })
     }
 
-    /// Queues a setup command ([`Cmd::is_setup`]); its error goes to `reply` only.
+    /// Queues a setup command ([`Command::is_setup`]); its error goes to `reply` only.
     ///
     /// # Errors
     /// [`Error::Busy`]: queue full or actor stopped.

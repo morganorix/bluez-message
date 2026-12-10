@@ -43,7 +43,7 @@ pub fn label(id: Id) -> &'static str {
     countries().iter().find(|country| country.0 == id).map_or("", |country| country.1.as_str())
 }
 
-/// Home country: `pref` (setting), else the one of the interface language `lang` when it differs
+/// Home country: `preference` (setting), else the one of the interface language `language` when it differs
 /// from the system's (`de` → `de`), else the territory of the system locale `sys`
 /// (`fr_BE.UTF-8` → `be`), else its language (`fr` → `fr`).
 #[must_use]
@@ -54,7 +54,7 @@ pub fn home(preference: Option<&str>, language: Option<&str>, sys: Option<&str>)
     resolve(sys, language)
 }
 
-/// [`home`] without a setting: `sys` system locale, `lang` interface language.
+/// [`home`] without a setting: `sys` system locale, `chosen` interface language.
 fn resolve(sys: Option<&str>, chosen: Option<&str>) -> Option<Id> {
     let local = sys.and_then(from_locale);
     match chosen {

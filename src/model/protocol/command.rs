@@ -63,10 +63,10 @@ pub enum Command {
         #[serde(default)]
         before: Option<Cursor>,
     },
-    /// SMS of conversation `key` older than `before`, at most `limit` ([`MAX_OLDER`](crate::model::protocol::MAX_OLDER)): handled by the daemon,
+    /// SMS of conversation `key` older than `before`, at most `limit` ([`MAXIMUM_OLDER`](crate::model::protocol::MAXIMUM_OLDER)): handled by the daemon,
     /// answered to the requester only ([`Out::Older`](crate::model::protocol::Out::Older)).
     Older { key: String, before: Cursor, limit: u32 },
-    /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conv`](crate::model::protocol::Out::Conv).
+    /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conversation`](crate::model::protocol::Out::Conversation).
     #[serde(rename = "conv_flags")]
     ConversationFlags { key: String, #[serde(flatten)] flags: ConversationFlags },
     /// Writes the history (conversation `key`, or all of it) to a JSON file of the download folder:

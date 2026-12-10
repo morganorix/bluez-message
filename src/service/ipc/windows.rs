@@ -21,7 +21,7 @@ pub fn gui_open() -> bool {
     lock_file(&path).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
-/// Main windows subscribed with [`crate::model::protocol::Cmd::Window`], and the last [`Out::Open`] held for a
+/// Main windows subscribed with [`crate::model::protocol::Command::Window`], and the last [`Out::Open`] held for a
 /// window holding its lock but not subscribed yet (connecting, or the daemon restarted under it).
 #[derive(Default)]
 pub struct Windows {

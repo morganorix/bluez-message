@@ -287,7 +287,7 @@ impl App {
             match action {
                 ListAction::Delete(key) => self.delete_conversation(key),
                 ListAction::DeleteCalls(key) => self.delete_calls(&key),
-                // Shown once the daemon has recorded it (`Out::Conv`).
+                // Shown once the daemon has recorded it (`Out::Conversation`).
                 ListAction::Flags(key, flags) => {
                     self.submit(Command::ConversationFlags { key, flags });
                 }
@@ -333,7 +333,7 @@ impl App {
         (self.list.focus, self.composer.focus) = (list, !list);
     }
 
-    /// Daemon information (reconnection, purge): text in `fg`, like the error banner.
+    /// Daemon information (reconnection, purge): text in `foreground`, like the error banner.
     fn info_banner(&mut self, ui: &mut egui::Ui) {
         if let Some(message) = &self.state.info
             && widget::banner(ui, &self.palette, Icon::Info, message, self.palette.foreground)

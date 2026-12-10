@@ -93,17 +93,17 @@ pub async fn start_daemon() {
 
 async fn run(step: &Starter) -> Result<(), String> {
     let Some((program, arguments)) = step.command() else { return spawn_direct() };
-    let status = tokio::process::Command::new(program)
+    let waiting = tokio::process::Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .status();
-    match tokio::time::timeout(STEP_TIMEOUT, status).await {
+    match tokio::time::timeout(STEP_TIMEOUT, waiting).await {
         Err(_) => Err("timed out".into()),
         Ok(Ok(status)) if status.success() => Ok(()),
-        Ok(Ok(state)) => Err(state.to_string()),
+        Ok(Ok(status)) => Err(status.to_string()),
         Ok(Err(error)) => Err(format!("{program}: {error}")),
     }
 }

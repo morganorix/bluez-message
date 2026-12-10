@@ -121,7 +121,7 @@ fn youtube(url: &str) -> Option<&str> {
     (id.len() == 11 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')).then_some(id)
 }
 
-/// `YouTube` answers its watch pages with an anti-bot page, or puts the title past [`HTML_MAX`]:
+/// `YouTube` answers its watch pages with an anti-bot page, or puts the title past [`HTML_MAXIMUM`]:
 /// its oEmbed endpoint gives the title and the thumbnail in a few hundred bytes.
 fn video(agent: &Agent, id: &str) -> Result<(Meta, Option<egui::ColorImage>), Fail> {
     // `id` is checked by `youtube`: nothing to encode in it.
@@ -166,7 +166,7 @@ fn picture(agent: &Agent, url: &str) -> Result<egui::ColorImage, Fail> {
     thumb(&response.body_mut().with_config().limit(IMAGE_MAXIMUM).read_to_vec()?)
 }
 
-/// Start of the page up to `</head>` (included) or the end of `r`.
+/// Start of the page up to `</head>` (included) or the end of `reader`.
 fn read_head(mut reader: impl Read) -> std::io::Result<String> {
     let (mut buffer, mut chunk) = (Vec::new(), [0u8; 8192]);
     loop {

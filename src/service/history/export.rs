@@ -50,7 +50,7 @@ impl Reader {
         Ok(())
     }
 
-    /// [`Reader::export`] to a new file of `dir`, `bluez-message-<date>.json` (mode 0600),
+    /// [`Reader::export`] to a new file of `directory`, `bluez-message-<date>.json` (mode 0600),
     /// written beside it then renamed: never a partial file, never an existing one overwritten.
     ///
     /// # Errors
@@ -59,7 +59,7 @@ impl Reader {
         self.export_at(directory, key, device, &timestamp::now())
     }
 
-    /// [`Reader::export_to`] stamped `ts`: a name already taken gets `-2` to `-9`, then the export is refused.
+    /// [`Reader::export_to`] stamped `timestamp`: a name already taken gets `-2` to `-9`, then the export is refused.
     fn export_at(&self, directory: &Path, key: Option<&str>, device: Option<&str>, timestamp: &str) -> crate::core::error::Result<PathBuf> {
         // No key in the name: a number would leak through the Downloads listing.
         let name = format!("bluez-message-{}", timestamp.replace('T', "-"));

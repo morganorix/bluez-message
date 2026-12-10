@@ -28,7 +28,7 @@ pub enum Link {
     Event(Box<Out>),
 }
 
-/// Connects to the daemon and stays there (retry every 2 s) until `cmds` is closed.
+/// Connects to the daemon and stays there (retry every 2 s) until `commands` is closed.
 pub async fn client(path: PathBuf, mut commands: mpsc::UnboundedReceiver<Command>, mut on: impl FnMut(Link)) {
     let mut reported = false;
     let mut last_start: Option<tokio::time::Instant> = None;
@@ -69,11 +69,11 @@ fn start_due(last: Option<tokio::time::Instant>, now: tokio::time::Instant) -> b
     last.is_none_or(|previous| now.duration_since(previous) >= START_RETRY)
 }
 
-/// `Ok`: `cmds` closed; `Err`: link lost.
+/// `Ok`: `commands` closed; `Err`: link lost.
 async fn session(stream: UnixStream, commands: &mut mpsc::UnboundedReceiver<Command>, on: &mut impl FnMut(Link)) -> Result<(), String> {
     let (read_half, mut write_half) = stream.into_split();
     let mut read_half = BufReader::new(read_half);
-    // Kept from one round to the next: a read interrupted by `select!` keeps its bytes in `buf`.
+    // Kept from one round to the next: a read interrupted by `select!` keeps its bytes in `buffer`.
     let mut buffer = Vec::new();
     loop {
         let mut limited = (&mut read_half).take((MAXIMUM_DAEMON_LINE + 1 - buffer.len()) as u64);
@@ -101,7 +101,7 @@ async fn session(stream: UnixStream, commands: &mut mpsc::UnboundedReceiver<Comm
     }
 }
 
-/// Window already open: the daemon passes the request on to it ([`Cmd::Open`]). `quit` then closes the
+/// Window already open: the daemon passes the request on to it ([`Command::Open`]). `quit` then closes the
 /// connection once `open` is queued; the snapshot is drained until then, or the daemon would stop at a failed write
 /// before reading the command.
 ///

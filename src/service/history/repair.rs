@@ -17,14 +17,14 @@ pub(super) const CUT_REPAIRED: &str = "repaired:cut-echoes";
 /// Copy made before merging sends recorded twice (full local text + cut return), see [`repair_cut_echoes`].
 pub(super) const CUT_BAK: &str = ".tronques.bak";
 
-/// `true` if `cut` can be the MAP preview of `full`: [`CUT_MIN`] to [`SUBJECT_CAP`] bytes, and a
+/// `true` if `cut` can be the MAP preview of `full`: [`CUT_MINIMUM`] to [`SUBJECT_CAP`] bytes, and a
 /// strict start of `full`.
 pub(super) fn is_cut_of(cut: &str, full: &str) -> bool {
     (CUT_MINIMUM..=SUBJECT_CAP).contains(&cut.len()) && full.len() > cut.len() && full.starts_with(cut)
 }
 
 /// Sends recorded twice by older versions: the full local send (`local = 1`) and its return from
-/// the `sent` folder cut to the preview, within [`SENT_ECHO_SECS`]. The phone row takes the full text
+/// the `sent` folder cut to the preview, within [`SENT_ECHO_SECONDS`]. The phone row takes the full text
 /// and the local one goes. The database is copied to `<file>.tronques.bak` first, only if there is
 /// something to repair; running it again changes nothing. Run once per database ([`CUT_REPAIRED`]).
 pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<()> {

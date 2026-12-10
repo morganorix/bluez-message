@@ -96,7 +96,7 @@ impl LinkWatch {
     }
 }
 
-/// Device proxy, retried every [`WATCH_INIT_RETRY`] while the system bus refuses it.
+/// Device proxy, retried every [`WATCH_INITIAL_RETRY`] while the system bus refuses it.
 pub(super) async fn phone(address: &BluetoothAddress) -> bluez::Phone {
     loop {
         match bluez::Phone::new(address).await {

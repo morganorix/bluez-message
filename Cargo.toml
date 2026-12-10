@@ -34,7 +34,7 @@ assert_is_empty = "allow"
 # with `#[expect(.., reason = "..")]` (tests are exempted by `clippy.toml`).
 indexing_slicing = "warn"
 string_slice = "warn"
-# Fires inside zbus `#[interface]` expansions on unused D-Bus arguments (`_props`).
+# Fires inside zbus `#[interface]` expansions on unused D-Bus arguments (`_properties`).
 used_underscore_binding = "allow"
 
 # Line tables only in development and test builds: the egui binaries otherwise need

@@ -6,7 +6,7 @@ pub fn now() -> String {
     ago(0)
 }
 
-/// Local time `secs` seconds ago, in MAP format.
+/// Local time `seconds` seconds ago, in MAP format.
 #[must_use]
 pub fn ago(seconds: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());

@@ -65,7 +65,7 @@ impl History {
         self.insert_message(number, &sms.timestamp, &sms.text, sent, false)
     }
 
-    /// SMS of conversation `key` in direction `outgoing`, hidden ones included, within `secs` of `ts`.
+    /// SMS of conversation `key` in direction `outgoing`, hidden ones included, within `seconds` of `timestamp`.
     fn nearby(&self, key: &str, timestamp: &str, outgoing: bool, seconds: i64) -> rusqlite::Result<Vec<Row>> {
         let Some(sent_at) = timestamp::seconds(timestamp) else { return Ok(vec![]) };
         let mut statement = self.database.prepare_cached("SELECT id, ts, text, local, hidden FROM messages WHERE device = ?1 AND key = ?2 AND outgoing = ?3")?;
@@ -99,12 +99,12 @@ impl History {
         Ok(self.near(number, timestamp, text, outgoing, SAME_SMS_SECONDS, "")? || self.near(number, timestamp, "", outgoing, SAME_SMS_SECONDS, " AND hidden = 1")?)
     }
 
-    /// An SMS with the same correspondent, direction and text within `secs`; `extra`: additional SQL condition.
+    /// An SMS with the same correspondent, direction and text within `seconds`; `extra`: additional SQL condition.
     fn near(&self, number: &str, timestamp: &str, text: &str, outgoing: bool, seconds: i64, extra: &'static str) -> rusqlite::Result<bool> {
         let Some(sent_at) = timestamp::seconds(timestamp) else { return Ok(false) };
-        let mut state = self.database.prepare_cached(&format!("SELECT ts FROM messages WHERE device = ?1 AND key = ?2 AND text = ?3 AND outgoing = ?4{extra}"))?;
+        let mut statement = self.database.prepare_cached(&format!("SELECT ts FROM messages WHERE device = ?1 AND key = ?2 AND text = ?3 AND outgoing = ?4{extra}"))?;
         // A row error is propagated, not read as "no duplicate" (it would record the SMS twice).
-        for timestamp in state.query_map(params![self.device, numbering::key(number, self.home), text, outgoing], |row| row.get::<_, String>(0))? {
+        for timestamp in statement.query_map(params![self.device, numbering::key(number, self.home), text, outgoing], |row| row.get::<_, String>(0))? {
             if timestamp::seconds(&timestamp?).is_some_and(|other_at| (other_at - sent_at).abs() <= seconds) {
                 return Ok(true);
             }
@@ -229,7 +229,7 @@ impl History {
         Ok(count == 1)
     }
 
-    /// Records a call (`secs`: conversation duration); the same call recorded twice is kept once.
+    /// Records a call (`seconds`: conversation duration); the same call recorded twice is kept once.
     ///
     /// # Errors
     /// SQLite error.
@@ -290,8 +290,8 @@ impl History {
     }
 
     fn contacts(&self) -> rusqlite::Result<Vec<(String, String)>> {
-        let mut state = self.database.prepare_cached("SELECT number, name FROM contacts WHERE device = ?1")?;
-        state.query_map([&self.device], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+        let mut statement = self.database.prepare_cached("SELECT number, name FROM contacts WHERE device = ?1")?;
+        statement.query_map([&self.device], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
     }
 
     /// What the daemon replays at startup: contacts, the last `limit` SMS and calls, then the read
@@ -314,11 +314,11 @@ impl History {
         }
         let device = &self.device;
         let lim = i64::try_from(limit).unwrap_or(i64::MAX);
-        let mut state = tx.prepare(
+        let mut statement = tx.prepare(
             "SELECT id, number, ts, text, outgoing FROM \
              (SELECT * FROM messages WHERE device = ?1 AND hidden = 0 ORDER BY ts DESC, id DESC LIMIT ?2) ORDER BY ts, id",
         )?;
-        let messages = state.query_map(params![device, lim], |row| {
+        let messages = statement.query_map(params![device, lim], |row| {
             let (id, number, timestamp, text, out): (i64, String, String, String, bool) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
             // Unread by default: the `reads` table (replayed afterwards) sets what has been read.
             let mut sms = Sms { handle: format!("db{id}"), timestamp, text, read: out, ..Default::default() };
@@ -332,29 +332,28 @@ impl History {
         for message in messages {
             events.push(message?);
         }
-        let mut state = tx.prepare(
+        let mut statement = tx.prepare(
             "SELECT number, ts, kind, secs FROM (SELECT * FROM calls WHERE device = ?1 ORDER BY ts DESC, id DESC LIMIT ?2) ORDER BY ts, id",
         )?;
-        let calls = state.query_map(params![device, lim], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))?;
+        let calls = statement.query_map(params![device, lim], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))?;
         for call in calls {
             let (number, timestamp, kind, seconds) = call?;
             if let Some(kind) = CallKind::parse(&kind) {
                 events.push(Out::CallLog { number, timestamp, kind, seconds: u64::try_from(seconds).unwrap_or(0), read: false });
             }
         }
-        let mut state = tx.prepare("SELECT key, until FROM reads WHERE device = ?1")?;
-        for row in state.query_map([device], |row| Ok(Out::Read { key: row.get(0)?, until: row.get(1)? }))? {
+        let mut statement = tx.prepare("SELECT key, until FROM reads WHERE device = ?1")?;
+        for row in statement.query_map([device], |row| Ok(Out::Read { key: row.get(0)?, until: row.get(1)? }))? {
             events.push(row?);
         }
-        let mut state = tx.prepare("SELECT key, muted, archived FROM convs WHERE device = ?1")?;
-        for row in state.query_map([device], |row| Ok(Out::Conversation { key: row.get(0)?, flags: ConversationFlags { muted: row.get(1)?, archived: row.get(2)? } }))? {
+        let mut statement = tx.prepare("SELECT key, muted, archived FROM convs WHERE device = ?1")?;
+        for row in statement.query_map([device], |row| Ok(Out::Conversation { key: row.get(0)?, flags: ConversationFlags { muted: row.get(1)?, archived: row.get(2)? } }))? {
             events.push(row?);
         }
         Ok(events)
     }
 }
 
-/// `LIMIT` of a page of `n`: one more row tells whether a following page exists.
 /// SMS row seen by [`History::nearby`].
 struct Row {
     id: i64,

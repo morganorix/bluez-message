@@ -57,7 +57,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    /// `c` belongs to this list: calls for Calls, numbers able to receive an SMS for SMS.
+    /// `conversation` belongs to this list: calls for Calls, numbers able to receive an SMS for SMS.
     fn lists(self, conversation: &Conversation, home: Option<Id>) -> bool {
         match self {
             Self::Sms => conversation.textable(home),
@@ -108,7 +108,7 @@ impl ConversationList {
         (self.cursor, self.kbd) = (0, false);
     }
 
-    /// Arrows in a list of `len` rows (non-empty); `true` if the cursor moved.
+    /// Arrows in a list of `length` rows (non-empty); `true` if the cursor moved.
     fn navigate(&mut self, length: usize, down: bool, up: bool) -> bool {
         let moved = down || up;
         if moved {
@@ -143,7 +143,7 @@ impl ConversationList {
         response
     }
 
-    /// History search of `q` once typing has settled for [`SEARCH_DELAY`] (at once when too short,
+    /// History search of `query` once typing has settled for [`SEARCH_DELAY`] (at once when too short,
     /// to drop the results); a repaint is planned meanwhile.
     fn settled(&mut self, ctx: &egui::Context, query: &str) -> Option<ListAction> {
         let wait = SEARCH_DELAY.saturating_sub(self.typed?.elapsed());
@@ -155,7 +155,7 @@ impl ConversationList {
         None
     }
 
-    /// Contacts matching `q` offered in `tab` (see [`Tab::offers`]), cached per query, tab and revision.
+    /// Contacts matching `query` offered in `tab` (see [`Tab::offers`]), cached per query, tab and revision.
     fn contacts(&mut self, state: &State, query: &str, tab: Tab, home: Option<Id>) -> Found {
         let revision = state.revision();
         match &self.found {

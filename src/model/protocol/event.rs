@@ -40,7 +40,7 @@ pub struct Nearby {
 }
 
 impl Nearby {
-    /// The name comes from any device in range: cleaned ([`crate::model::phone::clean`]) and capped at [`MAX_NAME`] characters.
+    /// The name comes from any device in range: cleaned ([`crate::model::phone::clean`]) and capped at [`MAXIMUM_NAME`] characters.
     #[must_use]
     pub fn new(address: BluetoothAddress, name: &str, paired: bool, connected: bool, phone: bool) -> Self {
         let name = crate::model::phone::clean(name, false).chars().take(MAXIMUM_NAME).collect();
@@ -89,7 +89,7 @@ pub enum Out {
     /// Phone battery level (0..=100), `None` when BlueZ does not expose it.
     Battery { percent: Option<u8> },
     /// The open window must take the focus, and show the conversation with `number` if any (transient, sent to
-    /// the windows subscribed with [`Cmd::Window`](crate::model::protocol::Cmd::Window) only).
+    /// the windows subscribed with [`Command::Window`](crate::model::protocol::Command::Window) only).
     Open {
         #[serde(default)]
         number: Option<String>,
@@ -115,9 +115,9 @@ pub enum Out {
     Error { #[serde(rename = "msg")] message: String },
     /// Bluetooth adapter state (`present`: adapter found on the system bus).
     Adapter { present: bool, powered: bool, discovering: bool },
-    /// Devices seen by the search, at most [`MAX_FOUND`] (see [`Out::found`]).
+    /// Devices seen by the search, at most [`MAXIMUM_FOUND`] (see [`Out::found`]).
     Found { devices: Vec<Nearby> },
-    /// Pairing in progress: the passkey shown by the phone must be confirmed ([`Cmd::Confirm`](crate::model::protocol::Cmd::Confirm)).
+    /// Pairing in progress: the passkey shown by the phone must be confirmed ([`Command::Confirm`](crate::model::protocol::Command::Confirm)).
     Confirm { #[serde(rename = "addr")] address: BluetoothAddress, passkey: u32 },
     /// End of a pairing.
     Paired {
@@ -127,16 +127,16 @@ pub enum Out {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    /// Page of [`Cmd::Search`](crate::model::protocol::Cmd::Search) results for `query` (as sent), to the requester only; `next`: the following page, if any.
+    /// Page of [`Command::Search`](crate::model::protocol::Command::Search) results for `query` (as sent), to the requester only; `next`: the following page, if any.
     Hits { query: String, items: Vec<Hit>, next: Option<Cursor> },
-    /// SMS of conversation `key` asked by [`Cmd::Older`](crate::model::protocol::Cmd::Older), newest first, to the requester only; `next`: the following page, if any.
+    /// SMS of conversation `key` asked by [`Command::Older`](crate::model::protocol::Command::Older), newest first, to the requester only; `next`: the following page, if any.
     Older { key: String, items: Vec<Hit>, next: Option<Cursor> },
     /// Flags of conversation `key` (replayed in the snapshot; an incoming SMS takes it out of the archive).
     #[serde(rename = "conv")]
     Conversation { key: String, #[serde(flatten)] flags: ConversationFlags },
-    /// File written by [`Cmd::Export`](crate::model::protocol::Cmd::Export), to the requester only.
+    /// File written by [`Command::Export`](crate::model::protocol::Command::Export), to the requester only.
     Exported { path: String },
-    /// [`Cmd::Export`](crate::model::protocol::Cmd::Export) refused or failed (translated reason), to the requester only: unlike a broadcast
+    /// [`Command::Export`](crate::model::protocol::Command::Export) refused or failed (translated reason), to the requester only: unlike a broadcast
     /// [`Out::Error`], it always answers that request.
     ExportFailed { #[serde(rename = "msg")] message: String },
     /// Inbox listing with the phone's read flags, for the daemon only: never serialised nor published.
@@ -145,7 +145,7 @@ pub enum Out {
 }
 
 impl Out {
-    /// [`Out::Found`] capped at [`MAX_FOUND`] devices.
+    /// [`Out::Found`] capped at [`MAXIMUM_FOUND`] devices.
     #[must_use]
     pub fn found(mut devices: Vec<Nearby>) -> Self {
         devices.truncate(MAXIMUM_FOUND);

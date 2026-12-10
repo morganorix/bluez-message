@@ -1,6 +1,6 @@
 //! Calls through the `org.pipewire.Telephony` service (session bus): PipeWire holds the HFP profile
 //! (role `hfp_hf`) and the SCO audio; this module only tracks calls and drives them.
-//! States are translated into [`HfEvent`] to keep the interface's call state machine.
+//! States are translated into [`HandsFreeEvent`] to keep the interface's call state machine.
 
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
@@ -34,7 +34,7 @@ const QUEUED: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 type Properties = HashMap<String, OwnedVariant>;
 type Objects = HashMap<OwnedObjectPath, HashMap<String, Properties>>;
 
-/// AG whose `Address` matches `addr` (case ignored: the address read is normalised).
+/// AG whose `Address` matches `address` (case ignored: the address read is normalised).
 fn pick_audio_gateway(objs: &Objects, address: &BluetoothAddress) -> Option<OwnedObjectPath> {
     objs.iter()
         .find(|(_, ifs)| ifs.get(AUDIO_GATEWAY_INTERFACE).and_then(|properties| property_string(properties, "Address")).is_some_and(|reported| reported.parse::<BluetoothAddress>().is_ok_and(|parsed| parsed == *address)))
@@ -360,7 +360,7 @@ async fn managed(connection: &Connection, path: &str) -> Result<Objects> {
     Ok(call(connection, path, OBJECT_MANAGER_INTERFACE, "GetManagedObjects").await?.body().deserialize::<Objects>()?)
 }
 
-/// Tracks the calls of `addr` until `cmds` is closed (`Ok`). `on_event` receives `Connected`/`SlcReady`
+/// Tracks the calls of `address` until `commands` is closed (`Ok`). `on_event` receives `Connected`/`ServiceLevelConnectionReady`
 /// when the phone appears, then the call events; `on_warn` reports the service's absence once.
 /// On `Err`, the end of call and `Disconnected` have already been emitted.
 ///

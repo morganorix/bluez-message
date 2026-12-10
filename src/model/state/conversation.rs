@@ -10,7 +10,7 @@ use super::reads::unread_count;
 use super::{Revision, State};
 
 impl State {
-    /// Contacts matching `q` (name, number), at most `max`, kept by `keep(number, conversation)`.
+    /// Contacts matching `query` (name, number), at most `maximum`, kept by `keep(number, conversation)`.
     #[must_use]
     pub fn search(&self, query: &str, maximum: usize, keep: impl Fn(&str, Option<&Conversation>) -> bool) -> Vec<(&str, &str)> {
         if query.trim().is_empty() {
@@ -76,7 +76,7 @@ impl State {
         }
         self.push(&number, &name, entry, !sent && !sms.read);
         if new && !sent && !self.flags(&self.key(&number)).muted {
-            let reply = Some(crate::model::phone::strip_separators(&number)).filter(|number| crate::model::bmessage::validate_number(number).is_ok());
+            let reply = Some(crate::model::phone::strip_separators(&number)).filter(|stripped| crate::model::bmessage::validate_number(stripped).is_ok());
             let from = self.name_of(&number).or((!sms.sender.is_empty()).then_some(sms.sender)).unwrap_or(number);
             let text = crate::model::attachment::shown(&sms.text).unwrap_or(sms.text);
             return vec![Effect::Sms { from, text, reply }];

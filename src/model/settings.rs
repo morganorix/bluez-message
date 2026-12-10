@@ -91,7 +91,7 @@ impl Default for Settings {
     }
 }
 
-/// Quick reply as the settings keep it: trimmed, control characters removed, at most [`QUICK_REPLY_LEN`] characters.
+/// Quick reply as the settings keep it: trimmed, control characters removed, at most [`QUICK_REPLY_LENGTH`] characters.
 #[must_use]
 pub fn clean_reply(text: &str) -> String {
     let text: String = text.chars().filter(|character| !character.is_control()).collect();

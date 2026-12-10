@@ -1,6 +1,6 @@
 //! Protocol between the daemon and its clients (window, notifications, command-line tool): the commands
-//! they send ([`Cmd`], one JSON line each), the events the daemon publishes ([`Out`]), the types they carry,
-//! and the validation of every received command ([`parse_cmd`]).
+//! they send ([`Command`], one JSON line each), the events the daemon publishes ([`Out`]), the types they carry,
+//! and the validation of every received command ([`parse_command`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +23,7 @@ pub struct Cursor {
 }
 
 impl Cursor {
-    /// Just after everything dated `ts`: a page from it includes the items with that timestamp.
+    /// Just after everything dated `timestamp`: a page from it includes the items with that timestamp.
     #[must_use]
     pub fn after(timestamp: &str) -> Self {
         Self { timestamp: timestamp.to_owned(), id: i64::MAX }
@@ -45,7 +45,7 @@ pub struct ConversationFlags {
     pub archived: bool,
 }
 
-/// SMS of the history found by [`Cmd::Search`] or loaded by [`Cmd::Older`].
+/// SMS of the history found by [`Command::Search`] or loaded by [`Command::Older`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hit {
     pub id: i64,

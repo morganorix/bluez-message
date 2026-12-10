@@ -1,4 +1,4 @@
-//! Message input, like the wifi password: field 34 high, `fg` 10 %, text 12 to 10 from the edge;
+//! Message input, like the wifi password: field 34 high, `foreground` 10 %, text 12 to 10 from the edge;
 //! emoji picker; button 120 × 34. Only edits the draft: sending goes back to the window.
 
 use crate::translate;

@@ -46,7 +46,7 @@ trait Message {
     fn set_read(&self, value: bool) -> zbus::Result<()>;
 }
 
-/// Sorted by timestamp, the [`LIST_MAX`] most recent kept (bound if the phone ignores the specification).
+/// Sorted by timestamp, the [`LIST_MAXIMUM`] most recent kept (bound if the phone ignores the specification).
 fn newest(mut messages: Vec<Sms>) -> Vec<Sms> {
     messages.sort_by(|first, second| first.timestamp.cmp(&second.timestamp));
     if messages.len() > LIST_MAXIMUM {
@@ -98,7 +98,7 @@ pub struct MapClient {
 }
 
 impl MapClient {
-    /// Opens a MAP session to `addr`.
+    /// Opens a MAP session to `address`.
     ///
     /// # Errors
     /// obexd unreachable or session refused.
@@ -113,7 +113,7 @@ impl MapClient {
             .await?)
     }
 
-    /// Messages of folder `folder`, oldest first, [`LIST_MAX`] most recent at most.
+    /// Messages of folder `folder`, oldest first, [`LIST_MAXIMUM`] most recent at most.
     ///
     /// # Errors
     /// D-Bus or obexd error, or timeout.
@@ -255,7 +255,7 @@ impl Drop for TempFile {
     }
 }
 
-/// Reads [`MAX_BMSG_BYTES`] at most.
+/// Reads [`MAXIMUM_BMESSAGE_BYTES`] at most.
 fn read_bounded(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();

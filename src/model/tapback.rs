@@ -87,11 +87,11 @@ pub fn fold(messages: &[Message]) -> Fold {
             continue;
         }
         let Some((emoji, quote, cut)) = parse(&message.text) else { continue };
-        let target = messages.iter().take(i).rposition(|candidate| {
+        let found = messages.iter().take(i).rposition(|candidate| {
             candidate.call.is_none() && parse(&candidate.text).is_none() && if cut { candidate.text.starts_with(quote) } else { candidate.text.trim() == quote }
         });
-        let Some(target) = target else { continue };
-        // Always found: `folded` and `badges` have one entry per message, `i` and `t` index `msgs`.
+        let Some(target) = found else { continue };
+        // Always found: `folded` and `badges` have one entry per message, `i` and `target` index `messages`.
         let (Some(folded), Some(badges)) = (folding.folded.get_mut(i), folding.badges.get_mut(target)) else { continue };
         *folded = true;
         badges.retain(|badge| badge.mine != message.outgoing);

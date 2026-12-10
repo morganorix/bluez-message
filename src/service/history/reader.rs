@@ -33,7 +33,7 @@ impl History {
 impl Reader {
     /// `true` if fetching from the iPhone the full text of `sms` (cut preview; `sent`: from the `sent`
     /// folder) is useless: older than the history start (it will not be kept), already held in full,
-    /// or deleted and purged (empty marker). Same correspondent and direction, within [`SAME_SMS_SECS`].
+    /// or deleted and purged (empty marker). Same correspondent and direction, within [`SAME_SMS_SECONDS`].
     ///
     /// # Errors
     /// SQLite error.
@@ -86,19 +86,20 @@ impl Reader {
     /// # Errors
     /// SQLite error.
     pub fn older(&self, key: &str, before: &Cursor, limit: usize) -> rusqlite::Result<(Vec<Hit>, Option<Cursor>)> {
-        let state = self.database.prepare_cached(
+        let statement = self.database.prepare_cached(
             "SELECT id, key, number, ts, text, outgoing FROM messages WHERE device = ?1 AND key = ?2 AND hidden = 0 \
              AND (ts < ?3 OR (ts = ?3 AND id < ?4)) ORDER BY ts DESC, id DESC LIMIT ?5",
         )?;
-        page(state, params![self.device, key, before.timestamp, before.id, page_limit(limit)], limit)
+        page(statement, params![self.device, key, before.timestamp, before.id, page_limit(limit)], limit)
     }
 }
 
+/// `LIMIT` of a page of `limit`: one more row tells whether a following page exists.
 fn page_limit(limit: usize) -> i64 {
     i64::try_from(limit).map_or(i64::MAX, |limit| limit.saturating_add(1))
 }
 
-/// Rows `id, key, number, ts, text, outgoing` of `st`: the first `n`, and the cursor after them if more came.
+/// Rows `id, key, number, ts, text, outgoing` of `statement`: the first `limit`, and the cursor after them if more came.
 fn page(mut statement: rusqlite::CachedStatement<'_>, parameters: impl rusqlite::Params, limit: usize) -> rusqlite::Result<(Vec<Hit>, Option<Cursor>)> {
     let mut items = statement
         .query_map(parameters, |row| Ok(Hit { id: row.get(0)?, key: row.get(1)?, number: row.get(2)?, timestamp: row.get(3)?, text: row.get(4)?, outgoing: row.get(5)? }))?

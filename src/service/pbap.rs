@@ -91,7 +91,7 @@ async fn pull_in(session: &Session) -> Result<Phonebook> {
     Ok(Phonebook { contacts: parse_vcards(&text?), size })
 }
 
-/// Reads `MAX_VCF_BYTES` at most: beyond that, the end is ignored (the last truncated card has no `END`).
+/// Reads `MAXIMUM_VCF_BYTES` at most: beyond that, the end is ignored (the last truncated card has no `END`).
 fn read_bounded(file: &str) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -131,9 +131,9 @@ pub fn parse_vcards(source: &str) -> Vec<(String, String)> {
             "TEL" if !value.trim().is_empty() => tels.push(clean(value.trim(), false).chars().take(MAXIMUM_TELEPHONES).collect()),
             "END" => {
                 let cleaned = clean(name.trim(), false);
-                let name: String = cleaned.trim().chars().take(MAXIMUM_NAME).collect();
-                if !name.is_empty() {
-                    out.extend(tels.drain(..).map(|telephone| (telephone, name.clone())).take(MAXIMUM_CONTACTS - out.len()));
+                let kept: String = cleaned.trim().chars().take(MAXIMUM_NAME).collect();
+                if !kept.is_empty() {
+                    out.extend(tels.drain(..).map(|telephone| (telephone, kept.clone())).take(MAXIMUM_CONTACTS - out.len()));
                     if out.len() >= MAXIMUM_CONTACTS {
                         tracing::warn!("PBAP phonebook capped at {MAXIMUM_CONTACTS} numbers");
                         break;

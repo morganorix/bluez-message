@@ -6,7 +6,7 @@ use super::call::Call;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Effect {
-    /// `reply`: number the notification's "Reply" action opens ([`Cmd::Open`](crate::model::protocol::Cmd::Open)), `None`
+    /// `reply`: number the notification's "Reply" action opens ([`Command::Open`](crate::model::protocol::Command::Open)), `None`
     /// when the sender cannot be answered (alphanumeric, short code) or for a summary.
     Sms { from: String, text: String, reply: Option<String> },
     /// Call in progress (ringing, talking, double call): view to display, emitted on every change.

@@ -35,7 +35,7 @@ impl State {
             if left.is_zero() {
                 return true;
             }
-            soonest = Some(soonest.map_or(left, |soonest| soonest.min(left)));
+            soonest = Some(soonest.map_or(left, |earlier| earlier.min(left)));
             false
         };
         let mut lost = false;
@@ -69,7 +69,7 @@ impl State {
         self.reads.get(key).map(String::as_str)
     }
 
-    /// Unread calls of `c` (badge of the Calls tab).
+    /// Unread calls of `conversation` (badge of the Calls tab).
     #[must_use]
     pub fn unread_calls(&self, conversation: &Conversation) -> usize {
         if conversation.unread == 0 { 0 } else { unread_where(conversation, self.reads.get(&conversation.key), |message| message.call.is_some()) }

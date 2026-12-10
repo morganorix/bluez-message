@@ -113,9 +113,9 @@ fn assets(grapheme: &str, out: &mut Vec<&'static SvgTwemojiAsset>) -> Option<()>
     Some(())
 }
 
-/// Bytes URI of `a`, from its code points (`bytes://twemoji/1f44b-1f3fd.svg`).
-fn uri(mark_start: &SvgTwemojiAsset) -> String {
-    let hex: Vec<String> = mark_start.emoji.chars().map(|character| format!("{:x}", u32::from(character))).collect();
+/// Bytes URI of `asset`, from its code points (`bytes://twemoji/1f44b-1f3fd.svg`).
+fn uri(asset: &SvgTwemojiAsset) -> String {
+    let hex: Vec<String> = asset.emoji.chars().map(|character| format!("{:x}", u32::from(character))).collect();
     format!("bytes://twemoji/{}.svg", hex.join("-"))
 }
 
@@ -127,11 +127,11 @@ type Svgs = Vec<(String, &'static [u8])>;
 pub struct Emojis {
     /// Images of each run (`None`: an emoji has no Twemoji image) and last frame drawn.
     runs: HashMap<String, (Option<Svgs>, u64)>,
-    /// URIs rasterised by egui and last frame drawn (see `MAX_IMAGES`).
+    /// URIs rasterised by egui and last frame drawn (see `MAXIMUM_IMAGES`).
     loaded: HashMap<String, u64>,
 }
 
-/// Textures of `svgs`; `None` (text) while loading, or if this frame alone exceeds `MAX_IMAGES`.
+/// Textures of `svgs`; `None` (text) while loading, or if this frame alone exceeds `MAXIMUM_IMAGES`.
 fn textures(loaded: &mut HashMap<String, u64>, ctx: &egui::Context, svgs: &Svgs, frame: u64) -> Option<Vec<SizedTexture>> {
     let opts = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
     let mut out = Vec::with_capacity(svgs.len());
@@ -202,7 +202,7 @@ impl Emojis {
         out
     }
 
-    /// Width of the `run` at height `h`; `None` if it is displayed as text.
+    /// Width of the `run` at height `height`; `None` if it is displayed as text.
     pub fn width(&mut self, ctx: &egui::Context, run: &str, height: f32) -> Option<f32> {
         self.images(ctx, run).map(|images| images.iter().map(|texture| width(texture, height)).sum())
     }
@@ -246,8 +246,8 @@ impl Emojis {
         .response
     }
 
-    /// A line placed left-aligned at `p` (vertically centred), colour emojis at full opacity
-    /// (recognisable even in greyed text), cut at `max_w`; `false` without emoji, the caller
+    /// A line placed left-aligned at `position` (vertically centred), colour emojis at full opacity
+    /// (recognisable even in greyed text), cut at `maximum_width`; `false` without emoji, the caller
     /// then places it as text.
     pub fn paint_line(&mut self, ui: &egui::Ui, text: &str, position: Pos2, font: &FontId, color: Color32, maximum_width: f32) -> bool {
         self.paint_marked(ui, text, position, (font, color), maximum_width, None)
@@ -289,7 +289,7 @@ impl Emojis {
                 });
                 let marked = mark.map_or_else(|| TextFormat::simple(font.clone(), color), |(_, format, mc)| TextFormat::simple((*format).clone(), *mc));
                 for (part, fmt) in [(run.get(..mark_start), TextFormat::simple(font.clone(), color)), (run.get(mark_start..mark_end), marked), (run.get(mark_end..), TextFormat::simple(font.clone(), color))] {
-                    // Never empty by mistake: `a <= b` lie in `s`, on boundaries kept by `split` and checked by the caller.
+                    // Never empty by mistake: `mark_start <= mark_end` lie in `run`, on boundaries kept by `split` and checked by the caller.
                     let part = part.unwrap_or_default();
                     if !part.is_empty() {
                         job.append(part, 0.0, fmt);
@@ -308,7 +308,7 @@ impl Emojis {
         true
     }
 
-    /// Input field (`widget::field`) of width `max_w`, with colour emojis: each run is laid out
+    /// Input field (`widget::field`) of width `maximum_width`, with colour emojis: each run is laid out
     /// transparent, widened to its images, which are painted over it.
     pub fn field(&mut self, ui: &mut egui::Ui, text: &mut String, hint: &str, maximum_width: f32) -> egui::Response {
         let font = &widget::regular(font::BODY);
@@ -322,7 +322,7 @@ impl Emojis {
                 match piece {
                     Piece::Emoji(emoji) if let Some(width) = self.width(ui.ctx(), emoji, height) => {
                         let plain = ui.fonts_mut(|fonts| fonts.layout_no_wrap(emoji.to_owned(), font.clone(), ink)).size().x;
-                        // The run takes exactly `w`: widened, or shrunk when egui lays out each part of
+                        // The run takes exactly `width`: widened, or shrunk when egui lays out each part of
                         // a sequence (family, ZWJ) as its own glyph.
                         let (lead, size) = if plain > width { (0.0, font.size * width / plain) } else { (width - plain, font.size) };
                         let font_id = FontId::new(size, font.family.clone());
@@ -343,7 +343,7 @@ impl Emojis {
             end += run.chars().count();
             let Piece::Emoji(emoji) = piece else { continue };
             let Some(images) = self.images(ui.ctx(), emoji) else { continue };
-            // The run, as wide as its images (laid out as above), ends at `r`.
+            // The run, as wide as its images (laid out as above), ends at `rect`.
             let rect = out.galley.pos_from_cursor(egui::text::CCursor::new(end)).translate(out.galley_pos.to_vec2());
             let mut x = rect.max.x - images.iter().map(|texture| width(texture, height)).sum::<f32>();
             for texture in &images {
@@ -355,7 +355,7 @@ impl Emojis {
         out.response.response
     }
 
-    /// Button of the emoji `emoji` at height `h`, in colour if Twemoji has it (otherwise as text).
+    /// Button of the emoji `emoji` at height `height`, in colour if Twemoji has it (otherwise as text).
     pub fn button(&mut self, ctx: &egui::Context, emoji: &str, height: f32, ink: Color32) -> egui::Button<'static> {
         match self.images(ctx, emoji).as_deref() {
             Some([single]) => egui::Button::image(image(single, height, ink)),
@@ -363,7 +363,7 @@ impl Emojis {
         }
     }
 
-    /// Draws `run` centred on `center`, height `h`, each emoji rotated by `angle` around its
+    /// Draws `run` centred on `center`, height `height`, each emoji rotated by `angle` around its
     /// centre; `false` if it is displayed as text (to be drawn by the caller).
     pub fn paint(&mut self, ui: &egui::Ui, run: &str, center: egui::Pos2, height: f32, angle: f32, ink: Color32) -> bool {
         let Some(images) = self.images(ui.ctx(), run) else { return false };
@@ -388,7 +388,7 @@ fn width(text: &SizedTexture, height: f32) -> f32 {
     height * text.size.x / text.size.y
 }
 
-/// Image of an emoji at height `h` (width per its proportions), with the opacity of `ink`.
+/// Image of an emoji at height `height` (width per its proportions), with the opacity of `ink`.
 fn image(text: &SizedTexture, height: f32, ink: Color32) -> egui::Image<'static> {
     egui::Image::new((text.id, egui::vec2(width(text, height), height))).tint(Color32::from_white_alpha(ink.a()))
 }

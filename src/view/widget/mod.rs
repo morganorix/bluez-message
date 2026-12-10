@@ -42,22 +42,22 @@ pub fn bold_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(BOLD.into()))
 }
 
-/// Text of size `size`, colour `c`.
+/// Text of size `size`, colour `color`.
 pub fn text(text: impl Into<String>, size: f32, color: Color32) -> RichText {
     RichText::new(text).size(size).color(color)
 }
 
-/// `icon` of side `size` centred on `center`, tinted `c`.
+/// `icon` of side `size` centred on `center`, tinted `color`.
 pub fn paint_icon(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
     icon.image().tint(color).paint_at(ui, Rect::from_center_size(center, Vec2::splat(size)));
 }
 
-/// `icon` of side `size` tinted `c`, placed in the layout.
+/// `icon` of side `size` tinted `color`, placed in the layout.
 pub fn icon(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> Response {
     ui.add(icon.image().tint(color).fit_to_exact_size(Vec2::splat(size)))
 }
 
-/// Icon of a button or menu entry with text: 14, tinted `c`.
+/// Icon of a button or menu entry with text: 14, tinted `color`.
 pub fn small_icon(icon: Icon, color: Color32) -> Image<'static> {
     icon.image().tint(color).fit_to_exact_size(Vec2::splat(14.0))
 }
@@ -67,14 +67,14 @@ pub fn menu_item(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     ui.add(Button::image_and_text(small_icon(icon, ui.visuals().text_color()), label))
 }
 
-/// A line truncated with "…" at `max_w`.
+/// A line truncated with "…" at `maximum_width`.
 fn line(ui: &Ui, text: &str, font: FontId, color: Color32, maximum_width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
     job.wrap = TextWrapping::truncate_at_width(maximum_width.max(0.0));
     ui.painter().layout_job(job)
 }
 
-/// Places `g` anchored left (or right) and vertically centred on `p`.
+/// Places `galley` anchored left (or right) and vertically centred on `position`.
 fn put(ui: &Ui, galley: Arc<Galley>, position: Pos2, right: bool, color: Color32) -> f32 {
     let width = galley.size().x;
     let x = if right { position.x - width } else { position.x };
@@ -82,7 +82,7 @@ fn put(ui: &Ui, galley: Arc<Galley>, position: Pos2, right: bool, color: Color32
     width
 }
 
-/// Rule: `fg` at 10 %, 1 px, full width.
+/// Rule: `foreground` at 10 %, 1 px, full width.
 pub fn rule(ui: &mut Ui, palette: &Palette) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(rect, 0, palette.dim(0.10));
@@ -204,7 +204,7 @@ fn paint_row(ui: &mut Ui, palette: &Palette, row: &Row, emojis: Option<&mut Emoj
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Badge (`KnownCard` badge): 18 high, radius 4, accent 15 %, text 10 bold; anchored right on `p`.
+/// Badge (`KnownCard` badge): 18 high, radius 4, accent 15 %, text 10 bold; anchored right on `position`.
 fn badge_at(ui: &Ui, palette: &Palette, label: &str, position: Pos2) -> f32 {
     let galley = ui.painter().layout_no_wrap(label.to_owned(), bold_font(font::TINY), palette.accent);
     let width = galley.size().x + 12.0;
@@ -225,7 +225,7 @@ pub fn right_of<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R
 }
 
 /// Call card (`NearCard` of the chosen device): 48 high, accent 7 %, icon 16 centred at 18 in `tint`,
-/// title 13 `fg` at 34, sub-line 11 in `sub_c`. Returns the card so buttons can be placed on it.
+/// title 13 `foreground` at 34, sub-line 11 in `subtitle_color`. Returns the card so buttons can be placed on it.
 pub fn call_card(ui: &mut Ui, palette: &Palette, icon: Icon, tint: Color32, title: &str, subtitle: &str, subtitle_color: Color32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CARD_H), Sense::hover());
     let painter = ui.painter();
@@ -255,11 +255,11 @@ pub fn banner(ui: &mut Ui, palette: &Palette, icon: Icon, message: &str, color: 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
-    /// Notification buttons: `fg` 10 % (+15 %), text `fg`. Only the popup uses them.
+    /// Notification buttons: `foreground` 10 % (+15 %), text `foreground`. Only the popup uses them.
     Neutral,
     /// Connected `KnownCard`: accent 10 % (+15 %), accent text.
     Accent,
-    /// FORGET / CANCEL: danger 30 % (+20 %), text `fg`.
+    /// FORGET / CANCEL: danger 30 % (+20 %), text `foreground`.
     Danger,
 }
 
@@ -282,7 +282,7 @@ pub fn button(ui: &mut Ui, palette: &Palette, label: &str, tone: Tone) -> Respon
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Square `PowerBar` button: 40 × 32, `fg` 6 % (+12 % on hover), icon 16 at 55 → 100 %.
+/// Square `PowerBar` button: 40 × 32, `foreground` 6 % (+12 % on hover), icon 16 at 55 → 100 %.
 pub fn icon_button(ui: &mut Ui, palette: &Palette, icon: Icon) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
     if ui.is_rect_visible(rect) {
@@ -307,7 +307,7 @@ pub fn switch(ui: &mut Ui, palette: &Palette, row: &Response, on: bool) {
 }
 
 /// Segmented choice on its own row (34 high), aligned to the left edge of the row icons: 26 pills
-/// (radius `CORNER`), `on` solid accent, the others `fg` 10 % (accent 25 % on hover), text 11. Returns
+/// (radius `CORNER`), `on` solid accent, the others `foreground` 10 % (accent 25 % on hover), text 11. Returns
 /// the clicked option.
 pub fn segments(ui: &mut Ui, palette: &Palette, labels: &[&str], on: usize) -> Option<usize> {
     let (line, area) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
@@ -383,7 +383,7 @@ pub fn battery(ui: &mut Ui, palette: &Palette, percent: u8) -> Response {
     response
 }
 
-/// `KnownCard` status dot (circle 4.5; halo 8 accent 22 % if linked; off `fg` 25 %, in progress accent2),
+/// `KnownCard` status dot (circle 4.5; halo 8 accent 22 % if linked; off `foreground` 25 %, in progress accent2),
 /// icon 16 at 40 % to its left.
 pub fn status_dot(ui: &mut Ui, palette: &Palette, icon: Icon, state: Link) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(font::ICON + 8.0 + 16.0, 30.0), Sense::hover());

@@ -9,10 +9,10 @@ use super::{Cursor, Item};
 /// Maximum length of an accepted SMS text (characters).
 pub const MAXIMUM_TEXT: usize = 2000;
 
-/// Characters of a [`Cmd::Search`] query.
+/// Characters of a [`Command::Search`] query.
 pub const MAXIMUM_QUERY: usize = 100;
 
-/// Most SMS per [`Cmd::Older`].
+/// Most SMS per [`Command::Older`].
 pub const MAXIMUM_OLDER: u32 = 200;
 
 /// Validates a send before any action; the error message is meant for the interface.

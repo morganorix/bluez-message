@@ -95,7 +95,7 @@ fn digits(text: &str) -> String {
     text.chars().filter(char::is_ascii_digit).collect()
 }
 
-/// `q` matches this correspondent: name fragment (case and accents ignored) or, if `q` is a number, run of
+/// `query` matches this correspondent: name fragment (case and accents ignored) or, if `query` is a number, run of
 /// digits of the number in its international or national form (`+33 6…` as well as `06…`).
 #[must_use]
 pub fn matches(query: &str, name: &str, number: &str) -> bool {

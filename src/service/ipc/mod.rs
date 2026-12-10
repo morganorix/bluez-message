@@ -1,9 +1,9 @@
 //! Unix socket of the `bluez-messaged` daemon: [`Out`] events go out as JSON lines to each client (GUI),
-//! [`Cmd`] commands come back as JSON lines. On connection, a client first receives a snapshot
+//! [`Command`] commands come back as JSON lines. On connection, a client first receives a snapshot
 //! (links, known SMS, sends, current call) to rebuild its state without notifications.
 //!
 //! [`Out`]: crate::model::protocol::Out
-//! [`Cmd`]: crate::model::protocol::Cmd
+//! [`Command`]: crate::model::protocol::Command
 
 mod snapshot;
 mod server;

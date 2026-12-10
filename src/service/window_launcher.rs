@@ -46,15 +46,15 @@ fn run_ui(bin: &str, env: &[(&str, &str)]) {
 
 /// Brings the window forward, on the conversation with `number` if any: a subscribed window receives
 /// [`Out::Open`](crate::model::protocol::Out::Open); one holding its lock without being subscribed yet, or being started, gets it on
-/// [`Cmd::Window`](crate::model::protocol::Cmd::Window); otherwise one is started. The number is not logged: a rejection only says it is invalid.
+/// [`Command::Window`](crate::model::protocol::Command::Window); otherwise one is started. The number is not logged: a rejection only says it is invalid.
 pub(crate) fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> crate::core::error::Result<()> {
     // One launch at a time: repeated `Open` before the window subscribes start nothing more.
     static LAUNCHING: AtomicBool = AtomicBool::new(false);
     let number = number
         .map(|asked| {
-            let number = crate::model::phone::strip_separators(asked);
-            crate::model::bmessage::validate_number(&number)?;
-            Ok::<_, Error>(number)
+            let digits = crate::model::phone::strip_separators(asked);
+            crate::model::bmessage::validate_number(&digits)?;
+            Ok::<_, Error>(digits)
         })
         .transpose()?;
     if windows.deliver(number.as_deref()) {
@@ -95,7 +95,7 @@ fn display_env() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Output of `systemctl --user show-environment`, at most [`SHOW_ENV_MAX`] bytes; killed past
+/// Output of `systemctl --user show-environment`, at most [`SHOW_ENV_MAXIMUM`] bytes; killed past
 /// [`SHOW_ENV_TIMEOUT`] (blocking: called from the window threads).
 fn show_environment() -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;

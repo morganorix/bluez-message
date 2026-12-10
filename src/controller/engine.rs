@@ -23,7 +23,7 @@ use crate::translate;
 
 const BACKOFF_MINIMUM: Duration = Duration::from_secs(5);
 const BACKOFF_MAXIMUM: Duration = Duration::from_secs(60);
-/// Reconnection delay doubled on each failure, from `BACKOFF_MIN` to `BACKOFF_MAX`.
+/// Reconnection delay doubled on each failure, from `BACKOFF_MINIMUM` to `BACKOFF_MAXIMUM`.
 struct Backoff(Duration);
 
 impl Backoff {

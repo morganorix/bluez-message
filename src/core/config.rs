@@ -7,7 +7,7 @@ use crate::core::error::Error;
 /// Daemon socket in `$XDG_RUNTIME_DIR` (0700 directory owned by the user).
 ///
 /// # Errors
-/// [`Error::NoRuntimeDir`] if `XDG_RUNTIME_DIR` is missing or relative.
+/// [`Error::NoRuntimeDirectory`] if `XDG_RUNTIME_DIR` is missing or relative.
 pub fn socket_path() -> crate::core::error::Result<PathBuf> {
     let directory = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|path| path.is_absolute());
     directory.map(|runtime| runtime.join("bluez-message.sock")).ok_or(Error::NoRuntimeDirectory)

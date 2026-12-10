@@ -92,7 +92,7 @@ pub struct State {
     /// Per conversation key; absent: not asked yet.
     older: HashMap<String, Older>,
     jump: Option<Jump>,
-    /// Commands to send to the daemon, see [`State::take_cmds`].
+    /// Commands to send to the daemon, see [`State::take_commands`].
     out: Vec<Command>,
 }
 

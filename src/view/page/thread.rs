@@ -40,7 +40,7 @@ pub struct DisplayOptions<'a> {
     pub focus: Option<&'a Focus>,
 }
 
-/// Thread of conversation `c` shown as `v`; `previews`: link previews, `None` when disabled.
+/// Thread of conversation `conversation` shown as `view`; `previews`: link previews, `None` when disabled.
 pub fn show_conversation(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, mut previews: Option<&mut Previews>, conversation: &Conversation, view: &DisplayOptions) -> Vec<ThreadAction> {
     let (revision, calls_only) = (view.revision, view.calls_only);
     let dial = header(ui, palette, &conversation.name, &conversation.number);
@@ -77,7 +77,7 @@ pub fn show_conversation(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emoj
                 }
             });
         }
-        // `fold` has one entry per message of `c`.
+        // `fold` has one entry per message of `conversation`.
         for ((message, &folded), badges) in conversation.messages.iter().zip(&fold.folded).zip(&fold.badges) {
             if folded || (calls_only && message.call.is_none()) {
                 continue;
@@ -123,7 +123,7 @@ fn spotlight(ui: &egui::Ui, palette: &Palette, focus: &Focus, response: &egui::R
     }
 }
 
-/// [`tapback::fold`] of `c`, kept in egui's memory as long as the state stays at revision `rev`.
+/// [`tapback::fold`] of `conversation`, kept in egui's memory as long as the state stays at revision `revision`.
 fn folded(ui: &egui::Ui, conversation: &Conversation, revision: Revision) -> Arc<tapback::Fold> {
     let id = egui::Id::new(("fold", &conversation.key));
     if let Some((cached_revision, fold)) = ui.data(|data| data.get_temp::<(Revision, Arc<tapback::Fold>)>(id))
@@ -173,7 +173,7 @@ fn bubble(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, previews: O
     let layout = if message.outgoing { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
     // Height 0: the row takes the bubble's height, not that of the scrolling area.
     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 0.0), layout, |ui| {
-        // MapInfo inset (`fg` 4 %, 12 margin); mine in accent 15 %, like the chips.
+        // MapInfo inset (`foreground` 4 %, 12 margin); mine in accent 15 %, like the chips.
         let fill = match (message.outgoing, message.delivery) {
             (_, Delivery::Failed) => palette.danger.gamma_multiply(0.15),
             (true, _) => palette.accent.gamma_multiply(0.15),
@@ -242,7 +242,7 @@ fn card(ui: &mut egui::Ui, palette: &Palette, url: &str, conversation: &Card) {
     }
 }
 
-/// After the bubble (or emojis) of `m`: badges, resend button on failure, right-click menu
+/// After the bubble (or emojis) of `message`: badges, resend button on failure, right-click menu
 /// (react, resend, copy, delete); no menu while sending.
 fn actions(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, message: &Message, shown: &egui::Response, badges: &[Badge], requested: &mut Vec<ThreadAction>) {
     badges_on(ui, palette, emojis, shown.rect, message.outgoing, badges);

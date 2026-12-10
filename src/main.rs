@@ -162,7 +162,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Asks the running daemon for an export ([`Request::Export`]) and waits for its answer, skipping the snapshot sent
+/// Asks the running daemon for an export ([`Command::Export`]) and waits for its answer, skipping the snapshot sent
 /// first; returns the path of the written file, or the daemon's refusal (already translated).
 fn export(key: Option<String>) -> Result<std::result::Result<String, String>> {
     use bluez_message::model::protocol::Command as Request;
@@ -187,7 +187,7 @@ fn export(key: Option<String>) -> Result<std::result::Result<String, String>> {
     }
 }
 
-/// Answer to [`bluez_message::model::protocol::Cmd::Export`] among the daemon's lines; anything else (snapshot, broadcast errors) is skipped.
+/// Answer to [`bluez_message::model::protocol::Command::Export`] among the daemon's lines; anything else (snapshot, broadcast errors) is skipped.
 fn export_reply(out: bluez_message::model::protocol::Out) -> Option<std::result::Result<String, String>> {
     use bluez_message::model::protocol::Out;
     match out {

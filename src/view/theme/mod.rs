@@ -115,25 +115,25 @@ impl Palette {
         }
     }
 
-    /// `fg` laid over `bg` at `t` (opaque).
+    /// `foreground` laid over `background` at `amount` (opaque).
     #[must_use]
     pub fn surface(&self, amount: f32) -> Color32 {
         self.background.lerp_to_gamma(self.foreground, amount)
     }
 
-    /// `fg` at opacity `a`: secondary texts, card backgrounds.
+    /// `foreground` at opacity `alpha`: secondary texts, card backgrounds.
     #[must_use]
     pub fn dim(&self, alpha: f32) -> Color32 {
         self.foreground.gamma_multiply(alpha)
     }
 
-    /// Secondary text: `fg` at 40 % (sub-lines, hints).
+    /// Secondary text: `foreground` at 40 % (sub-lines, hints).
     #[must_use]
     pub fn muted(&self) -> Color32 {
         self.dim(0.4)
     }
 
-    /// Border of the bar's menus: `mix(bg, accent, 0.2)`.
+    /// Border of the bar's menus: `mix(background, accent, 0.2)`.
     #[must_use]
     pub fn line(&self) -> Color32 {
         self.background.lerp_to_gamma(self.accent, 0.2)
@@ -145,7 +145,7 @@ impl Palette {
         visuals.override_text_color = Some(self.foreground);
         visuals.panel_fill = self.background;
         visuals.window_fill = self.background;
-        // Input fields: `fg` at 10 % like the wifi password.
+        // Input fields: `foreground` at 10 % like the wifi password.
         visuals.extreme_bg_color = self.surface(0.10);
         visuals.faint_bg_color = self.surface(0.03);
         visuals.weak_text_color = Some(self.dim(0.4));
@@ -158,7 +158,7 @@ impl Palette {
         visuals.menu_corner_radius = CornerRadius::same(CORNER);
         visuals.window_stroke = Stroke::new(1.0, self.line());
         let widgets = &mut visuals.widgets;
-        // Section rules: `fg` at 10 %.
+        // Section rules: `foreground` at 10 %.
         widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.surface(0.10));
         for (style, amount) in [(&mut widgets.noninteractive, 0.0), (&mut widgets.inactive, 0.10), (&mut widgets.hovered, 0.18), (&mut widgets.active, 0.25), (&mut widgets.open, 0.12)] {
             if amount > 0.0 {

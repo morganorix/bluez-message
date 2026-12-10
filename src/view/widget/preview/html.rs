@@ -74,7 +74,7 @@ fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
     out
 }
 
-/// Entities decoded, invisible characters removed, spaces collapsed, at most `max` characters.
+/// Entities decoded, invisible characters removed, spaces collapsed, at most `maximum` characters.
 pub(super) fn tidy(text: &str, maximum: usize) -> String {
     let text = phone::clean(&unescape(text), false);
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");

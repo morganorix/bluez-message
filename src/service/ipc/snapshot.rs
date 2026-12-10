@@ -19,7 +19,7 @@ const MAXIMUM_LOG: usize = 500;
 /// Conversations whose read mark is replayed; beyond it the oldest mark is dropped.
 const MAXIMUM_READS: usize = 4096;
 
-/// Read marks dropped together once [`MAX_READS`] is reached.
+/// Read marks dropped together once [`MAXIMUM_READS`] is reached.
 const EVICT: usize = MAXIMUM_READS / 4;
 
 /// What a connecting client must replay. Entries are shared (`Arc`): the replay taken under
@@ -51,7 +51,7 @@ fn push_capped(queue: &mut VecDeque<Arc<Out>>, event: Out, cap: usize) -> Option
 }
 
 impl Snapshot {
-    /// `call_idle`: no call in progress after applying `o` (the daemon's state machine).
+    /// `call_idle`: no call in progress after applying `event` (the daemon's state machine).
     pub fn record(&mut self, event: &Out, call_idle: bool) {
         match event {
             Out::Status { link, up } => {
@@ -99,8 +99,8 @@ impl Snapshot {
             }
             Out::Read { key, until } => {
                 if self.reads.len() >= MAXIMUM_READS && !self.reads.contains_key(key) {
-                    // Oldest quarter at once: one linear pass per `MAX_READS / 4` new conversations.
-                    let mut marks: Vec<(&String, &String)> = self.reads.iter().map(|(key, until)| (until, key)).collect();
+                    // Oldest quarter at once: one linear pass per `MAXIMUM_READS / 4` new conversations.
+                    let mut marks: Vec<(&String, &String)> = self.reads.iter().map(|(mark_key, mark_until)| (mark_until, mark_key)).collect();
                     marks.select_nth_unstable(EVICT);
                     let old: Vec<String> = marks.iter().take(EVICT).map(|(_, old_key)| (*old_key).clone()).collect();
                     for old_key in &old {

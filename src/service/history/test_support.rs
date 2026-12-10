@@ -28,7 +28,7 @@ pub(super) fn sms(address: &str, timestamp: &str, text: &str) -> Sms {
     Sms { handle: "h".into(), address: address.into(), timestamp: timestamp.into(), text: text.into(), ..Default::default() }
 }
 
-/// Preview of `n` bytes as the iPhone lists it, and the full text it belongs to.
+/// Preview of `length` bytes as the iPhone lists it, and the full text it belongs to.
 #[expect(clippy::string_slice, reason = "tests: a wrong position fails the test")]
 pub(super) fn cut(length: usize) -> (String, String) {
     let full = format!("{}{}", "x".repeat(length), " et la suite du message");

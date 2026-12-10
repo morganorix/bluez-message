@@ -31,7 +31,7 @@ pub struct Focus {
 }
 
 impl Focus {
-    /// `m` is the message to bring into view.
+    /// `message` is the message to bring into view.
     #[must_use]
     pub fn is(&self, message: &Message) -> bool {
         message.call.is_none() && message.timestamp == self.timestamp && message.outgoing == self.outgoing && message.text == self.text
@@ -64,7 +64,7 @@ pub(super) struct Jump {
 }
 
 impl State {
-    /// Searches `query` through the whole history (from 2 characters, cut to [`MAX_QUERY`]); a new
+    /// Searches `query` through the whole history (from 2 characters, cut to [`MAXIMUM_QUERY`]); a new
     /// query drops the previous results.
     pub fn search_all(&mut self, query: &str) {
         let query: String = query.trim().chars().take(MAXIMUM_QUERY).collect();

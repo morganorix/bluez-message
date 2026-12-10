@@ -33,7 +33,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Opens an obexd session to `addr` for profile `target`, within [`CALL_TIMEOUT`]. On timeout, the
+    /// Opens an obexd session to `address` for profile `target`, within [`CALL_TIMEOUT`]. On timeout, the
     /// private connection is dropped: obexd removes the sessions of a client that leaves the bus.
     ///
     /// # Errors
@@ -60,7 +60,7 @@ impl Session {
         .await
     }
 
-    /// Waits for the end of an OBEX transfer (`max` at most): success only if `complete` is seen.
+    /// Waits for the end of an OBEX transfer (`maximum` at most): success only if `complete` is seen.
     /// Subscribed to changes before the first read, nothing is missed even if the object disappears afterwards.
     ///
     /// # Errors

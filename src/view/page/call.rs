@@ -159,7 +159,7 @@ impl eframe::App for Popin {
         if let Some(palette) = self.colors.poll(&ctx) {
             self.palette = palette;
         }
-        // GUI panel: `bg` background, side margins 14 (call banner), bottom 12.
+        // GUI panel: `background` background, side margins 14 (call banner), bottom 12.
         let frame = egui::Frame::new().fill(self.palette.background).inner_margin(Margin { left: 14, right: 14, top: 0, bottom: 12 });
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = widgets::GAP;

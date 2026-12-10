@@ -1,6 +1,6 @@
 //! "Navi" notifications (pleamar server) in a dedicated thread: a slow server does not freeze the UI.
 //! Raw `org.freedesktop.Notifications` calls on one session connection, whose signals (card actions)
-//! come back as a [`Cmd`] through `on_cmd`.
+//! come back as a [`Command`] through `on_command`.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -70,7 +70,7 @@ struct Card<'a> {
 }
 
 impl Card<'_> {
-    /// Shows the card on `conn` (`markup`: the server reads it in the body); returns its id and the unique name of
+    /// Shows the card on `connection` (`markup`: the server reads it in the body); returns its id and the unique name of
     /// the server.
     fn show(&self, connection: &Connection, markup: bool) -> zbus::Result<(u32, Option<String>)> {
         let body = if markup { escape(self.body) } else { self.body.to_owned() };
@@ -273,8 +273,8 @@ impl<F: Fn(Command) + Clone + Send + 'static> Notifier<F> {
     }
 }
 
-/// Listens to the notification signals on `conn` in a thread that ends when the connection closes.
-/// `on_cmd` must not block: this thread drives the signal stream.
+/// Listens to the notification signals on `connection` in a thread that ends when the connection closes.
+/// `on_command` must not block: this thread drives the signal stream.
 fn listen(connection: &Connection, shared: Arc<Shared>, on_command: impl Fn(Command) + Send + 'static) -> zbus::Result<()> {
     let rule = zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).interface(DEST).path(PATH).build()?;
     let signals = block_on(zbus::MessageStream::for_match_rule(rule, connection, std::num::NonZeroUsize::new(KEPT)))?;

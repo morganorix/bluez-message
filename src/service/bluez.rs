@@ -60,7 +60,7 @@ trait AdapterRemove {
     fn remove_device(&self, device: &zbus::ObjectPath<'_>) -> zbus::Result<()>;
 }
 
-/// Removes `addr` from BlueZ (pairing and keys): the next pairing starts from scratch.
+/// Removes `address` from BlueZ (pairing and keys): the next pairing starts from scratch.
 ///
 /// # Errors
 /// D-Bus path refused, call failed or timeout exceeded.
@@ -70,7 +70,7 @@ pub async fn remove_device(connection: &Connection, address: &BluetoothAddress) 
     bounded(Duration::from_secs(5), adapter.remove_device(&path)).await
 }
 
-/// `Device1` proxy of `addr` on `conn`, without property cache (reread at each check).
+/// `Device1` proxy of `address` on `connection`, without property cache (reread at each check).
 ///
 /// # Errors
 /// D-Bus path refused.
@@ -104,14 +104,14 @@ type Watched = (&'static str, &'static [&'static str]);
 /// Link properties of the device.
 const LINK_PROPERTIES: Watched = ("org.bluez.Device1", &["Connected", "ServicesResolved"]);
 
-/// BlueZ device of address `addr`, on the `hci0` adapter.
+/// BlueZ device of address `address`, on the `hci0` adapter.
 pub struct Phone {
     device: DeviceProxy<'static>,
     battery: BatteryProxy<'static>,
 }
 
 impl Phone {
-    /// `Device1` proxy of device `addr` on the system bus.
+    /// `Device1` proxy of device `address` on the system bus.
     ///
     /// # Errors
     /// System bus unreachable, D-Bus path refused or timeout exceeded.
@@ -232,7 +232,7 @@ impl Phone {
 /// Longest device name kept by [`alias`] (BlueZ allows 248 bytes).
 const ALIAS_MAXIMUM: usize = 64;
 
-/// Name of device `addr` (`Alias`, filled by BlueZ from `Name`), at most [`ALIAS_MAX`] characters;
+/// Name of device `address` (`Alias`, filled by BlueZ from `Name`), at most [`ALIAS_MAXIMUM`] characters;
 /// `None` if unreadable within 3 s or if it is only the address (no name known).
 pub async fn alias(address: &BluetoothAddress) -> Option<String> {
     let read = async {

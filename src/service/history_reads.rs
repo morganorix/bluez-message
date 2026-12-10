@@ -21,7 +21,7 @@ const REPLY_WAIT: Duration = Duration::from_secs(2);
 pub enum Job {
     Search { query: String, before: Option<Cursor> },
     Older { key: String, before: Cursor, limit: usize },
-    /// Into `dir`, chosen by the daemon (never a path from the IPC), headed by the `device` name.
+    /// Into `directory`, chosen by the daemon (never a path from the IPC), headed by the `device` name.
     Export { key: Option<String>, directory: PathBuf, device: Option<String> },
 }
 

@@ -297,7 +297,7 @@ impl Preferences {
         (commands, if close { Nav::Close } else { Nav::Stay })
     }
 
-    /// Rows per section of the open tab, in display order (keyboard cursor target); `lang`: chosen
+    /// Rows per section of the open tab, in display order (keyboard cursor target); `language_name`: chosen
     /// language; `country`: country national numbers are read with (landlines stay out of SMS).
     fn sections<'a>(&self, published: &'a PublishedSettings, language_name: &'a str, country: &'a str, links: (bool, bool, bool)) -> Vec<Section<'a>> {
         let settings = &published.settings;

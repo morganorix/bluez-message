@@ -33,7 +33,7 @@ pub fn parse(text: &str) -> Option<(Kind, u32)> {
     Some((kind, count))
 }
 
-/// Label of `n` attachments of nature `kind`, in the interface language: "📷 Photo", "📷 2 photos".
+/// Label of `count` attachments of nature `kind`, in the interface language: "📷 Photo", "📷 2 photos".
 #[must_use]
 pub fn label(kind: Kind, count: u32) -> String {
     let (emoji, text) = match (kind, count) {
