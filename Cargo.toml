@@ -37,6 +37,11 @@ string_slice = "warn"
 # Fires inside zbus `#[interface]` expansions on unused D-Bus arguments (`_props`).
 used_underscore_binding = "allow"
 
+# Line tables only in development and test builds: the egui binaries otherwise need
+# 1 to 1.5 GB each to link. Backtraces keep their line numbers.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 overflow-checks = true
 
