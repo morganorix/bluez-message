@@ -203,7 +203,7 @@ impl History {
         tx.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(device), &now])?;
         tx.commit()?;
         self.since = now;
-        remove_backups(self.path.as_deref());
+        remove_backups(self.path.as_deref(), &[]);
         if is_empty(&self.database)? {
             self.database.execute_batch("VACUUM")?;
         }

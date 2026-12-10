@@ -93,21 +93,10 @@ pub(super) fn backup(database: &Connection, path: Option<&Path>, suffix: &str) -
     done
 }
 
-#[cfg(test)]
-thread_local! {
-    /// Tests that inspect a copy keep it ([`keep_backups`]).
-    static KEEP_BACKUPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Test only: this thread's copies stay after a successful operation, so the test can read them.
-#[cfg(test)]
-pub(super) fn keep_backups() {
-    KEEP_BACKUPS.with(|keep| keep.set(true));
-}
-
-/// Removes every copy of the database (they hold SMS in clear, including deleted or expired ones).
-pub(super) fn remove_backups(path: Option<&Path>) {
-    for suffix in [KEYS_BAK, V3_BAK, V4_BAK, CUT_BAK] {
+/// Removes the copies of the database except those in `keep` (they hold SMS in clear, including
+/// deleted or expired ones). A copy lives until the next successful start, then goes.
+pub(super) fn remove_backups(path: Option<&Path>, keep: &[&str]) {
+    for suffix in [KEYS_BAK, V3_BAK, V4_BAK, CUT_BAK].into_iter().filter(|suffix| !keep.contains(suffix)) {
         if let Some(bak) = backup_path(path, suffix)
             && let Err(error) = std::fs::remove_file(&bak)
             && error.kind() != std::io::ErrorKind::NotFound
@@ -115,22 +104,6 @@ pub(super) fn remove_backups(path: Option<&Path>) {
             tracing::warn!("history backup not removed: {error}");
         }
     }
-}
-
-/// After a successful migration, repair or rekey: the copies are removed once the database passes
-/// `PRAGMA quick_check` (otherwise they stay, for a manual recovery).
-pub(super) fn drop_backups_if_sound(database: &Connection, path: Option<&Path>) -> rusqlite::Result<()> {
-    #[cfg(test)]
-    if KEEP_BACKUPS.with(std::cell::Cell::get) {
-        return Ok(());
-    }
-    let check: String = database.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-    if check == "ok" {
-        remove_backups(path);
-    } else {
-        tracing::warn!("history check failed ({check}): backups kept");
-    }
-    Ok(())
 }
 
 /// `table` comes from a constant: it is bound anyway.
@@ -238,8 +211,6 @@ mod tests {
 
     #[test]
     fn migrates_v3_to_v4() {
-        // Reads the copy below: kept after success for this test only.
-        keep_backups();
         let directory = temporary("v3");
         std::fs::create_dir_all(&directory).unwrap();
         let database = directory.join("history.db");
@@ -304,8 +275,6 @@ mod tests {
 
     #[test]
     fn migrates_v4_to_v5() {
-        // Reads the copy below: kept after success for this test only.
-        keep_backups();
         let directory = temporary("v4");
         let database = directory.join("history.db");
         {
@@ -370,17 +339,23 @@ mod tests {
     }
 
     #[test]
-    fn backups_removed_after_successful_open() {
+    fn backups_removed_at_next_successful_start() {
         let directory = temporary("bak-drop");
         let database = v4_database(&directory);
-        // Copy left by an older version (repair of cut sends): removed on the next start too.
-        let old = backup_path(Some(&database), CUT_BAK).unwrap();
-        std::fs::write(&old, b"x").unwrap();
+        // Copies left by earlier starts or an older version (v3 migration, repair of cut sends).
+        let older = [V3_BAK, CUT_BAK].map(|suffix| backup_path(Some(&database), suffix).unwrap());
+        for old in &older {
+            std::fs::write(old, b"x").unwrap();
+        }
         let history = History::open(&database, &device()).unwrap();
         let version: i64 = history.database.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 5, "migrated");
-        assert!(!directory.join("history.db.v4.bak").exists(), "copy of the migration removed");
-        assert!(!old.exists(), "older copy removed");
+        let bak = directory.join("history.db.v4.bak");
+        assert!(bak.exists(), "copy of this start's migration kept");
+        assert!(older.iter().all(|old| !old.exists()), "copies of earlier starts removed");
+        drop(history);
+        History::open(&database, &device()).unwrap();
+        assert!(!bak.exists(), "removed at the next successful start");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 

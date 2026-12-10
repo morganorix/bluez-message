@@ -6,7 +6,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::model::numbering::{self, Id};
 
-use super::schema::{backup, drop_backups_if_sound};
+use super::schema::backup;
 use super::{History, KEYS_BAK};
 
 /// Format of the grouping keys (see [`numbering::key`]), stored with the country in `meta 'key_home'`.
@@ -16,7 +16,7 @@ impl History {
     /// Reads the numbers with country `home` from now on, and recomputes the stored grouping keys of
     /// every device if they were made otherwise (older format, other country): conversations of the
     /// same number merge, read marks follow (the latest wins). The first time, the database is copied
-    /// to `<file>.bak`, removed once the keys are rewritten and the database checked. Returns `true` if
+    /// to `<file>.bak`, removed at the next successful start. Returns `true` if
     /// the keys changed.
     ///
     /// # Errors
@@ -109,7 +109,6 @@ impl History {
         tx.execute("INSERT INTO meta (k, v) VALUES ('key_home', ?1) ON CONFLICT (k) DO UPDATE SET v = excluded.v", [&tag])?;
         tx.commit()?;
         self.home = home;
-        drop_backups_if_sound(&self.database, self.path.as_deref())?;
         Ok(true)
     }
 }
@@ -128,7 +127,6 @@ mod tests {
     use crate::model::numbering::Id;
     use crate::model::protocol::CallKind;
     use crate::service::history::History;
-    use crate::service::history::schema::keep_backups;
     use crate::service::history::test_support::{DEVICE, device, sms, temporary};
 
     #[test]
@@ -184,8 +182,6 @@ mod tests {
 
     #[test]
     fn backup_before_first_rekey() {
-        // Reads the copy below: kept after success for this test only.
-        keep_backups();
         let directory = temporary("rekey");
         let database = directory.join("history.db");
         let mut history = History::open(&database, &device()).unwrap();
@@ -200,14 +196,18 @@ mod tests {
     }
 
     #[test]
-    fn rekey_removes_its_backup() {
+    fn rekey_backup_removed_at_next_start() {
         let directory = temporary("rekey-drop");
         let database = directory.join("history.db");
         let mut history = History::open(&database, &device()).unwrap();
         history.set_since("20261001T000000");
         history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "a"), false).unwrap();
         assert!(history.rekey(Some(Id::FR)).unwrap());
-        assert!(!directory.join("history.db.bak").exists(), "copy removed once the keys are rewritten");
+        let bak = directory.join("history.db.bak");
+        assert!(bak.exists(), "copy kept for the rest of this start");
+        drop(history);
+        History::open(&database, &device()).unwrap();
+        assert!(!bak.exists(), "copy removed at the next successful start");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

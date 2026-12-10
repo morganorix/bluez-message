@@ -13,8 +13,8 @@ use crate::core::support::timestamp;
 use crate::model::address::BluetoothAddress;
 use crate::model::numbering::Id;
 
-use repair::{CUT_REPAIRED, repair_cut_echoes};
-use schema::{MIGRATIONS, TO_V4, TO_V5, V3_BAK, V4_BAK, backup, drop_backups_if_sound};
+use repair::{CUT_BAK, CUT_REPAIRED, repair_cut_echoes};
+use schema::{MIGRATIONS, TO_V4, TO_V5, V3_BAK, V4_BAK, backup, remove_backups};
 
 mod schema;
 mod store;
@@ -84,11 +84,17 @@ impl History {
         let version: i64 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
         let start = usize::try_from(version).ok().filter(|&applied| applied <= MIGRATIONS.len()).ok_or(Error::DatabaseVersion(version))?;
         let device = device.to_string();
+        // Copies covering this start's operations: kept until the next successful start.
+        let mut made = vec![];
         for (index, step) in MIGRATIONS.iter().enumerate().skip(start) {
-            match index {
-                TO_V4 => backup(&database, path.as_deref(), V3_BAK)?,
-                TO_V5 => backup(&database, path.as_deref(), V4_BAK)?,
-                _ => {}
+            let copy = match index {
+                TO_V4 => Some(V3_BAK),
+                TO_V5 => Some(V4_BAK),
+                _ => None,
+            };
+            if let Some(suffix) = copy {
+                backup(&database, path.as_deref(), suffix)?;
+                made.push(suffix);
             }
             let tx = database.transaction()?;
             step(&tx, &device)?;
@@ -96,11 +102,13 @@ impl History {
             tx.commit()?;
         }
         if database.query_row("SELECT 1 FROM meta WHERE k = ?1", [CUT_REPAIRED], |_| Ok(())).optional()?.is_none() {
-            repair_cut_echoes(&mut database, path.as_deref())?;
+            if repair_cut_echoes(&mut database, path.as_deref())? {
+                made.push(CUT_BAK);
+            }
             database.execute("INSERT OR IGNORE INTO meta (k, v) VALUES (?1, ?2)", params![CUT_REPAIRED, timestamp::now()])?;
         }
-        // Migrations and repair done: their copies (and any left by an older version) go.
-        drop_backups_if_sound(&database, path.as_deref())?;
+        // Started: the copies of earlier starts (or of an older version) go, this start's stay.
+        remove_backups(path.as_deref(), &made);
         let key = since_key(&device);
         database.execute("INSERT OR IGNORE INTO meta (k, v) VALUES (?1, ?2)", params![key, timestamp::now()])?;
         let since = database.query_row("SELECT v FROM meta WHERE k = ?1", [&key], |row| row.get(0))?;

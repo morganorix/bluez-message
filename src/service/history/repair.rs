@@ -26,8 +26,9 @@ pub(super) fn is_cut_of(cut: &str, full: &str) -> bool {
 /// Sends recorded twice by older versions: the full local send (`local = 1`) and its return from
 /// the `sent` folder cut to the preview, within [`SENT_ECHO_SECONDS`]. The phone row takes the full text
 /// and the local one goes. The database is copied to `<file>.tronques.bak` first, only if there is
-/// something to repair (removed by [`History::open`](super::History::open) once it succeeded); running it again changes nothing. Run once per database ([`CUT_REPAIRED`]).
-pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<()> {
+/// something to repair (removed at the next successful start); running it again changes nothing. Run once
+/// per database ([`CUT_REPAIRED`]). Returns `true` if something was repaired (copy made).
+pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<bool> {
     let mut pairs: Vec<(i64, i64, String, bool)> = vec![];
     {
         let mut statement = database.prepare(
@@ -55,7 +56,7 @@ pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) 
         }
     }
     if pairs.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     backup(database, path, CUT_BAK)?;
     let tx = database.transaction()?;
@@ -66,7 +67,7 @@ pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) 
     }
     tx.commit()?;
     tracing::info!(merged = pairs.len(), "history: sends recorded twice merged");
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -85,13 +86,11 @@ mod tests {
     
     use crate::model::sms::SUBJECT_CAP;
     use crate::service::history::History;
-    use crate::service::history::schema::{backup_path, keep_backups};
+    use crate::service::history::schema::backup_path;
     use crate::service::history::test_support::{cut, device, temporary, visible};
 
     #[test]
     fn repairs_existing_cut_echoes() {
-        // Reads the copy below: kept after success for this test only.
-        keep_backups();
         let directory = temporary("cut-echoes");
         let path = directory.join("history.db");
         let (short, full) = cut(SUBJECT_CAP);
@@ -125,9 +124,11 @@ mod tests {
         assert_eq!(visible(&history).len(), 4, "idempotent");
         assert!(!bak.exists(), "no copy when there is nothing to repair");
         drop(history);
-        // Copy present: clearing the history removes it too (it holds SMS).
+        // Copy present: clearing the history removes it too (it holds SMS). Written after the
+        // start, which would remove it itself.
+        let mut history = History::open(&path, &device()).unwrap();
         std::fs::write(&bak, b"x").unwrap();
-        History::open(&path, &device()).unwrap().clear().unwrap();
+        history.clear().unwrap();
         assert!(!bak.exists(), "copy removed by clear");
         let _ = std::fs::remove_dir_all(&directory);
     }
