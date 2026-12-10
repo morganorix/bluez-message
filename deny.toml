@@ -4,16 +4,15 @@ all-features = true
 
 [advisories]
 ignore = [
-    # atomic-polyfill: unmaintained (no vulnerability), build-dependency of phonenumber (postcard, heapless 0.7).
-    { id = "RUSTSEC-2023-0089", reason = "unmaintained, no known vulnerability; build-time only, through phonenumber" },
-    # ttf-parser: unmaintained (no vulnerability), pulled by winit -> sctk-adwaita (CSD title bar font); no upgrade yet.
-    { id = "RUSTSEC-2026-0192", reason = "unmaintained, no known vulnerability; transitive through winit/sctk-adwaita" },
-    # webpki-roots: bundled CA set that trusts distrusted emSign intermediates. Only reachable through the
-    # optional "link previews" feature (ureq/rustls HTTPS metadata fetch; private addresses already refused).
-    # Proper fix: `cargo update -p webpki-roots` to a pruned release, then drop these two ignores.
-    { id = "RUSTSEC-2026-0381", reason = "bundled CA roots; optional link-preview HTTPS only; resolve by updating webpki-roots" },
-    { id = "RUSTSEC-2026-0382", reason = "bundled CA roots; optional link-preview HTTPS only; resolve by updating webpki-roots" },
+    # libsqlite3-sys (rusqlite 0.32): SQLite < 3.54 can read uninitialised memory from a crafted database + `-wal`
+    # pair. The system SQLite is linked (no `bundled`), so the risk depends on the distribution's SQLite; the
+    # attacker must already write the database files. Fixed in rusqlite 0.41 (major upgrade): deferred to the
+    # storage-encryption work, which may switch to SQLCipher anyway.
+    { id = "RUSTSEC-2026-0459", reason = "system SQLite; attacker must write the database; rusqlite 0.41 deferred to the encryption work" },
 ]
+# Not listed because cargo-deny does not report them (transitive, informational), but `cargo audit` does:
+# heapless 0.7 "unsound" (RUSTSEC-2026-0574 to -0582), through phonenumber -> postcard; phonenumber 0.3.10 is the
+# latest release and still uses it. atomic-polyfill and ttf-parser: unmaintained, no known vulnerability.
 
 [licenses]
 # Permissive licenses actually present in the graph (MIT-compatible distribution).

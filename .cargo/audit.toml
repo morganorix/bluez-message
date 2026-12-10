@@ -1,0 +1,5 @@
+# cargo-audit: same exceptions as deny.toml (see the reasons there).
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0459", # libsqlite3-sys: system SQLite, rusqlite 0.41 deferred to the encryption work
+]
