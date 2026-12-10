@@ -440,7 +440,7 @@ src/
 │   └── bluez-msg-call/main.rs   point d'entrée de la fenêtre d'appel : lance view::page::call
 ├── core/                socle sans métier : error, log (adresses masquées), i18n, config (socket, fichiers
 │                        privés), paths (dossiers XDG), support/timestamp (dates MAP)
-├── model/               types et règles partagés, sans accès extérieur : protocol (commandes Cmd / événements
+├── model/               types et règles partagés, sans accès extérieur : protocol (commandes Command / événements
 │                        Out), sms, call, address, bmessage (encodage SMS), numbering, phone, settings,
 │                        state/ (conversations, appel, envois, lectures), tapback (réactions), attachment (pièces jointes)
 ├── service/             accès extérieurs : bluez (appareil, reconnexion), obex + map (MAP), pbap (contacts),
@@ -455,6 +455,7 @@ src/
                          de liens), layout/ (fenêtre principale), page/ (liste des conversations, fil,
                          saisie, réglages, assistant de configuration, fenêtre d'appel), démarrage
 tests/layers.rs          chaque couche n'utilise qu'elle-même et celles placées au-dessus dans cette liste (view jamais controller)
+tests/naming.rs          noms complets : aucune abréviation dans les identifiants ni les noms de fichiers
 assets/mdi/              SVG Material Design Icons (blancs), LICENSE, NOTICE
 locales/                 fr.json (intégré), template.json, README
 packaging/arch/          PKGBUILD, service systemd, .desktop, icône, configuration WirePlumber

@@ -16,8 +16,9 @@ unsafe_op_in_unsafe_fn = "deny"
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 undocumented_unsafe_blocks = "warn"
-# Short names are the local idiom (`n`, `c`, `s`…) in small parsing and drawing functions.
-many_single_char_names = "allow"
+# Full names: one letter only for an index (`i`, `j`), a coordinate (`x`, `y`) or a generic type (clippy.toml);
+# abbreviations are caught by tests/naming.rs.
+min_ident_chars = "warn"
 # Flag-style state (call indicators, UI toggles) reads better as plain bools than as enums.
 struct_excessive_bools = "allow"
 too_many_lines = "allow"

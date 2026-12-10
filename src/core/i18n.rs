@@ -131,6 +131,7 @@ fn marker(after: &str) -> Option<(usize, &str)> {
 }
 
 /// `t!("Text")` translates; `t!("Sent to {0}", who)` translates then replaces the markers.
+#[allow(clippy::min_ident_chars, reason = "gettext-style short name, documented for translators in locales/README.md")]
 #[macro_export]
 macro_rules! t {
     ($s:literal) => {

@@ -28,7 +28,7 @@ const EXTERNAL_MEMBERS: &[&str] = &[
     "MAX", "MIN", "Max", "Min", "arg", "args", "args_os", "as_os_str", "as_secs", "as_secs_f32", "as_utf8_str", "bg_fill", "bg_stroke", "cfg", "checked_sub", "create_dir", "create_dir_all",
     "current_dir", "dirs", "download_dir", "error_fg_color", "extreme_bg_color", "faint_bg_color", "fixed_pos", "from_min_max", "from_min_size", "from_secs",
     "from_static_str_unchecked", "from_str_radix", "galley_pos", "get_or_init", "home_dir", "is_dir", "len", "len_utf8", "max", "max_alloc", "max_height",
-    "max_image_height", "max_image_width", "max_rect", "max_redirects", "max_rows", "max_width", "min", "min_by", "min_by_key", "min_size", "msg_type", "num",
+    "max_image_height", "max_image_width", "max_rect", "max_redirects", "max_rows", "max_width", "min", "min_by", "min_by_key", "min_ident_chars", "min_size", "msg_type", "num",
     "pos_from_cursor", "push_str", "read_dir", "receive_name_owner_changed_with_args", "remove_dir_all", "rev", "saturating_sub", "scheme_str", "send_viewport_cmd",
     "set_max_width", "temp_dir", "to_str", "try_init", "warn_fg_color", "weak_bg_fill", "with_max_level", "with_min_inner_size",
 ];

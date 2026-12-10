@@ -441,7 +441,7 @@ src/
 │   └── bluez-msg-call/main.rs   call window entry point: runs view::page::call
 ├── core/                base without business logic: error, log (masked addresses), i18n, config (socket,
 │                        private files), paths (XDG directories), support/timestamp (MAP dates)
-├── model/               shared types and rules, no outside access: protocol (Cmd commands / Out events),
+├── model/               shared types and rules, no outside access: protocol (Command commands / Out events),
 │                        sms, call, address, bmessage (SMS encoding), numbering, phone, settings,
 │                        state/ (conversations, call, sends, reads), tapback (reactions), attachment
 ├── service/             outside access: bluez (device, reconnection), obex + map (MAP), pbap (contacts),
@@ -456,6 +456,7 @@ src/
                          previews), layout/ (main window), page/ (conversation list, thread, composer,
                          settings, setup assistant, call window), startup
 tests/layers.rs          each layer only uses itself and the layers above it in this list (view never uses controller)
+tests/naming.rs          full names: no abbreviation in identifiers or file names
 assets/mdi/              Material Design Icons SVG (white), LICENSE, NOTICE
 locales/                 fr.json (embedded), template.json, README
 packaging/arch/          PKGBUILD, systemd service, .desktop, icon, WirePlumber config
