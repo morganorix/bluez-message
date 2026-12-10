@@ -9,7 +9,7 @@ use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
 use crate::model::protocol::{Command, Out};
-use crate::t;
+use crate::translate;
 
 /// Maximum length of a daemon line seen by the GUI (the contacts fit on one line).
 const MAXIMUM_DAEMON_LINE: usize = 16 * 1024 * 1024;
@@ -46,7 +46,7 @@ pub async fn client(path: PathBuf, mut commands: mpsc::UnboundedReceiver<Command
             Err(error) => {
                 if !reported {
                     reported = true;
-                    on(Link::Down(t!("bluez-messaged daemon unreachable: {0}", error)));
+                    on(Link::Down(translate!("bluez-messaged daemon unreachable: {0}", error)));
                 }
                 if start_due(last_start, tokio::time::Instant::now()) {
                     last_start = Some(tokio::time::Instant::now());
@@ -58,7 +58,7 @@ pub async fn client(path: PathBuf, mut commands: mpsc::UnboundedReceiver<Command
             () = tokio::time::sleep(RETRY) => {}
             command = commands.recv() => match command {
                 None => return,
-                Some(_) => on(Link::Down(t!("bluez-messaged daemon unreachable: command ignored").into())),
+                Some(_) => on(Link::Down(translate!("bluez-messaged daemon unreachable: command ignored").into())),
             },
         }
     }
@@ -79,7 +79,7 @@ async fn session(stream: UnixStream, commands: &mut mpsc::UnboundedReceiver<Comm
         let mut limited = (&mut read_half).take((MAXIMUM_DAEMON_LINE + 1 - buffer.len()) as u64);
         tokio::select! {
             count = limited.read_until(b'\n', &mut buffer) => match count {
-                Ok(0) => return Err(t!("bluez-messaged daemon stopped").into()),
+                Ok(0) => return Err(translate!("bluez-messaged daemon stopped").into()),
                 Ok(_) if buffer.last() == Some(&b'\n') => {
                     match serde_json::from_slice::<Out>(&buffer) {
                         Ok(event) => on(Link::Event(Box::new(event))),
@@ -87,15 +87,15 @@ async fn session(stream: UnixStream, commands: &mut mpsc::UnboundedReceiver<Comm
                     }
                     buffer.clear();
                 }
-                Ok(_) if buffer.len() > MAXIMUM_DAEMON_LINE => return Err(t!("line longer than {0} bytes rejected", MAXIMUM_DAEMON_LINE)),
+                Ok(_) if buffer.len() > MAXIMUM_DAEMON_LINE => return Err(translate!("line longer than {0} bytes rejected", MAXIMUM_DAEMON_LINE)),
                 Ok(_) => {}
-                Err(error) => return Err(t!("bluez-messaged daemon: {0}", error)),
+                Err(error) => return Err(translate!("bluez-messaged daemon: {0}", error)),
             },
             command = commands.recv() => {
                 let Some(command) = command else { return Ok(()) };
                 let mut line = serde_json::to_string(&command).map_err(|error| error.to_string())?;
                 line.push('\n');
-                write_half.write_all(line.as_bytes()).await.map_err(|error| t!("bluez-messaged daemon: {0}", error))?;
+                write_half.write_all(line.as_bytes()).await.map_err(|error| translate!("bluez-messaged daemon: {0}", error))?;
             }
         }
     }

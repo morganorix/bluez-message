@@ -19,7 +19,7 @@ use crate::model::sms::{Folder, Sms, sms_peer};
 use crate::service::hfp::HandsFreeCommand;
 use crate::service::map::{self, MapClient};
 use crate::service::telephony;
-use crate::t;
+use crate::translate;
 
 const BACKOFF_MINIMUM: Duration = Duration::from_secs(5);
 const BACKOFF_MAXIMUM: Duration = Duration::from_secs(60);
@@ -194,7 +194,7 @@ impl Engine {
                 tracing::warn!("calls: {error}");
                 if !reported {
                     reported = true;
-                    let _ = out_tx.send(Out::Error { message: t!("calls unavailable: {0}", error) });
+                    let _ = out_tx.send(Out::Error { message: translate!("calls unavailable: {0}", error) });
                 }
                 tokio::time::sleep(backoff.next()).await;
             }
@@ -347,7 +347,7 @@ async fn wait_or_refuse(sends: &mut mpsc::Receiver<(String, String)>, backoff: &
             request = sends.recv() => match request {
                 None => return true,
                 Some((to, text)) => {
-                    let _ = out.send(Out::Sent { to, text, ok: false, error: Some(t!("phone not connected (MAP)").into()), timestamp: crate::core::support::timestamp::now() });
+                    let _ = out.send(Out::Sent { to, text, ok: false, error: Some(translate!("phone not connected (MAP)").into()), timestamp: crate::core::support::timestamp::now() });
                 }
             },
         }

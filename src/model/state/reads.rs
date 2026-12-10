@@ -6,7 +6,7 @@ use std::time::Instant;
 use crate::model::numbering::{self, Id};
 use crate::model::protocol::Out;
 use crate::model::sms::{Sms, sms_peer};
-use crate::t;
+use crate::translate;
 
 use super::history_pages::Older;
 use super::message::{Conversation, Delivery, Message};
@@ -58,7 +58,7 @@ impl State {
             if self.jump.as_ref().is_some_and(|jump| !matches!(self.older.get(&jump.hit.key), Some(Older::Asked(..)))) {
                 self.jump = None;
             }
-            self.error = Some(t!("no reply from the daemon").to_owned());
+            self.error = Some(translate!("no reply from the daemon").to_owned());
         }
         soonest
     }

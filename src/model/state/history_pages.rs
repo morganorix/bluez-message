@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use crate::model::protocol::{Command, Cursor, Hit, MAXIMUM_QUERY};
-use crate::t;
+use crate::translate;
 
 use super::message::Message;
 use super::{Revision, State};
@@ -139,7 +139,7 @@ impl State {
             self.older(&key);
         } else {
             self.jump = None;
-            self.info = Some(t!("Message not found in the history").to_owned());
+            self.info = Some(translate!("Message not found in the history").to_owned());
         }
     }
 

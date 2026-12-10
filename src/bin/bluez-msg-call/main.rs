@@ -6,7 +6,7 @@
 use std::process::ExitCode;
 
 use bluez_message::view::page::Popin;
-use bluez_message::{t, view};
+use bluez_message::{translate, view};
 use clap::Parser;
 use eframe::egui;
 
@@ -25,7 +25,7 @@ fn main() -> ExitCode {
     bluez_message::core::log::initialize();
     let arguments = Arguments::parse();
     let viewport = egui::ViewportBuilder::default()
-        .with_title(t!("Call"))
+        .with_title(translate!("Call"))
         .with_app_id("bluez-msg-call")
         .with_inner_size(SIZE)
         .with_resizable(false)

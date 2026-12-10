@@ -8,7 +8,7 @@ use crate::model::numbering::{self, Id};
 use crate::model::phone::excerpt;
 use crate::model::protocol::{ConversationFlags, Hit, dial_number};
 use crate::model::state::{Conversation, Hits, Revision, State, matches, shown_number};
-use crate::t;
+use crate::translate;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{Palette, font, size};
 use crate::view::widget;
@@ -127,7 +127,7 @@ impl ConversationList {
     /// Search field (34 high): Escape clears it, any input brings the cursor back to the top.
     fn search_field(&mut self, ui: &mut egui::Ui, palette: &Palette) -> egui::Response {
         ui.spacing_mut().interact_size.y = size::FIELD_H;
-        let field = widget::field(&mut self.query, t!("Search: SMS or contact  (Ctrl+F)")).margin(Margin { left: 32, ..Margin::symmetric(10, 10) });
+        let field = widget::field(&mut self.query, translate!("Search: SMS or contact  (Ctrl+F)")).margin(Margin { left: 32, ..Margin::symmetric(10, 10) });
         let response = ui.add(field.desired_width(f32::INFINITY));
         widget::paint_icon(ui, Icon::Magnify, response.rect.left_center() + vec2(16.0, 0.0), font::ICON, palette.muted());
         if std::mem::take(&mut self.focus) {
@@ -172,14 +172,14 @@ impl ConversationList {
     /// Header of the "Archived" section, unfolds or folds it.
     fn archived_header(&mut self, ui: &mut egui::Ui, palette: &Palette, count: usize) {
         let icon = if self.archived { Icon::ChevronUp } else { Icon::ChevronDown };
-        if widget::section_action(ui, palette, &t!("Archived ({0})", count), icon).clicked() {
+        if widget::section_action(ui, palette, &translate!("Archived ({0})", count), icon).clicked() {
             self.archived = !self.archived;
         }
     }
 
     /// `keys`: arrows and Enter are for the list (no message input, menu or Settings).
     pub fn show(&mut self, ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, state: &State, target: &Target, keys: bool) -> Vec<ListAction> {
-        if widget::section_action(ui, palette, t!("Contacts"), Icon::Plus).on_hover_text(t!("Write or call: search for a contact")).clicked() {
+        if widget::section_action(ui, palette, translate!("Contacts"), Icon::Plus).on_hover_text(translate!("Write or call: search for a contact")).clicked() {
             self.focus = true;
         }
         let response = self.search_field(ui, palette);
@@ -187,7 +187,7 @@ impl ConversationList {
         ui.add_space(3.0 * widget::GAP);
         let tabs = [Tab::Sms, Tab::Calls];
         let on = tabs.iter().position(|tab| *tab == self.tab).unwrap_or_default();
-        if let Some(tab) = widget::tabs(ui, palette, &[t!("SMS"), t!("Calls")], on).and_then(|i| tabs.get(i)) {
+        if let Some(tab) = widget::tabs(ui, palette, &[translate!("SMS"), translate!("Calls")], on).and_then(|i| tabs.get(i)) {
             (self.tab, self.cursor) = (*tab, 0);
         }
         // Arrows: outside message input (search or no active field), they navigate the list.
@@ -223,8 +223,8 @@ impl ConversationList {
         let contacts = self.contacts(state, &query, self.tab, home);
         let free = (!query.is_empty() && dial_number(&query).is_ok() && self.tab.offers(&query, None, home) && conversations.is_empty() && contacts.is_empty()).then_some(query.as_str());
         if conversations.is_empty() && folded == 0 && contacts.is_empty() && free.is_none() && hits.is_none() {
-            let empty = if calls { t!("No calls") } else { t!("No conversations") };
-            widget::hint(ui, palette, if query.is_empty() { empty } else { t!("No results") });
+            let empty = if calls { translate!("No calls") } else { translate!("No conversations") };
+            widget::hint(ui, palette, if query.is_empty() { empty } else { translate!("No results") });
             return search.into_iter().collect();
         }
         // Rows in display order (conversations, contacts, free number): keyboard cursor target, built only when picked.
@@ -289,21 +289,21 @@ impl ConversationList {
                     pick = Some(Target::Conversation(conversation.key.clone()));
                 }
                 // In the Calls tab, only the calls go: the SMS of the conversation stay.
-                let label = if calls { t!("Delete call history…") } else { t!("Delete conversation…") };
+                let label = if calls { translate!("Delete call history…") } else { translate!("Delete conversation…") };
                 row_response.context_menu(|ui| {
                     // Calls always ring: muting and archiving are for the SMS.
                     if !calls {
-                        let (icon, label) = if flags.muted { (Icon::Bell, t!("Unmute")) } else { (Icon::BellOff, t!("Mute")) };
+                        let (icon, label) = if flags.muted { (Icon::Bell, translate!("Unmute")) } else { (Icon::BellOff, translate!("Mute")) };
                         if widget::menu_item(ui, icon, label).clicked() {
                             action = Some(ListAction::Flags(conversation.key.clone(), ConversationFlags { muted: !flags.muted, ..flags }));
                         }
-                        let (icon, label) = if flags.archived { (Icon::Unarchive, t!("Unarchive")) } else { (Icon::Archive, t!("Archive")) };
+                        let (icon, label) = if flags.archived { (Icon::Unarchive, translate!("Unarchive")) } else { (Icon::Archive, translate!("Archive")) };
                         if widget::menu_item(ui, icon, label).clicked() {
                             action = Some(ListAction::Flags(conversation.key.clone(), ConversationFlags { archived: !flags.archived, ..flags }));
                         }
                     }
                     ui.menu_image_text_button(widget::small_icon(Icon::Delete, ui.visuals().text_color()), label, |ui| {
-                        if ui.button(t!("Confirm deletion")).clicked() {
+                        if ui.button(translate!("Confirm deletion")).clicked() {
                             let key = conversation.key.clone();
                             action = Some(if calls { ListAction::DeleteCalls(key) } else { ListAction::Delete(key) });
                         }
@@ -315,7 +315,7 @@ impl ConversationList {
             }
             if !contacts.is_empty() || free.is_some() {
                 ui.add_space(widget::GAP * 2.0);
-                ui.label(widget::text(t!("Phonebook"), font::SMALL, palette.muted()));
+                ui.label(widget::text(translate!("Phonebook"), font::SMALL, palette.muted()));
                 ui.add_space(widget::GAP);
             }
             for (name, number) in contacts.iter() {
@@ -325,7 +325,7 @@ impl ConversationList {
                 }
             }
             if let Some(number) = free {
-                let row = widget::Row { icon: Some(Icon::Plus), label: number, subtitle: Some(t!("New number")), hint: "", badge: 0, selected: false, strong: false };
+                let row = widget::Row { icon: Some(Icon::Plus), label: number, subtitle: Some(translate!("New number")), hint: "", badge: 0, selected: false, strong: false };
                 if line(ui, emojis, &row).clicked() {
                     pick = Some(Target::Contact { name: String::new(), number: number.to_owned() });
                 }
@@ -343,7 +343,7 @@ impl ConversationList {
 /// the page on its way. Returns the result clicked and whether the next page is asked.
 fn found_messages(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, state: &State, hits: &Hits, query: &str) -> (Option<Hit>, bool) {
     ui.add_space(widget::GAP * 2.0);
-    ui.label(widget::text(t!("Messages"), font::SMALL, palette.muted()));
+    ui.label(widget::text(translate!("Messages"), font::SMALL, palette.muted()));
     ui.add_space(widget::GAP);
     let mut jump = None;
     for hit in &hits.items {
@@ -358,10 +358,10 @@ fn found_messages(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, sta
     }
     ui.add_space(widget::GAP);
     let more = if hits.busy {
-        widget::hint(ui, palette, t!("Searching…"));
+        widget::hint(ui, palette, translate!("Searching…"));
         false
     } else {
-        hits.next.is_some() && widget::button(ui, palette, t!("More results"), widget::Tone::Accent).clicked()
+        hits.next.is_some() && widget::button(ui, palette, translate!("More results"), widget::Tone::Accent).clicked()
     };
     (jump, more)
 }
@@ -430,8 +430,8 @@ mod tests {
                 jump = clicked;
             }
         });
-        harness.get_by_label(t!("Messages"));
-        harness.get_by_label(t!("More results")).click();
+        harness.get_by_label(translate!("Messages"));
+        harness.get_by_label(translate!("More results")).click();
         harness.run();
         harness.get_by_label("+33600000001").click();
         harness.run();
@@ -466,12 +466,12 @@ mod tests {
         });
         harness.get_by_label(&open_title);
         assert!(harness.query_by_label(&kept_title).is_none(), "archived: folded");
-        harness.get_by_label(&t!("Archived ({0})", 1)).click();
+        harness.get_by_label(&translate!("Archived ({0})", 1)).click();
         harness.run();
         harness.get_by_label(&kept_title).click_secondary();
         harness.run();
-        harness.get_by_label(t!("Unarchive"));
-        harness.get_by_label(t!("Mute")).click();
+        harness.get_by_label(translate!("Unarchive"));
+        harness.get_by_label(translate!("Mute")).click();
         harness.run();
         drop(harness);
         assert!(actions.contains(&ListAction::Flags(kept, ConversationFlags { muted: true, archived: true })), "{actions:?}");
@@ -485,8 +485,8 @@ mod tests {
         let harness = egui_kittest::Harness::new_ui(|ui| {
             found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &hits, "ete");
         });
-        harness.get_by_label(t!("Searching…"));
-        assert!(harness.query_by_label(t!("More results")).is_none());
+        harness.get_by_label(translate!("Searching…"));
+        assert!(harness.query_by_label(translate!("More results")).is_none());
     }
 
     #[test]

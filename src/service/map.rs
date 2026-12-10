@@ -13,7 +13,7 @@ use crate::model::phone::clean;
 use crate::model::sms::{Folder, Sms};
 use crate::service::bluez::{bounded, property_bool, property_string};
 use crate::service::obex::{CALL_TIMEOUT, Session};
-use crate::t;
+use crate::translate;
 
 /// Messages kept per listing, the most recent ones (default `MaxListCount` of the MAP specification).
 const LIST_MAXIMUM: usize = 1024;
@@ -138,7 +138,7 @@ impl MapClient {
         let bmsg = bmessage::encode_sms(to, text)?;
         let mut file = tempfile::NamedTempFile::new()?; // 0600
         std::io::Write::write_all(&mut file, bmsg.as_bytes())?;
-        let path = file.path().to_str().ok_or_else(|| Error::Io(std::io::Error::other(t!("non UTF-8 path"))))?.to_owned();
+        let path = file.path().to_str().ok_or_else(|| Error::Io(std::io::Error::other(translate!("non UTF-8 path"))))?.to_owned();
 
         let (tpath, _) = bounded(CALL_TIMEOUT, async {
             let ma = self.access().await?;

@@ -474,7 +474,7 @@ cargo test --all-features
 cargo clippy --all-features --all-targets -- -D warnings
 ```
 
-Chaque nouvelle chaîne `t!("…")` doit être ajoutée à `locales/template.json` (vérifié par le test
+Chaque nouvelle chaîne `translate!("…")` doit être ajoutée à `locales/template.json` (vérifié par le test
 `template_matches_sources`).
 
 ## À propos de ce projet

@@ -17,7 +17,7 @@ use crate::model::call::{HandsFreeEvent, Indicator};
 use crate::model::phone::clean;
 use crate::service::bluez::property_string;
 use crate::service::hfp::{HandsFreeCommand, mask};
-use crate::t;
+use crate::translate;
 
 const SERVICE: &str = "org.pipewire.Telephony";
 const ROOT: &str = "/org/pipewire/Telephony";
@@ -318,15 +318,15 @@ impl Tracker {
 
     async fn exec(&self, connection: &Connection, command: HandsFreeCommand) -> Result<()> {
         let none = |what: &str| Err(Error::Hfp(what.into()));
-        let audio_gateway = || self.audio_gateway.clone().ok_or_else(|| Error::Hfp(t!("no phone").into()));
+        let audio_gateway = || self.audio_gateway.clone().ok_or_else(|| Error::Hfp(translate!("no phone").into()));
         let (path, interface, method) = match command {
             HandsFreeCommand::Answer => match self.find(&[CallState::Incoming]) {
                 Some(path) => (path, CALL_INTERFACE, "Answer"),
-                None => return none(t!("no incoming call")),
+                None => return none(translate!("no incoming call")),
             },
             HandsFreeCommand::Reject => match self.find(&[CallState::Waiting, CallState::Incoming]) {
                 Some(path) => (path, CALL_INTERFACE, "Hangup"),
-                None => return none(t!("no call to reject")),
+                None => return none(translate!("no call to reject")),
             },
             HandsFreeCommand::Hangup => match self.find(&[CallState::Active, CallState::Dialing, CallState::Alerting, CallState::Held, CallState::Incoming]) {
                 Some(path) => (path, CALL_INTERFACE, "Hangup"),
@@ -352,7 +352,7 @@ where
 {
     tokio::time::timeout(CALL_TIMEOUT, connection.call_method(Some(SERVICE), path, Some(interface), method, body))
         .await
-        .map_err(|_| Error::Hfp(t!("{0}: timed out", method)))?
+        .map_err(|_| Error::Hfp(translate!("{0}: timed out", method)))?
         .map_err(Error::from)
 }
 
@@ -391,7 +391,7 @@ pub async fn run(
             owner = dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked(SERVICE).into()).await.ok().map(|owner_name| owner_name.to_string());
             let synced = match owner {
                 Some(_) => tracker.sync(&connection, address).await,
-                None => Err(Error::Hfp(t!("service missing").into())),
+                None => Err(Error::Hfp(translate!("service missing").into())),
             };
             match synced {
                 Ok(events) => {
@@ -405,7 +405,7 @@ pub async fn run(
                     tracing::debug!("Telephony: {error}");
                     if !warned {
                         warned = true;
-                        on_warn(t!("org.pipewire.Telephony service missing: enable bluez5.roles hfp_hf and bluez5.telephony-dbus-service in WirePlumber").to_owned());
+                        on_warn(translate!("org.pipewire.Telephony service missing: enable bluez5.roles hfp_hf and bluez5.telephony-dbus-service in WirePlumber").to_owned());
                     }
                 }
             }
@@ -417,11 +417,11 @@ pub async fn run(
                 }
                 Some(Ok(_)) => {}
                 Some(Err(error)) => tracing::debug!("D-Bus signal: {error}"),
-                None => break Err(Error::Hfp(t!("D-Bus stream closed").into())),
+                None => break Err(Error::Hfp(translate!("D-Bus stream closed").into())),
             },
             owner_change = owners.next() => {
                 if owner_change.is_none() {
-                    break Err(Error::Hfp(t!("D-Bus stream closed").into()));
+                    break Err(Error::Hfp(translate!("D-Bus stream closed").into()));
                 }
                 tracker.lose_audio_gateway().iter().for_each(&mut on_event);
                 need_sync = true;
@@ -430,7 +430,7 @@ pub async fn run(
                 None => break Ok(()),
                 Some(command) => if let Err(error) = tracker.exec(&connection, command).await {
                     tracing::warn!("call command: {error}");
-                    on_warn(t!("call command: {0}", error));
+                    on_warn(translate!("call command: {0}", error));
                 },
             },
             // Resync is a diff: it emits only what changed since the last known state.

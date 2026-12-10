@@ -9,7 +9,7 @@ use tokio::sync::mpsc as tokio_mpsc;
 use crate::model::protocol::Command;
 use crate::model::state::{Call, Phase, State, shown_number};
 use crate::service::ipc::Link;
-use crate::t;
+use crate::translate;
 use crate::view::Client;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{self, Palette, font, size};
@@ -89,10 +89,10 @@ impl Popin {
     fn header(&self, ui: &mut egui::Ui) {
         let (call, palette) = (&self.state.call, &self.palette);
         let title = match call.phase {
-            Phase::Outgoing => t!("OUTGOING CALL"),
-            Phase::Incoming => t!("INCOMING CALL"),
-            _ if call.hold => t!("ON HOLD"),
-            _ => t!("IN CALL"),
+            Phase::Outgoing => translate!("OUTGOING CALL"),
+            Phase::Incoming => translate!("INCOMING CALL"),
+            _ if call.hold => translate!("ON HOLD"),
+            _ => translate!("IN CALL"),
         };
         let rect = widgets::header(ui, palette, Icon::Phone, title);
         if call.phase == Phase::Active {
@@ -108,9 +108,9 @@ impl Popin {
         let number = shown_number(call.number.as_deref());
         let title = call.name.as_deref().unwrap_or(number);
         let (subtitle, color) = match (&call.waiting, &call.held) {
-            (Some(waiting), _) => (t!("{0} is calling", shown_number(Some(waiting))), palette.accent),
-            (None, Some(held)) => (t!("On hold: {0}", shown_number(Some(held))), palette.accent),
-            _ if call.muted => (t!("Microphone muted").to_owned(), palette.danger),
+            (Some(waiting), _) => (translate!("{0} is calling", shown_number(Some(waiting))), palette.accent),
+            (None, Some(held)) => (translate!("On hold: {0}", shown_number(Some(held))), palette.accent),
+            _ if call.muted => (translate!("Microphone muted").to_owned(), palette.danger),
             _ if call.name.is_some() => (number.to_owned(), palette.muted()),
             _ => (String::new(), palette.muted()),
         };
@@ -130,18 +130,18 @@ impl Popin {
                 }
             };
             if call.waiting.is_some() {
-                button(ui, t!("ANSWER"), Tone::Accent, Command::HoldAnswer);
-                button(ui, t!("DECLINE"), Tone::Neutral, Command::Reject);
+                button(ui, translate!("ANSWER"), Tone::Accent, Command::HoldAnswer);
+                button(ui, translate!("DECLINE"), Tone::Neutral, Command::Reject);
             } else {
                 if call.phase == Phase::Active || call.phase == Phase::Outgoing {
-                    let mute = if call.muted { (t!("MIC OFF"), Tone::Danger) } else { (t!("MUTE"), Tone::Neutral) };
+                    let mute = if call.muted { (translate!("MIC OFF"), Tone::Danger) } else { (translate!("MUTE"), Tone::Neutral) };
                     button(ui, mute.0, mute.1, Command::Mute);
                 }
                 if call.hold || call.held.is_some() {
-                    button(ui, t!("SWAP"), Tone::Accent, Command::Swap);
+                    button(ui, translate!("SWAP"), Tone::Accent, Command::Swap);
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| button(ui, t!("HANG UP"), Tone::Danger, Command::Hangup));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| button(ui, translate!("HANG UP"), Tone::Danger, Command::Hangup));
         });
         if let Some(command) = command {
             self.send(command);

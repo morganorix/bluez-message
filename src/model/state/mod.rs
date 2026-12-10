@@ -10,7 +10,7 @@ use crate::model::numbering::{self, Id};
 use crate::model::phone::fold;
 use crate::model::protocol::{CallKind, Command, ConversationFlags, Out, Profile};
 use crate::model::sms::SENT_ECHO_SECONDS;
-use crate::t;
+use crate::translate;
 
 use history_pages::{Jump, Older};
 use reads::unread_count;
@@ -164,13 +164,13 @@ impl State {
             Out::Sent { to, text, error, timestamp, .. } => {
                 // Banner only for a send tracked here (not for an old failure replayed on connection).
                 if self.take_unsent(&to, &text, true) {
-                    self.error = Some(t!("SMS not sent: {0}", error.as_deref().unwrap_or(t!("unknown error"))));
+                    self.error = Some(translate!("SMS not sent: {0}", error.as_deref().unwrap_or(translate!("unknown error"))));
                     self.link_error = false;
                 }
                 let timestamp = if timestamp.is_empty() { timestamp::now() } else { timestamp };
                 let unsent = Effect::Unsent {
                     to: self.name_of(&to).unwrap_or_else(|| to.clone()),
-                    error: error.unwrap_or_else(|| t!("unknown error").to_owned()),
+                    error: error.unwrap_or_else(|| translate!("unknown error").to_owned()),
                     reply: Some(crate::model::phone::strip_separators(&to)).filter(|number| crate::model::bmessage::validate_number(number).is_ok()),
                 };
                 self.push(&to, "", Message { text, timestamp, outgoing: true, local: true, delivery: Delivery::Failed, ..Message::default() }, false);

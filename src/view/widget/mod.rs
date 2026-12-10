@@ -248,7 +248,7 @@ pub fn banner(ui: &mut Ui, palette: &Palette, icon: Icon, message: &str, color: 
             self::icon(ui, icon, font::ICON, color);
             ui.add(Label::new(text(message, font::BODY, color)).truncate())
         },
-        |ui| close = icon_button(ui, palette, Icon::Close).on_hover_text(crate::t!("Dismiss")).clicked(),
+        |ui| close = icon_button(ui, palette, Icon::Close).on_hover_text(crate::translate!("Dismiss")).clicked(),
     );
     close
 }

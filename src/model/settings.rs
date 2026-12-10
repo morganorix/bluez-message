@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::error::{Error, Field, Result};
 use crate::core::i18n::valid_language;
-use crate::t;
+use crate::translate;
 
 /// Offered retention periods (days); `None`: keep everything.
 pub const RETENTIONS: [u32; 3] = [30, 90, 365];
@@ -50,9 +50,9 @@ impl TextSize {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Normal => t!("Normal"),
-            Self::Large => t!("Large"),
-            Self::ExtraLarge => t!("Extra large"),
+            Self::Normal => translate!("Normal"),
+            Self::Large => translate!("Large"),
+            Self::ExtraLarge => translate!("Extra large"),
         }
     }
 }
@@ -83,11 +83,11 @@ pub struct Settings {
     pub revision: u64,
 }
 
-/// The default quick replies are in the active language (`t!`): written to `settings.json` on the first save,
+/// The default quick replies are in the active language (`translate!`): written to `settings.json` on the first save,
 /// they do not follow a later language change.
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: None, notify_sms: true, notify_calls: true, hide_preview: false, retention_days: None, text_size: TextSize::Normal, auto_connect: true, country: None, quick_replies: vec![t!("Can't talk now, I'll call you back.").to_owned(), t!("I'm in a meeting.").to_owned()], link_previews: false, revision: 0 }
+        Self { language: None, notify_sms: true, notify_calls: true, hide_preview: false, retention_days: None, text_size: TextSize::Normal, auto_connect: true, country: None, quick_replies: vec![translate!("Can't talk now, I'll call you back.").to_owned(), translate!("I'm in a meeting.").to_owned()], link_previews: false, revision: 0 }
     }
 }
 

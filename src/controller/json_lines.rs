@@ -11,7 +11,7 @@ use crate::core::error::Result;
 use crate::model::address::BluetoothAddress;
 use crate::model::protocol::{Command, Out, parse_command};
 use crate::service::ipc::MAXIMUM_LINE;
-use crate::t;
+use crate::translate;
 
 /// Writes a value as JSON on one stdout line (format of CLI and daemon outputs).
 ///
@@ -48,7 +48,7 @@ pub async fn serve(address: &BluetoothAddress, interval: Duration) -> Result<()>
             break;
         }
         if buffer.last() != Some(&b'\n') && buffer.len() > MAXIMUM_LINE {
-            let _ = emit(&Out::Error { message: t!("line longer than {0} bytes rejected", MAXIMUM_LINE) });
+            let _ = emit(&Out::Error { message: translate!("line longer than {0} bytes rejected", MAXIMUM_LINE) });
             break;
         }
         let line = String::from_utf8_lossy(&buffer);

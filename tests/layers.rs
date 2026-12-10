@@ -49,7 +49,7 @@ fn is_ident(character: char) -> bool {
 }
 
 /// Offsets of `word` in `text` where it is not glued to a preceding identifier or `$`
-/// (`$crate::`, `other_crate::` and `format!` are not `crate::` nor `t!`).
+/// (`$crate::`, `other_crate::` and `format!` are not `crate::` nor `translate!`).
 fn starts_of<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
     text.match_indices(word).map(|(at, _)| at).filter(move |&at| !text.get(..at).and_then(|before| before.chars().next_back()).is_some_and(|character| character == '$' || is_ident(character)))
 }
@@ -121,7 +121,7 @@ fn exported_macros(text: &str) -> Vec<String> {
 }
 
 /// Modules used by `text`: the first segment of its `crate::…` paths, plus the layer of every
-/// exported macro it calls (`t!(…)` and `crate::t!(…)` count as `core`, where `t!` is defined).
+/// exported macro it calls (`translate!(…)` and `crate::translate!(…)` count as `core`, where `translate!` is defined).
 fn used_layers(text: &str, macros: &BTreeMap<String, String>) -> BTreeSet<String> {
     let mut found = first_segments(text, "crate");
     for (name, layer) in macros {
@@ -169,7 +169,7 @@ fn layers_only_use_lower_layers() {
     let files = layer_files();
     let macros: BTreeMap<String, String> =
         files.iter().flat_map(|(layer, _, text)| exported_macros(text).into_iter().map(|name| (name, (*layer).to_owned()))).collect();
-    assert!(macros.get("t").is_some_and(|layer| layer == "core"), "t! is not exported by core: {macros:?}");
+    assert!(macros.get("translate").is_some_and(|layer| layer == "core"), "translate! is not exported by core: {macros:?}");
     let mut faults = Vec::new();
     for (layer, file, text) in &files {
         let allowed = LAYERS.iter().find(|(name, _)| name == layer).map_or(&[][..], |&(_, allowed)| allowed);
@@ -215,15 +215,15 @@ fn model_has_no_outside_access() {
 
 #[test]
 fn detector_sees_plain_grouped_and_macro_paths() {
-    let macros = BTreeMap::from([("t".to_owned(), "core".to_owned()), ("up".to_owned(), "view".to_owned())]);
+    let macros = BTreeMap::from([("translate".to_owned(), "core".to_owned()), ("up".to_owned(), "view".to_owned())]);
     let text = "use crate::model::sms::Sms;\nuse crate::{service::{ipc, map::MapClient}};\n\
                 /// See [`crate::controller::engine`].\nmacro_rules! m { () => { $crate::view::x() } }\nother_crate::view::y();";
     assert_eq!(used_layers(text, &macros).into_iter().collect::<Vec<_>>(), ["controller", "model", "service"]);
     // An exported macro counts as the layer that defines it, called bare or by path; a longer name does not.
-    assert_eq!(used_layers("let s = t!(\"Hi\");", &macros).into_iter().collect::<Vec<_>>(), ["core"]);
+    assert_eq!(used_layers("let s = translate!(\"Hi\");", &macros).into_iter().collect::<Vec<_>>(), ["core"]);
     assert_eq!(used_layers("crate::up!();", &macros).into_iter().collect::<Vec<_>>(), ["up", "view"]);
     assert!(used_layers("format!(\"{x}\"); assert!(ok); print!(\"\");", &macros).is_empty());
-    assert_eq!(exported_macros("#[macro_export]\nmacro_rules! t {\n() => {}\n}\nmacro_rules! local {}"), ["t"]);
+    assert_eq!(exported_macros("#[macro_export]\nmacro_rules! translate {\n() => {}\n}\nmacro_rules! local {}"), ["translate"]);
     let std_paths = first_segments("use std::{fs, io::Write};\nstd::env::var(\"X\");", "std");
     assert_eq!(std_paths.into_iter().collect::<Vec<_>>(), ["env", "fs", "io"]);
 }

@@ -5,7 +5,7 @@ use crate::model::settings::Settings;
 use crate::model::sms::Sms;
 use crate::model::state::{Effect, Phase, State, phone_reads, sms_peer};
 use crate::service::history::History;
-use crate::{model::numbering, t};
+use crate::{model::numbering, translate};
 
 use super::Daemon;
 use super::commands::settings_out;
@@ -75,7 +75,7 @@ impl Daemon {
         }
         let count = std::mem::take(&mut self.recap);
         if count > 0 && self.settings.notify_sms {
-            let _ = self.effects_tx.send(Effect::Sms { from: "iPhone".to_owned(), text: t!("{0} new messages", count), reply: None });
+            let _ = self.effects_tx.send(Effect::Sms { from: "iPhone".to_owned(), text: translate!("{0} new messages", count), reply: None });
         }
     }
 
@@ -117,7 +117,7 @@ impl Daemon {
 fn for_notify(effect: Effect, settings: &Settings, home: Option<numbering::Id>) -> Option<Effect> {
     match effect {
         Effect::Sms { .. } if !settings.notify_sms => None,
-        Effect::Sms { from, reply, .. } if settings.hide_preview => Some(Effect::Sms { from, text: t!("New message").to_owned(), reply }),
+        Effect::Sms { from, reply, .. } if settings.hide_preview => Some(Effect::Sms { from, text: translate!("New message").to_owned(), reply }),
         Effect::Call(_) if !settings.notify_calls => None,
         Effect::Call(call) if call.phase == Phase::Incoming => {
             let reply = call.sms_number(home);

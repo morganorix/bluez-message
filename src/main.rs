@@ -9,7 +9,7 @@ use bluez_message::core::error::Result;
 use bluez_message::model::address::BluetoothAddress;
 use bluez_message::model::call::HandsFreeEvent;
 use bluez_message::model::sms::Folder;
-use bluez_message::{core::i18n, service::hfp, service::map::MapClient, t};
+use bluez_message::{core::i18n, service::hfp, service::map::MapClient, translate};
 
 #[derive(Parser)]
 #[command(about = "iPhone SMS/call relay over Bluetooth (MAP + HFP)")]
@@ -53,7 +53,7 @@ async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("{}", t!("error: {0}", error));
+            eprintln!("{}", translate!("error: {0}", error));
             ExitCode::FAILURE
         }
     }
@@ -136,7 +136,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Export { key } => match tokio::task::spawn_blocking(move || export(key)).await.map_err(std::io::Error::other)?? {
             Ok(path) => println!("{path}"),
             Err(message) => {
-                eprintln!("{}", t!("error: {0}", message));
+                eprintln!("{}", translate!("error: {0}", message));
                 return Ok(ExitCode::FAILURE);
             }
         },
@@ -144,16 +144,16 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         Command::Locale { action: LocaleCommand::Check { file } } => {
             let json = std::fs::read_to_string(&file)?;
             match i18n::check(&json) {
-                Ok(issues) if issues.is_empty() => println!("{}", t!("{0}: complete", file.display())),
+                Ok(issues) if issues.is_empty() => println!("{}", translate!("{0}: complete", file.display())),
                 Ok(issues) => {
                     for issue in &issues {
                         println!("{issue}");
                     }
-                    eprintln!("{}", t!("{0} issue(s)", issues.len()));
+                    eprintln!("{}", translate!("{0} issue(s)", issues.len()));
                     return Ok(ExitCode::FAILURE);
                 }
                 Err(error) => {
-                    eprintln!("{}", t!("invalid JSON: {0}", error));
+                    eprintln!("{}", translate!("invalid JSON: {0}", error));
                     return Ok(ExitCode::FAILURE);
                 }
             }

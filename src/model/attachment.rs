@@ -3,7 +3,7 @@
 //! Only that form was observed: the video and plural ones are assumed, anything else falls back to a
 //! generic label.
 
-use crate::t;
+use crate::translate;
 
 /// Nature of an attachment, read from its placeholder text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,12 +37,12 @@ pub fn parse(text: &str) -> Option<(Kind, u32)> {
 #[must_use]
 pub fn label(kind: Kind, count: u32) -> String {
     let (emoji, text) = match (kind, count) {
-        (Kind::Photo, 1) => ("📷", t!("Photo").to_owned()),
-        (Kind::Photo, _) => ("📷", t!("{0} photos", count)),
-        (Kind::Video, 1) => ("🎥", t!("Video").to_owned()),
-        (Kind::Video, _) => ("🎥", t!("{0} videos", count)),
-        (Kind::Other, 1) => ("📎", t!("Attachment").to_owned()),
-        (Kind::Other, _) => ("📎", t!("{0} attachments", count)),
+        (Kind::Photo, 1) => ("📷", translate!("Photo").to_owned()),
+        (Kind::Photo, _) => ("📷", translate!("{0} photos", count)),
+        (Kind::Video, 1) => ("🎥", translate!("Video").to_owned()),
+        (Kind::Video, _) => ("🎥", translate!("{0} videos", count)),
+        (Kind::Other, 1) => ("📎", translate!("Attachment").to_owned()),
+        (Kind::Other, _) => ("📎", translate!("{0} attachments", count)),
     };
     format!("{emoji} {text}")
 }
@@ -80,11 +80,11 @@ mod tests {
 
     #[test]
     fn labels() {
-        assert_eq!(label(Kind::Photo, 1), format!("📷 {}", t!("Photo")));
-        assert_eq!(label(Kind::Photo, 2), format!("📷 {}", t!("{0} photos", 2)));
+        assert_eq!(label(Kind::Photo, 1), format!("📷 {}", translate!("Photo")));
+        assert_eq!(label(Kind::Photo, 2), format!("📷 {}", translate!("{0} photos", 2)));
         assert!(label(Kind::Photo, 2).contains('2'));
-        assert_eq!(label(Kind::Video, 1), format!("🎥 {}", t!("Video")));
-        assert_eq!(label(Kind::Other, 1), format!("📎 {}", t!("Attachment")));
+        assert_eq!(label(Kind::Video, 1), format!("🎥 {}", translate!("Video")));
+        assert_eq!(label(Kind::Other, 1), format!("📎 {}", translate!("Attachment")));
         assert!(label(Kind::Other, 4).starts_with("📎 ") && label(Kind::Other, 4).contains('4'));
         assert_eq!(shown("Attachment: 1 Photo"), Some(label(Kind::Photo, 1)));
         assert_eq!(shown("Bonjour"), None);

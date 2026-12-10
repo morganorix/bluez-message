@@ -13,7 +13,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, broadcast, mpsc};
 
 use crate::model::protocol::{Command, Out, parse_command};
-use crate::t;
+use crate::translate;
 
 use super::MAXIMUM_LINE;
 use super::snapshot::Snapshot;
@@ -81,7 +81,7 @@ fn lock(path: &Path) -> io::Result<File> {
     let file = lock_file(path)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::AddrInUse, t!("daemon already running (lock {0})", path.display()))),
+        Err(TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::AddrInUse, translate!("daemon already running (lock {0})", path.display()))),
         Err(TryLockError::Error(error)) => Err(error),
     }
 }
@@ -95,7 +95,7 @@ fn private_parent(path: &Path) -> io::Result<()> {
     // SAFETY: geteuid has no precondition and cannot fail.
     let me = unsafe { libc::geteuid() };
     if metadata.uid() != me || metadata.mode() & 0o077 != 0 {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("{0} must belong to you and be closed to others (0700)", directory.display())));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, translate!("{0} must belong to you and be closed to others (0700)", directory.display())));
     }
     Ok(())
 }
@@ -108,11 +108,11 @@ pub async fn bind(path: &Path) -> io::Result<Bound> {
     private_parent(path)?;
     let lock = lock(&path.with_extension("lock"))?;
     if UnixStream::connect(path).await.is_ok() {
-        return Err(io::Error::new(io::ErrorKind::AddrInUse, t!("daemon already running ({0})", path.display())));
+        return Err(io::Error::new(io::ErrorKind::AddrInUse, translate!("daemon already running ({0})", path.display())));
     }
     match std::fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_socket() => std::fs::remove_file(path)?,
-        Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("{0} is not a socket", path.display()))),
+        Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, translate!("{0} is not a socket", path.display()))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
@@ -210,7 +210,7 @@ async fn read_commands(mut reader: BufReader<tokio::net::unix::OwnedReadHalf>, r
         match (&mut reader).take(MAXIMUM_LINE as u64 + 1).read_until(b'\n', &mut buffer).await {
             Ok(0) | Err(_) => return,
             Ok(_) if buffer.last() != Some(&b'\n') && buffer.len() > MAXIMUM_LINE => {
-                let _ = reply.send(Out::Error { message: t!("line longer than {0} bytes rejected", MAXIMUM_LINE) }).await;
+                let _ = reply.send(Out::Error { message: translate!("line longer than {0} bytes rejected", MAXIMUM_LINE) }).await;
                 return;
             }
             Ok(_) => {}

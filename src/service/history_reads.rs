@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use crate::core::error::Refused;
 use crate::model::protocol::{Cursor, Out};
 use crate::service::history::Reader;
-use crate::t;
+use crate::translate;
 
 /// Reads waiting for their turn; beyond, the requester is told to retry.
 const QUEUE: usize = 4;
@@ -86,7 +86,7 @@ fn run(reader: &Reader, job: Job) -> Out {
             }
             Err(error) => {
                 tracing::warn!("history (export): {error}");
-                Out::ExportFailed { message: t!("cannot export the history").to_owned() }
+                Out::ExportFailed { message: translate!("cannot export the history").to_owned() }
             }
         },
     }
@@ -94,7 +94,7 @@ fn run(reader: &Reader, job: Job) -> Out {
 
 fn failed(what: &str, error: &rusqlite::Error) -> Out {
     tracing::warn!("history ({what}): {error}");
-    Out::Error { message: t!("cannot read the history").to_owned() }
+    Out::Error { message: translate!("cannot read the history").to_owned() }
 }
 
 #[cfg(test)]

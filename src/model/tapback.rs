@@ -2,7 +2,7 @@
 //! "A aimé « … »"); they are recognised to be shown as a badge on the targeted message, like Messages.
 
 use super::state::{Delivery, Message};
-use crate::t;
+use crate::translate;
 
 /// iOS emoji and verbs (French, English). Sending uses English: Google Messages only converts
 /// the English iOS format (`Loved “…”`) to an emoji; an iPhone on the other end receives this text as is.
@@ -19,12 +19,12 @@ pub const KINDS: [(&str, &[&str]); 6] = [
 #[must_use]
 pub fn label(emoji: &str) -> &'static str {
     match emoji {
-        "❤" => t!("Loved"),
-        "👍" => t!("Liked"),
-        "👎" => t!("Disliked"),
-        "😂" => t!("Laughed at"),
-        "‼" => t!("Emphasized"),
-        _ => t!("Questioned"),
+        "❤" => translate!("Loved"),
+        "👍" => translate!("Liked"),
+        "👎" => translate!("Disliked"),
+        "😂" => translate!("Laughed at"),
+        "‼" => translate!("Emphasized"),
+        _ => translate!("Questioned"),
     }
 }
 

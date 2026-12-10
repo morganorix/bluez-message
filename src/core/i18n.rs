@@ -1,4 +1,4 @@
-//! Interface translation. Source texts are in English in the code (`t!("…")`); the language
+//! Interface translation. Source texts are in English in the code (`translate!("…")`); the language
 //! comes from the system locale (`LC_ALL` > `LC_MESSAGES` > `LANG`, or `BLUEZ_MESSAGE_LANG` to force it).
 //! `<lang>.json` files (`{ "English source": "Translation" }`): the embedded ones (`locales/`), then those
 //! of the user in `$XDG_CONFIG_HOME/bluez-message/locales/` which complete or replace them.
@@ -48,7 +48,7 @@ pub fn set_language(language: Option<&str>) {
     *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(table);
 }
 
-/// Language of the saved setting, read without going through `t!` (called while the table is being initialised).
+/// Language of the saved setting, read without going through `translate!` (called while the table is being initialised).
 fn stored_language() -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Only {
@@ -130,10 +130,9 @@ fn marker(after: &str) -> Option<(usize, &str)> {
     digits.parse().ok().map(|index| (index, tail))
 }
 
-/// `t!("Text")` translates; `t!("Sent to {0}", who)` translates then replaces the markers.
-#[allow(clippy::min_ident_chars, reason = "gettext-style short name, documented for translators in locales/README.md")]
+/// `translate!("Text")` translates; `translate!("Sent to {0}", who)` translates then replaces the markers.
 #[macro_export]
-macro_rules! t {
+macro_rules! translate {
     ($s:literal) => {
         $crate::core::i18n::tr($s)
     };
@@ -238,14 +237,14 @@ pub fn check(json: &str) -> Result<Vec<String>, String> {
     let mut issues = vec![];
     for key in &keys {
         if map.get(key).is_none_or(String::is_empty) {
-            issues.push(crate::t!("missing: {0}", key));
+            issues.push(crate::translate!("missing: {0}", key));
         }
     }
     for (key, translation) in &map {
         if !keys.contains(key) {
-            issues.push(crate::t!("unknown key: {0}", key));
+            issues.push(crate::translate!("unknown key: {0}", key));
         } else if !translation.is_empty() && markers(key) != markers(translation) {
-            issues.push(crate::t!("{n} markers differ: {0}", key));
+            issues.push(crate::translate!("{n} markers differ: {0}", key));
         }
     }
     Ok(issues)
@@ -288,7 +287,7 @@ mod tests {
         assert_eq!(table.len(), 1);
     }
 
-    /// `t!("…")` literals of the source code.
+    /// `translate!("…")` literals of the source code.
     fn source_keys() -> BTreeSet<String> {
         fn walk(directory: &std::path::Path, out: &mut BTreeSet<String>) {
             for entry in std::fs::read_dir(directory).unwrap().flatten() {
@@ -298,10 +297,10 @@ mod tests {
                 } else if path.extension().is_some_and(|extension| extension == "rs") && !path.ends_with("i18n.rs") {
                     let source = std::fs::read_to_string(&path).unwrap();
                     let mut rest = source.as_str();
-                    while let Some(i) = rest.find("t!(\"") {
-                        // `print!(`, `assert!(`… are not `t!(`.
+                    while let Some(i) = rest.find("translate!(\"") {
+                        // `print!(`, `assert!(`… are not `translate!(`.
                         let ident = rest[..i].chars().next_back().is_some_and(|character| character.is_alphanumeric() || character == '_');
-                        rest = &rest[i + 4..];
+                        rest = &rest[i + "translate!(\"".len()..];
                         if ident {
                             continue;
                         }

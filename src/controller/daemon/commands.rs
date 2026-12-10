@@ -14,7 +14,7 @@ use crate::model::state::Effect;
 use crate::service::history_reads::Job;
 use crate::service::microphone::toggle_mute;
 use crate::service::window_launcher::open_window;
-use crate::{core::i18n, model::numbering, service::bluez, service::device, service::settings_store, t};
+use crate::{core::i18n, model::numbering, service::bluez, service::device, service::settings_store, translate};
 
 use super::{DIAL_GUARD, Daemon, Exit, HISTORY, RECONNECT_TIMEOUT, need};
 
@@ -199,8 +199,8 @@ impl Daemon {
             };
             running.store(false, Ordering::Release);
             let event = match outcome {
-                Ok(()) => Out::Info { message: t!("iPhone reconnected").to_owned() },
-                Err(error) => Out::Error { message: t!("reconnection failed: {0}", error) },
+                Ok(()) => Out::Info { message: translate!("iPhone reconnected").to_owned() },
+                Err(error) => Out::Error { message: translate!("reconnection failed: {0}", error) },
             };
             if let Some(reply) = reply {
                 let _ = reply.send(event).await;
@@ -277,7 +277,7 @@ impl Daemon {
             Ok(count) => {
                 tracing::info!(rows = count, "history: deleted items purged");
                 if let Some(reply) = reply {
-                    let _ = reply.try_send(Out::Info { message: t!("{0} deleted item(s) purged", count) });
+                    let _ = reply.try_send(Out::Info { message: translate!("{0} deleted item(s) purged", count) });
                 }
                 Ok(())
             }

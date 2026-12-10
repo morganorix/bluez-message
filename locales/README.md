@@ -32,6 +32,6 @@ bluez-msg locale check ~/.config/bluez-message/locales/es.json         # missing
 
 ## For developers
 
-Wrap user-facing text in `t!("…")` (`t!("Sent to {0}", who)` for values). `locales/template.json` must list
+Wrap user-facing text in `translate!("…")` (`translate!("Sent to {0}", who)` for values). `locales/template.json` must list
 exactly the keys used in `src/` and every shipped translation must be complete: `cargo test` checks both.
 Logs (`tracing`) stay in English and are not translated.

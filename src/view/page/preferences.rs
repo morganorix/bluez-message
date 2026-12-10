@@ -10,7 +10,7 @@ use crate::model::numbering;
 use crate::model::protocol::Command;
 use crate::model::settings::{QUICK_REPLIES_MAXIMUM, QUICK_REPLY_LENGTH, RETENTIONS, Settings, TextSize, clean_reply};
 use crate::model::state::PublishedSettings;
-use crate::t;
+use crate::translate;
 use crate::view::widget;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{CORNER, Palette, font, size};
@@ -71,11 +71,11 @@ impl Page {
 
     fn label(self) -> &'static str {
         match self {
-            Self::General => t!("General"),
-            Self::Notifications => t!("Notifications"),
-            Self::Devices => t!("Devices"),
-            Self::History => t!("History"),
-            Self::Replies => t!("Replies"),
+            Self::General => translate!("General"),
+            Self::Notifications => translate!("Notifications"),
+            Self::Devices => translate!("Devices"),
+            Self::History => translate!("History"),
+            Self::Replies => translate!("Replies"),
         }
     }
 
@@ -175,12 +175,12 @@ impl Preferences {
             (false, false, false, false)
         };
         let (left, right) = if free && self.menu.is_none() { ui.input(|input| (input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight))) } else { (false, false) };
-        let rect = widget::header_with(ui, palette, Icon::Cog, t!("SETTINGS"), 60.0);
-        let mut close = widget::header_button(ui, palette, rect, Icon::Close).on_hover_text(t!("Close (Esc)")).clicked();
+        let rect = widget::header_with(ui, palette, Icon::Cog, translate!("SETTINGS"), 60.0);
+        let mut close = widget::header_button(ui, palette, rect, Icon::Close).on_hover_text(translate!("Close (Esc)")).clicked();
         widget::rule(ui, palette);
         ui.add_space(12.0);
         let Some(published) = preferences else {
-            widget::hint(ui, palette, t!("Settings unavailable: daemon not connected"));
+            widget::hint(ui, palette, translate!("Settings unavailable: daemon not connected"));
             return (vec![], if close || esc { Nav::Close } else { Nav::Stay });
         };
         let labels = Page::ALL.map(Page::label);
@@ -203,14 +203,14 @@ impl Preferences {
         let general = self.tab == Page::General;
         // Language choice: system, then each available language under its name.
         let langs: Choices = if general {
-            std::iter::once((None, t!("System language"))).chain(published.langs.iter().map(|code| (Some(code.as_str()), i18n::native_name(code)))).collect()
+            std::iter::once((None, translate!("System language"))).chain(published.langs.iter().map(|code| (Some(code.as_str()), i18n::native_name(code)))).collect()
         } else {
             vec![]
         };
         let language = langs.iter().position(|(code, _)| *code == settings.language.as_deref()).unwrap_or(0);
         // Country choice: automatic (the one of the chosen language, else of the system locale, as the daemon
         // resolves it), then each country.
-        let auto = if general { published.auto.map_or_else(|| t!("Automatic").to_owned(), |id| t!("Automatic ({0})", numbering::label(id))) } else { String::new() };
+        let auto = if general { published.auto.map_or_else(|| translate!("Automatic").to_owned(), |id| translate!("Automatic ({0})", numbering::label(id))) } else { String::new() };
         let countries: Choices = if general {
             std::iter::once((None, auto.as_str())).chain(numbering::countries().iter().map(|(id, label)| (Some(id.as_ref()), label.as_str()))).collect()
         } else {
@@ -307,39 +307,39 @@ impl Preferences {
             Page::General => {
             // Chosen language on the right, before the chevron.
             let open = |menu: Menu| self.menu.is_some_and(|(open_menu, _)| open_menu == menu);
-            let language_row = widget::Row { hint: language_name, ..row(Some(Icon::Translate), t!("Language"), "", open(Menu::Language)) };
-            let country_row = widget::Row { subtitle: Some(t!("Landlines stay out of SMS")), hint: country, ..row(Some(Icon::Earth), t!("Country of phone numbers"), "", open(Menu::Country)) };
+            let language_row = widget::Row { hint: language_name, ..row(Some(Icon::Translate), translate!("Language"), "", open(Menu::Language)) };
+            let country_row = widget::Row { subtitle: Some(translate!("Landlines stay out of SMS")), hint: country, ..row(Some(Icon::Earth), translate!("Country of phone numbers"), "", open(Menu::Country)) };
             let language = vec![
                 Item { row: language_row, control: Control::None, action: Action::Menu(Menu::Language) },
                 Item { row: country_row, control: Control::None, action: Action::Menu(Menu::Country) },
             ];
-            out.push((t!("Language"), language));
+            out.push((translate!("Language"), language));
             // Click on the row or Enter: next size; click on a segment: that size.
-            let size_row = Item { row: row(Some(Icon::Font), t!("Text size"), "", false), control: Control::Size(settings.text_size), action: Action::Size(settings.text_size.next()) };
-            let previews = Item { row: widget::Row { subtitle: Some(t!("Contacts the site of the link")), ..row(Some(Icon::Link), t!("Link previews"), "", false) }, control: Control::Switch(settings.link_previews), action: Action::LinkPreviews };
-            out.push((t!("Display"), vec![size_row]));
-            out.push((t!("Links"), vec![previews]));
+            let size_row = Item { row: row(Some(Icon::Font), translate!("Text size"), "", false), control: Control::Size(settings.text_size), action: Action::Size(settings.text_size.next()) };
+            let previews = Item { row: widget::Row { subtitle: Some(translate!("Contacts the site of the link")), ..row(Some(Icon::Link), translate!("Link previews"), "", false) }, control: Control::Switch(settings.link_previews), action: Action::LinkPreviews };
+            out.push((translate!("Display"), vec![size_row]));
+            out.push((translate!("Links"), vec![previews]));
             }
             Page::Notifications => {
             let notify = vec![
-                Item { row: row(Some(Icon::Message), t!("New SMS"), "", false), control: Control::Switch(settings.notify_sms), action: Action::Sms },
-                Item { row: row(Some(Icon::Phone), t!("Incoming calls"), "", false), control: Control::Switch(settings.notify_calls), action: Action::Calls },
-                Item { row: row(Some(Icon::EyeOff), t!("Hide message text"), "", false), control: Control::Switch(settings.hide_preview), action: Action::Preview },
+                Item { row: row(Some(Icon::Message), translate!("New SMS"), "", false), control: Control::Switch(settings.notify_sms), action: Action::Sms },
+                Item { row: row(Some(Icon::Phone), translate!("Incoming calls"), "", false), control: Control::Switch(settings.notify_calls), action: Action::Calls },
+                Item { row: row(Some(Icon::EyeOff), translate!("Hide message text"), "", false), control: Control::Switch(settings.hide_preview), action: Action::Preview },
             ];
-            out.push((t!("Notifications"), notify));
+            out.push((translate!("Notifications"), notify));
             }
             Page::Devices => {
             let mut devices = vec![];
             for device in &published.devices {
                 let current = published.device.as_ref() == Some(&device.address);
                 let hint = match (current, &self.armed) {
-                    (false, Some((Armed::Device(armed_device), _))) if *armed_device == device.address => t!("Confirm: daemon restarts"),
+                    (false, Some((Armed::Device(armed_device), _))) if *armed_device == device.address => translate!("Confirm: daemon restarts"),
                     (true, _) => match profiles(links) {
-                        "" if device.connected => t!("connected, no profile"),
-                        "" => t!("disconnected"),
+                        "" if device.connected => translate!("connected, no profile"),
+                        "" => translate!("disconnected"),
                         up => up,
                     },
-                    (false, _) if device.connected => t!("connected"),
+                    (false, _) if device.connected => translate!("connected"),
                     _ => "",
                 };
                 devices.push(Item { row: row(Some(Icon::PhoneBluetooth), &device.name, hint, current), control: Control::None, action: Action::Device(device.address.clone()) });
@@ -347,36 +347,36 @@ impl Preferences {
             if let Some(current_address) = &published.device
                 && !published.devices.iter().any(|device| device.address == *current_address)
             {
-                devices.insert(0, Item { row: row(Some(Icon::PhoneBluetooth), current_address.as_str(), t!("not paired"), true), control: Control::None, action: Action::Device(current_address.clone()) });
+                devices.insert(0, Item { row: row(Some(Icon::PhoneBluetooth), current_address.as_str(), translate!("not paired"), true), control: Control::None, action: Action::Device(current_address.clone()) });
             }
-            devices.push(Item { row: row(Some(Icon::Refresh), t!("Reconnect"), "", false), control: Control::None, action: Action::Reconnect });
-            devices.push(Item { row: row(Some(Icon::BluetoothConnect), t!("Connect automatically"), "", false), control: Control::Switch(settings.auto_connect), action: Action::AutoConnect });
-            devices.push(Item { row: row(Some(Icon::Bluetooth), t!("Set up a device"), "", false), control: Control::None, action: Action::Setup });
-            out.push((t!("Bluetooth device"), devices));
+            devices.push(Item { row: row(Some(Icon::Refresh), translate!("Reconnect"), "", false), control: Control::None, action: Action::Reconnect });
+            devices.push(Item { row: row(Some(Icon::BluetoothConnect), translate!("Connect automatically"), "", false), control: Control::Switch(settings.auto_connect), action: Action::AutoConnect });
+            devices.push(Item { row: row(Some(Icon::Bluetooth), translate!("Set up a device"), "", false), control: Control::None, action: Action::Setup });
+            out.push((translate!("Bluetooth device"), devices));
             }
             Page::History => {
-            let mut history = vec![Item { row: row(Some(Icon::History), t!("Keep everything"), "", settings.retention_days.is_none()), control: Control::None, action: Action::Retention(None) }];
+            let mut history = vec![Item { row: row(Some(Icon::History), translate!("Keep everything"), "", settings.retention_days.is_none()), control: Control::None, action: Action::Retention(None) }];
             for days in RETENTIONS {
                 let label = match days {
-                    30 => t!("Keep 30 days"),
-                    90 => t!("Keep 90 days"),
-                    _ => t!("Keep 1 year"),
+                    30 => translate!("Keep 30 days"),
+                    90 => translate!("Keep 90 days"),
+                    _ => translate!("Keep 1 year"),
                 };
                 history.push(Item { row: row(Some(Icon::History), label, "", settings.retention_days == Some(days)), control: Control::None, action: Action::Retention(Some(days)) });
             }
             history.push(Item {
-                row: widget::Row { subtitle: Some(t!("JSON file in the Downloads folder")), ..row(Some(Icon::Download), t!("Export history"), "", false) },
+                row: widget::Row { subtitle: Some(translate!("JSON file in the Downloads folder")), ..row(Some(Icon::Download), translate!("Export history"), "", false) },
                 control: Control::None,
                 action: Action::Export,
             });
             history.push(Item {
-                row: widget::Row { subtitle: Some(t!("Erase their text from this PC")), ..row(Some(Icon::Broom), t!("Purge deleted messages"), "", false) },
+                row: widget::Row { subtitle: Some(translate!("Erase their text from this PC")), ..row(Some(Icon::Broom), translate!("Purge deleted messages"), "", false) },
                 control: Control::None,
                 action: Action::Purge,
             });
-            let clear_hint = if matches!(self.armed, Some((Armed::Clear, _))) { t!("Press again to confirm") } else { t!("Messages and calls on this PC") };
-            history.push(Item { row: widget::Row { subtitle: Some(clear_hint), ..row(Some(Icon::Delete), t!("Clear history"), "", false) }, control: Control::None, action: Action::Clear });
-            out.push((t!("History"), history));
+            let clear_hint = if matches!(self.armed, Some((Armed::Clear, _))) { translate!("Press again to confirm") } else { translate!("Messages and calls on this PC") };
+            history.push(Item { row: widget::Row { subtitle: Some(clear_hint), ..row(Some(Icon::Delete), translate!("Clear history"), "", false) }, control: Control::None, action: Action::Clear });
+            out.push((translate!("History"), history));
             }
             Page::Replies => {
             let editing = |i: Option<usize>| self.edit.as_ref().is_some_and(|(edited, ..)| *edited == i);
@@ -384,13 +384,13 @@ impl Preferences {
                 .quick_replies
                 .iter()
                 .enumerate()
-                .map(|(i, reply)| Item { row: row(Some(Icon::MessageText), reply, if i == 0 { t!("default") } else { "" }, editing(Some(i))), control: Control::None, action: Action::Reply(Some(i)) })
+                .map(|(i, reply)| Item { row: row(Some(Icon::MessageText), reply, if i == 0 { translate!("default") } else { "" }, editing(Some(i))), control: Control::None, action: Action::Reply(Some(i)) })
                 .collect();
             if replies.len() < QUICK_REPLIES_MAXIMUM {
-                let add = widget::Row { subtitle: None, ..row(Some(Icon::Plus), t!("Add a reply"), "", editing(None)) };
+                let add = widget::Row { subtitle: None, ..row(Some(Icon::Plus), translate!("Add a reply"), "", editing(None)) };
                 replies.push(Item { row: add, control: Control::None, action: Action::Reply(None) });
             }
-            out.push((t!("Quick replies"), replies));
+            out.push((translate!("Quick replies"), replies));
             }
         }
         out
@@ -496,7 +496,7 @@ impl Preferences {
         // The list may have changed since (other window, daemon reply): the edited text is looked up again,
         // and becomes a new one if it is gone.
         let at = at.and_then(|i| if settings.quick_replies.get(i) == Some(orig) { Some(i) } else { settings.quick_replies.iter().position(|reply| reply == orig) });
-        let response = ui.add(widget::field(text, t!("Quick reply")).char_limit(QUICK_REPLY_LENGTH).desired_width(f32::INFINITY));
+        let response = ui.add(widget::field(text, translate!("Quick reply")).char_limit(QUICK_REPLY_LENGTH).desired_width(f32::INFINITY));
         if std::mem::take(&mut self.focus_edit) {
             response.request_focus();
         }
@@ -504,18 +504,18 @@ impl Preferences {
         ui.add_space(widget::GAP);
         let mut action = enter.then_some(Edit::Save).or(esc.then_some(Edit::Cancel));
         ui.horizontal_wrapped(|ui| {
-            if widget::button(ui, palette, t!("Save"), widget::Tone::Accent).clicked() {
+            if widget::button(ui, palette, translate!("Save"), widget::Tone::Accent).clicked() {
                 action = Some(Edit::Save);
             }
             if let Some(i) = at {
-                if i > 0 && widget::button(ui, palette, t!("Make default"), widget::Tone::Neutral).clicked() {
+                if i > 0 && widget::button(ui, palette, translate!("Make default"), widget::Tone::Neutral).clicked() {
                     action = Some(Edit::First);
                 }
-                if widget::button(ui, palette, t!("Delete"), widget::Tone::Danger).clicked() {
+                if widget::button(ui, palette, translate!("Delete"), widget::Tone::Danger).clicked() {
                     action = Some(Edit::Delete);
                 }
             }
-            if widget::button(ui, palette, t!("Cancel"), widget::Tone::Neutral).clicked() {
+            if widget::button(ui, palette, translate!("Cancel"), widget::Tone::Neutral).clicked() {
                 action = Some(Edit::Cancel);
             }
         });

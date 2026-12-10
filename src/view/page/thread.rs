@@ -8,7 +8,7 @@ use crate::model::attachment;
 use crate::model::protocol::{CallKind, Item};
 use crate::model::state::{Conversation, Delivery, FOCUS_FOR, Focus, Message, Revision};
 use crate::model::tapback::{self, Badge};
-use crate::t;
+use crate::translate;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{CORNER, Palette, font};
 use crate::view::widget;
@@ -45,7 +45,7 @@ pub fn show_conversation(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emoj
     let (revision, calls_only) = (view.revision, view.calls_only);
     let dial = header(ui, palette, &conversation.name, &conversation.number);
     if calls_only && conversation.last_call().is_none() {
-        placeholder(ui, palette, t!("No calls"));
+        placeholder(ui, palette, translate!("No calls"));
         return if dial { vec![ThreadAction::Dial] } else { vec![] };
     }
     let maximum_width = ui.available_width() * 0.7;
@@ -72,7 +72,7 @@ pub fn show_conversation(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emoj
         let mut rank: std::collections::HashMap<(&str, bool), usize> = std::collections::HashMap::new();
         if view.older && !calls_only {
             ui.vertical_centered(|ui| {
-                if widget::button(ui, palette, t!("Older messages"), widget::Tone::Accent).clicked() {
+                if widget::button(ui, palette, translate!("Older messages"), widget::Tone::Accent).clicked() {
                     requested.push(ThreadAction::Older);
                 }
             });
@@ -139,7 +139,7 @@ fn folded(ui: &egui::Ui, conversation: &Conversation, revision: Revision) -> Arc
 /// Contact or number without a conversation: header only; `true` if Call is clicked.
 pub fn contact(ui: &mut egui::Ui, palette: &Palette, name: &str, number: &str, calls_only: bool) -> bool {
     let dial = header(ui, palette, name, number);
-    placeholder(ui, palette, if calls_only { t!("No calls yet") } else { t!("No messages yet: write below or call") });
+    placeholder(ui, palette, if calls_only { translate!("No calls yet") } else { translate!("No messages yet: write below or call") });
     dial
 }
 
@@ -156,7 +156,7 @@ fn call_line(ui: &mut egui::Ui, palette: &Palette, message: &Message, kind: Call
         ui.add(egui::Button::image_and_text(widget::small_icon(Icon::Phone, color), label).frame(false))
     });
     response.inner.context_menu(|ui| {
-        if widget::menu_item(ui, Icon::Delete, t!("Delete")).clicked() {
+        if widget::menu_item(ui, Icon::Delete, translate!("Delete")).clicked() {
             requested.push(ThreadAction::Delete(message.item()));
         }
     });
@@ -195,7 +195,7 @@ fn bubble(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, previews: O
                     }
                     match message.delivery {
                         Delivery::Pending => progress(ui, palette, label.rect.width().max(90.0)),
-                        Delivery::Failed => drop(ui.label(widget::text(t!("Not sent"), font::TINY, palette.danger))),
+                        Delivery::Failed => drop(ui.label(widget::text(translate!("Not sent"), font::TINY, palette.danger))),
                         Delivery::Done => drop(ui.label(widget::text(short_stamp(&message.timestamp), font::TINY, palette.muted()))),
                     }
                 });
@@ -246,7 +246,7 @@ fn card(ui: &mut egui::Ui, palette: &Palette, url: &str, conversation: &Card) {
 /// (react, resend, copy, delete); no menu while sending.
 fn actions(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, message: &Message, shown: &egui::Response, badges: &[Badge], requested: &mut Vec<ThreadAction>) {
     badges_on(ui, palette, emojis, shown.rect, message.outgoing, badges);
-    if message.delivery == Delivery::Failed && widget::icon_button(ui, palette, Icon::Refresh).on_hover_text(t!("Resend")).clicked() {
+    if message.delivery == Delivery::Failed && widget::icon_button(ui, palette, Icon::Refresh).on_hover_text(translate!("Resend")).clicked() {
         requested.push(ThreadAction::Resend(message.text.clone()));
     }
     if message.delivery == Delivery::Pending {
@@ -264,13 +264,13 @@ fn actions(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, message: &
             });
             ui.separator();
         }
-        if message.outgoing && widget::menu_item(ui, Icon::Refresh, t!("Resend")).clicked() {
+        if message.outgoing && widget::menu_item(ui, Icon::Refresh, translate!("Resend")).clicked() {
             requested.push(ThreadAction::Resend(message.text.clone()));
         }
-        if widget::menu_item(ui, Icon::Copy, t!("Copy")).clicked() {
+        if widget::menu_item(ui, Icon::Copy, translate!("Copy")).clicked() {
             ui.ctx().copy_text(message.text.clone());
         }
-        if widget::menu_item(ui, Icon::Delete, t!("Delete")).clicked() {
+        if widget::menu_item(ui, Icon::Delete, translate!("Delete")).clicked() {
             requested.push(ThreadAction::Delete(message.item()));
         }
     });
@@ -302,7 +302,7 @@ fn big(ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis, message: &Mess
                 pop(ui, emojis, rect, &compact, text, ink, age);
                 match message.delivery {
                     Delivery::Pending => progress(ui, palette, rect.width().max(40.0)),
-                    Delivery::Failed => drop(ui.label(widget::text(t!("Not sent"), font::TINY, palette.danger))),
+                    Delivery::Failed => drop(ui.label(widget::text(translate!("Not sent"), font::TINY, palette.danger))),
                     Delivery::Done => drop(ui.label(widget::text(short_stamp(&message.timestamp), font::TINY, palette.muted()))),
                 }
                 response
@@ -379,7 +379,7 @@ fn progress(ui: &mut egui::Ui, palette: &Palette, width: f32) {
 fn header(ui: &mut egui::Ui, palette: &Palette, name: &str, number: &str) -> bool {
     let (title, subtitle) = if name.is_empty() { (number, "") } else { (name, number) };
     let rect = widget::header(ui, palette, Icon::Chat, title);
-    let dial = widget::header_button(ui, palette, rect, Icon::Phone).on_hover_text(t!("Call"));
+    let dial = widget::header_button(ui, palette, rect, Icon::Phone).on_hover_text(translate!("Call"));
     ui.painter().text(dial.rect.left_center() - egui::vec2(12.0, 0.0), Align2::RIGHT_CENTER, subtitle, widget::regular(font::SMALL), palette.muted());
     widget::rule(ui, palette);
     ui.add_space(12.0);
@@ -395,7 +395,7 @@ pub fn preview(message: &Message) -> Cow<'_, str> {
         return Cow::Owned(attachment);
     }
     match tapback::parse(&message.text) {
-        Some((emoji, quote, cut)) => Cow::Owned(t!("{0} “{1}”", tapback::label(emoji), if cut { format!("{quote}…") } else { quote.to_owned() })),
+        Some((emoji, quote, cut)) => Cow::Owned(translate!("{0} “{1}”", tapback::label(emoji), if cut { format!("{quote}…") } else { quote.to_owned() })),
         None => Cow::Borrowed(message.text.lines().next().unwrap_or("")),
     }
 }
@@ -403,13 +403,13 @@ pub fn preview(message: &Message) -> Cow<'_, str> {
 /// "Incoming call · 2 min 13", "Missed call".
 fn call_label(kind: CallKind, seconds: u64) -> String {
     let what = match kind {
-        CallKind::In => t!("Received call"),
-        CallKind::Out => t!("Placed call"),
-        CallKind::Missed => return t!("Missed call").to_owned(),
+        CallKind::In => translate!("Received call"),
+        CallKind::Out => translate!("Placed call"),
+        CallKind::Missed => return translate!("Missed call").to_owned(),
     };
     match (seconds / 60, seconds % 60) {
-        (0, rest) => t!("{0} · {1} s", what, rest),
-        (minutes, rest) => t!("{0} · {1} min {2}", what, minutes, format!("{rest:02}")),
+        (0, rest) => translate!("{0} · {1} s", what, rest),
+        (minutes, rest) => translate!("{0} · {1} min {2}", what, minutes, format!("{rest:02}")),
     }
 }
 
@@ -418,7 +418,7 @@ pub fn short_stamp(timestamp: &str) -> String {
     let part = |range: std::ops::Range<usize>| timestamp.get(range);
     match (timestamp.as_bytes().get(8), part(6..8), part(4..6), part(9..11), part(11..13)) {
         // Day {0}, month {1}, hour {2}, minutes {3}: order depends on the language.
-        (Some(b'T'), Some(day), Some(month), Some(hour), Some(minutes)) if timestamp.is_ascii() => t!("{1}/{0} {2}:{3}", day, month, hour, minutes),
+        (Some(b'T'), Some(day), Some(month), Some(hour), Some(minutes)) if timestamp.is_ascii() => translate!("{1}/{0} {2}:{3}", day, month, hour, minutes),
         _ => timestamp.to_owned(),
     }
 }
@@ -481,26 +481,26 @@ mod tests {
                 requested.extend(show_conversation(ui, &Palette::default(), &mut emojis, None, &conversation, &view));
             });
             if older {
-                harness.get_by_label(t!("Older messages")).click();
+                harness.get_by_label(translate!("Older messages")).click();
                 harness.run();
             } else {
-                assert!(harness.query_by_label(t!("Older messages")).is_none());
+                assert!(harness.query_by_label(translate!("Older messages")).is_none());
             }
         }
         assert!(matches!(requested.as_slice(), [ThreadAction::Older]));
     }
 
     #[test]
-    // Expected values built with `t!`: tests pass whatever the locale.
+    // Expected values built with `translate!`: tests pass whatever the locale.
     fn stamps() {
-        assert_eq!(short_stamp("20261015T103000"), t!("{1}/{0} {2}:{3}", "15", "10", "10", "30"));
+        assert_eq!(short_stamp("20261015T103000"), translate!("{1}/{0} {2}:{3}", "15", "10", "10", "30"));
         assert_eq!(short_stamp("hier"), "hier");
     }
 
     #[test]
     fn call_labels() {
-        assert_eq!(call_label(CallKind::In, 133), t!("{0} · {1} min {2}", t!("Received call"), 2, "13"));
-        assert_eq!(call_label(CallKind::Out, 9), t!("{0} · {1} s", t!("Placed call"), 9));
-        assert_eq!(call_label(CallKind::Missed, 0), t!("Missed call"));
+        assert_eq!(call_label(CallKind::In, 133), translate!("{0} · {1} min {2}", translate!("Received call"), 2, "13"));
+        assert_eq!(call_label(CallKind::Out, 9), translate!("{0} · {1} s", translate!("Placed call"), 9));
+        assert_eq!(call_label(CallKind::Missed, 0), translate!("Missed call"));
     }
 }

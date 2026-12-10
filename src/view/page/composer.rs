@@ -1,7 +1,7 @@
 //! Message input, like the wifi password: field 34 high, `fg` 10 %, text 12 to 10 from the edge;
 //! emoji picker; button 120 × 34. Only edits the draft: sending goes back to the window.
 
-use crate::t;
+use crate::translate;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{Palette, size};
 use crate::view::widget;
@@ -35,14 +35,14 @@ impl Composer {
         ui.horizontal(|ui| {
             let mut action = None;
             let w_field = ui.available_width() - size::BUTTON_W - 40.0 - 2.0 * ui.spacing().item_spacing.x;
-            let response = emojis.field(ui, &mut self.draft, t!("Message, then Enter  (Esc: list)"), w_field.max(100.0));
+            let response = emojis.field(ui, &mut self.draft, translate!("Message, then Enter  (Esc: list)"), w_field.max(100.0));
             if std::mem::take(&mut self.focus) {
                 response.request_focus();
             }
             if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
                 action = Some(ComposerAction::Leave);
             }
-            let pick = widget::icon_button(ui, palette, Icon::Emoji).on_hover_text(t!("Emoji"));
+            let pick = widget::icon_button(ui, palette, Icon::Emoji).on_hover_text(translate!("Emoji"));
             egui::Popup::from_toggle_button_response(&pick).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 egui::Grid::new("emojis").spacing(egui::vec2(2.0, 2.0)).show(ui, |ui| {
                     for (i, emoji) in EMOJIS.iter().enumerate() {
@@ -57,7 +57,7 @@ impl Composer {
                 });
             });
             let enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            if widget::button(ui, palette, t!("SEND"), widget::Tone::Accent).clicked() || enter {
+            if widget::button(ui, palette, translate!("SEND"), widget::Tone::Accent).clicked() || enter {
                 action = Some(ComposerAction::Send);
                 response.request_focus();
             }

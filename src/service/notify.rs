@@ -14,7 +14,7 @@ use zbus::{Connection, Variant, block_on};
 
 use crate::model::protocol::Command;
 use crate::model::state::{Call, Effect, Phase};
-use crate::t;
+use crate::translate;
 
 const APP: &str = "Navi";
 const DEST: &str = "org.freedesktop.Notifications";
@@ -39,7 +39,7 @@ pub fn spawn(effects: Receiver<Effect>, on_command: impl Fn(Command) + Clone + S
         loop {
             match effects.recv_timeout(TICK) {
                 Ok(Effect::Sms { from, text, reply }) => notifier.sms(&from, &text, reply),
-                Ok(Effect::Unsent { to, error, reply }) => notifier.sms(&t!("SMS not sent to {0}", to), &error, reply),
+                Ok(Effect::Unsent { to, error, reply }) => notifier.sms(&translate!("SMS not sent to {0}", to), &error, reply),
                 Ok(Effect::Call(call)) => notifier.ring(&call, None),
                 Ok(Effect::Ring(call, reply)) => notifier.ring(&call, reply),
                 Ok(Effect::CallEnd(_)) => notifier.hang_up(),
@@ -198,7 +198,7 @@ impl<F: Fn(Command) + Clone + Send + 'static> Notifier<F> {
 
     /// Shows the card; with `reply`, a "Reply" action that opens the conversation.
     fn sms(&mut self, from: &str, text: &str, reply: Option<String>) {
-        let actions = if reply.is_some() { vec!["reply", t!("Reply")] } else { vec![] };
+        let actions = if reply.is_some() { vec!["reply", translate!("Reply")] } else { vec![] };
         let card = Card { summary: from, body: text, icon: "phone", actions, replaces: 0, critical: false };
         match self.show(&card) {
             Ok(id) => {
@@ -248,13 +248,13 @@ impl<F: Fn(Command) + Clone + Send + 'static> Notifier<F> {
     }
 
     fn display(&mut self, number: &str) {
-        let mut actions = vec!["answer", t!("Answer"), "reject", t!("Decline")];
+        let mut actions = vec!["answer", translate!("Answer"), "reject", translate!("Decline")];
         if self.shared.reply.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
-            actions.extend(["quick_reply", t!("QUICK REPLY")]);
+            actions.extend(["quick_reply", translate!("QUICK REPLY")]);
         }
         // Same id: pleamar updates the card without making it drop again.
         let replaces = self.shared.bubble.load(Ordering::Acquire);
-        let card = Card { summary: t!("Incoming call"), body: number, icon: "call-start", actions, replaces, critical: true };
+        let card = Card { summary: translate!("Incoming call"), body: number, icon: "call-start", actions, replaces, critical: true };
         match self.show(&card) {
             // Closed by the listener meanwhile: left at 0, the button's command is under way.
             Ok(id) => {
@@ -316,8 +316,8 @@ fn listen(connection: &Connection, shared: Arc<Shared>, on_command: impl Fn(Comm
 /// Plain card for the result of a history export, on its own connection (GUI or daemon).
 pub fn exported(result: &Result<String, String>) {
     let (summary, body, icon) = match result {
-        Ok(path) => (t!("History exported"), path, "document-save"),
-        Err(message) => (t!("History not exported"), message, "dialog-error"),
+        Ok(path) => (translate!("History exported"), path, "document-save"),
+        Err(message) => (translate!("History not exported"), message, "dialog-error"),
     };
     let card = Card { summary, body, icon, actions: vec![], replaces: 0, critical: false };
     if let Err(error) = session().and_then(|connection| card.show(&connection, markup(&connection))) {
@@ -354,9 +354,9 @@ mod tests {
     #[test]
     fn caller_name() {
         let mut call = Call::default();
-        assert_eq!(call.caller("\n"), t!("Hidden number"));
+        assert_eq!(call.caller("\n"), translate!("Hidden number"));
         call.number = Some(String::new());
-        assert_eq!(call.caller("\n"), t!("Hidden number"));
+        assert_eq!(call.caller("\n"), translate!("Hidden number"));
         call.number = Some("+331".into());
         assert_eq!(call.caller("\n"), "+331");
         call.name = Some("Bob".into());

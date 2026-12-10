@@ -12,7 +12,7 @@ use crate::model::state::{Effect, Message, Phase, State};
 use crate::model::tapback;
 use crate::service::ipc::Link;
 use crate::service::notify;
-use crate::t;
+use crate::translate;
 use crate::view::page::composer::{Composer, ComposerAction};
 use crate::view::page::conversations::{ConversationList, ListAction, Tab, Target};
 use crate::view::page::preferences::Nav;
@@ -124,7 +124,7 @@ impl App {
         match &self.tx {
             Some(tx) if tx.send(command).is_ok() => true,
             _ => {
-                self.state.error = Some(t!("connection to the daemon closed").into());
+                self.state.error = Some(translate!("connection to the daemon closed").into());
                 false
             }
         }
@@ -216,14 +216,14 @@ impl App {
             ui.spacing_mut().item_spacing.x = 16.0;
             // Right to left: battery in the corner, set apart from the link dots.
             if let Some(percent) = self.state.battery {
-                widget::battery(ui, &palette, percent).on_hover_text(t!("iPhone battery"));
+                widget::battery(ui, &palette, percent).on_hover_text(translate!("iPhone battery"));
                 ui.add_space(24.0);
             }
             widget::status_dot(ui, &palette, Icon::Phone, hfp)
-                .on_hover_text(t!("HFP (Hands-Free Profile): calls and call audio. Lit with a halo: ready; lit without a halo: connecting; dim: not connected."));
+                .on_hover_text(translate!("HFP (Hands-Free Profile): calls and call audio. Lit with a halo: ready; lit without a halo: connecting; dim: not connected."));
             widget::status_dot(ui, &palette, Icon::MessageText, map)
-                .on_hover_text(t!("MAP (Message Access Profile): reading and sending texts. Lit with a halo: connected; dim: not connected."));
-            let pbap_tip = t!("PBAP (Phone Book Access Profile): contact names, synced every hour, on reconnection and when the number of contacts changes. Lit with a halo: last sync succeeded; lit without a halo: last sync failed (allow Sync Contacts on the iPhone); dim: not synced yet.");
+                .on_hover_text(translate!("MAP (Message Access Profile): reading and sending texts. Lit with a halo: connected; dim: not connected."));
+            let pbap_tip = translate!("PBAP (Phone Book Access Profile): contact names, synced every hour, on reconnection and when the number of contacts changes. Lit with a halo: last sync succeeded; lit without a halo: last sync failed (allow Sync Contacts on the iPhone); dim: not synced yet.");
             widget::status_dot(ui, &palette, Icon::Contacts, pbap).on_hover_text(pbap_tip);
         });
     }
@@ -305,7 +305,7 @@ impl App {
             .scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| {
                 widget::rule(ui, &palette);
                 ui.add_space(widget::GAP * 2.0);
-                let row = widget::Row { icon: Some(Icon::Cog), label: t!("Settings"), subtitle: None, hint: "Ctrl+,", badge: 0, selected: open, strong: open };
+                let row = widget::Row { icon: Some(Icon::Cog), label: translate!("Settings"), subtitle: None, hint: "Ctrl+,", badge: 0, selected: open, strong: open };
                 widget::row(ui, &palette, &row).clicked()
             })
             .inner;
@@ -355,9 +355,9 @@ impl App {
     fn call_banner(&mut self, ui: &mut egui::Ui) {
         let call = &self.state.call;
         let what = match call.phase {
-            Phase::Incoming => t!("Incoming call"),
-            Phase::Outgoing => t!("Outgoing call"),
-            Phase::Active => t!("In call"),
+            Phase::Incoming => translate!("Incoming call"),
+            Phase::Outgoing => translate!("Outgoing call"),
+            Phase::Active => translate!("In call"),
             Phase::Idle => return,
         };
         let who = call.caller("  ·  ");
@@ -368,12 +368,12 @@ impl App {
         let rect = widget::call_card(ui, &palette, Icon::Phone, palette.accent, &who, what, palette.muted());
         let (mut answer, mut hangup, mut quick) = (false, false, false);
         right_of(ui, rect.shrink2(egui::vec2(10.0, 0.0)), |ui| {
-            hangup = widget::button(ui, &palette, t!("HANG UP"), widget::Tone::Danger).clicked();
+            hangup = widget::button(ui, &palette, translate!("HANG UP"), widget::Tone::Danger).clicked();
             if sms_to.is_some() {
-                quick = widget::button(ui, &palette, t!("QUICK REPLY"), widget::Tone::Neutral).clicked();
+                quick = widget::button(ui, &palette, translate!("QUICK REPLY"), widget::Tone::Neutral).clicked();
             }
             if incoming {
-                answer = widget::button(ui, &palette, t!("ANSWER"), widget::Tone::Accent).clicked();
+                answer = widget::button(ui, &palette, translate!("ANSWER"), widget::Tone::Accent).clicked();
             }
         });
         if hangup {
@@ -449,7 +449,7 @@ impl App {
                         self.composer.focus = true;
                     }
                 }
-                if widget::icon_button(ui, &self.palette, Icon::Close).on_hover_text(t!("Dismiss")).clicked() {
+                if widget::icon_button(ui, &self.palette, Icon::Close).on_hover_text(translate!("Dismiss")).clicked() {
                     (self.composer.focus, self.quick) = (true, false);
                 }
             });
@@ -480,7 +480,7 @@ impl App {
                 }
                 return;
             }
-            Target::None => return thread::placeholder(ui, &palette, t!("Select a conversation or search for a contact")),
+            Target::None => return thread::placeholder(ui, &palette, translate!("Select a conversation or search for a contact")),
         };
         // Read only if the window is in the foreground (otherwise the message was not seen).
         if ui.ctx().input(|input| input.focused) && let Some(until) = self.state.mark_read(&key, calls) {
@@ -489,7 +489,7 @@ impl App {
         // No message yet: a new conversation stays empty until its first one.
         let Some(conversation) = self.state.conversation(&key) else {
             if self.state.loading(&key) {
-                widget::hint(ui, &palette, t!("Loading…"));
+                widget::hint(ui, &palette, translate!("Loading…"));
             }
             return;
         };
@@ -533,9 +533,9 @@ impl App {
     /// Call from the iPhone: HFP ready and no call in progress; the popup opens on dialling.
     fn dial(&mut self, number: &str) {
         let err = if !(self.state.hfp_up && self.state.service_level_connection) {
-            Some(t!("cannot call: phone not connected (HFP)").to_owned())
+            Some(translate!("cannot call: phone not connected (HFP)").to_owned())
         } else if !self.state.call.is_idle() {
-            Some(t!("cannot call: a call is already in progress").to_owned())
+            Some(translate!("cannot call: a call is already in progress").to_owned())
         } else {
             dial_number(number).err().map(|error| error.to_string())
         };

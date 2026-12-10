@@ -6,7 +6,7 @@ use crate::core::support::timestamp;
 use crate::model::call::{HandsFreeEvent, Indicator};
 use crate::model::numbering::{self, Id};
 use crate::model::protocol::CallKind;
-use crate::t;
+use crate::translate;
 
 use super::State;
 use super::effect::{Effect, Ended};
@@ -50,7 +50,7 @@ pub struct Call {
 pub fn shown_number(number: Option<&str>) -> &str {
     match number {
         Some(number) if !number.is_empty() => number,
-        _ => t!("Hidden number"),
+        _ => translate!("Hidden number"),
     }
 }
 

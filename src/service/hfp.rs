@@ -11,7 +11,7 @@ use crate::core::error::{Error, Result};
 use crate::model::address::BluetoothAddress;
 use crate::model::call::{HandsFreeEvent, Indicator};
 use crate::model::phone::clean;
-use crate::t;
+use crate::translate;
 
 const UUID_HFP_HANDS_FREE: &str = "0000111e-0000-1000-8000-00805f9b34fb";
 const PROFILE_PATH: &str = "/org/bluez_message/hfp";
@@ -227,7 +227,7 @@ pub async fn run(address: &BluetoothAddress, mut commands: mpsc::Receiver<HandsF
 
     let result = loop {
         let fd = tokio::select! {
-            received = rx.recv() => match received { Some(received) => received, None => break Err(Error::Hfp(t!("channel closed").into())) },
+            received = rx.recv() => match received { Some(received) => received, None => break Err(Error::Hfp(translate!("channel closed").into())) },
             command = commands.recv() => match command { Some(_) => continue, None => break Ok(()) },
         };
         on_event(&HandsFreeEvent::Connected);
@@ -284,7 +284,7 @@ async fn session(fd: OwnedFd, commands: &mut mpsc::Receiver<HandsFreeCommand>, o
             }
         }
         if acc.len() > 8192 {
-            return Err(Error::Hfp(t!("AT line too long").into()));
+            return Err(Error::Hfp(translate!("AT line too long").into()));
         }
     }
 }
