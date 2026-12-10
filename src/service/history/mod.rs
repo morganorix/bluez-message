@@ -14,7 +14,7 @@ use crate::model::address::BluetoothAddress;
 use crate::model::numbering::Id;
 
 use repair::{CUT_REPAIRED, repair_cut_echoes};
-use schema::{MIGRATIONS, TO_V4, TO_V5, V3_BAK, V4_BAK, backup};
+use schema::{MIGRATIONS, TO_V4, TO_V5, V3_BAK, V4_BAK, backup, drop_backups_if_sound};
 
 mod schema;
 mod store;
@@ -99,6 +99,8 @@ impl History {
             repair_cut_echoes(&mut database, path.as_deref())?;
             database.execute("INSERT OR IGNORE INTO meta (k, v) VALUES (?1, ?2)", params![CUT_REPAIRED, timestamp::now()])?;
         }
+        // Migrations and repair done: their copies (and any left by an older version) go.
+        drop_backups_if_sound(&database, path.as_deref())?;
         let key = since_key(&device);
         database.execute("INSERT OR IGNORE INTO meta (k, v) VALUES (?1, ?2)", params![key, timestamp::now()])?;
         let since = database.query_row("SELECT v FROM meta WHERE k = ?1", [&key], |row| row.get(0))?;

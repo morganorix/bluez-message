@@ -9,9 +9,9 @@ use crate::model::phone::{clean, fold};
 use crate::model::protocol::{CallKind, ConversationFlags, Out};
 use crate::model::sms::{Folder, SENT_ECHO_SECONDS, Sms, sms_peer};
 
-use super::repair::{CUT_BAK, is_cut_of};
-use super::schema::{V3_BAK, V4_BAK, backup_path, is_empty};
-use super::{History, KEYS_BAK, SAME_SMS_SECONDS, since_key};
+use super::repair::is_cut_of;
+use super::schema::{is_empty, remove_backups};
+use super::{History, SAME_SMS_SECONDS, since_key};
 
 impl History {
     /// `true` if the SMS is new to the history (to be published). A sent one coming back from the
@@ -203,14 +203,7 @@ impl History {
         tx.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(device), &now])?;
         tx.commit()?;
         self.since = now;
-        for suffix in [KEYS_BAK, V3_BAK, V4_BAK, CUT_BAK] {
-            if let Some(bak) = backup_path(self.path.as_deref(), suffix)
-                && let Err(error) = std::fs::remove_file(&bak)
-                && error.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!("history backup not removed: {error}");
-            }
-        }
+        remove_backups(self.path.as_deref());
         if is_empty(&self.database)? {
             self.database.execute_batch("VACUUM")?;
         }

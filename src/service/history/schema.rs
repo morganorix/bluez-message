@@ -7,7 +7,8 @@ use rusqlite::{Connection, Transaction, params};
 
 use crate::model::phone::fold;
 
-use super::since_key;
+use super::repair::CUT_BAK;
+use super::{KEYS_BAK, since_key};
 
 /// Single-device schema (v1 to v3): starting point of [`MIGRATIONS`].
 const SCHEMA_V3: &str = "
@@ -90,6 +91,46 @@ pub(super) fn backup(database: &Connection, path: Option<&Path>, suffix: &str) -
         tracing::warn!("partial history backup not removed: {error}");
     }
     done
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests that inspect a copy keep it ([`keep_backups`]).
+    static KEEP_BACKUPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Test only: this thread's copies stay after a successful operation, so the test can read them.
+#[cfg(test)]
+pub(super) fn keep_backups() {
+    KEEP_BACKUPS.with(|keep| keep.set(true));
+}
+
+/// Removes every copy of the database (they hold SMS in clear, including deleted or expired ones).
+pub(super) fn remove_backups(path: Option<&Path>) {
+    for suffix in [KEYS_BAK, V3_BAK, V4_BAK, CUT_BAK] {
+        if let Some(bak) = backup_path(path, suffix)
+            && let Err(error) = std::fs::remove_file(&bak)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("history backup not removed: {error}");
+        }
+    }
+}
+
+/// After a successful migration, repair or rekey: the copies are removed once the database passes
+/// `PRAGMA quick_check` (otherwise they stay, for a manual recovery).
+pub(super) fn drop_backups_if_sound(database: &Connection, path: Option<&Path>) -> rusqlite::Result<()> {
+    #[cfg(test)]
+    if KEEP_BACKUPS.with(std::cell::Cell::get) {
+        return Ok(());
+    }
+    let check: String = database.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    if check == "ok" {
+        remove_backups(path);
+    } else {
+        tracing::warn!("history check failed ({check}): backups kept");
+    }
+    Ok(())
 }
 
 /// `table` comes from a constant: it is bound anyway.
@@ -197,6 +238,8 @@ mod tests {
 
     #[test]
     fn migrates_v3_to_v4() {
+        // Reads the copy below: kept after success for this test only.
+        keep_backups();
         let directory = temporary("v3");
         std::fs::create_dir_all(&directory).unwrap();
         let database = directory.join("history.db");
@@ -261,6 +304,8 @@ mod tests {
 
     #[test]
     fn migrates_v4_to_v5() {
+        // Reads the copy below: kept after success for this test only.
+        keep_backups();
         let directory = temporary("v4");
         let database = directory.join("history.db");
         {
@@ -311,6 +356,44 @@ mod tests {
         let folded: Vec<String> = history.database.prepare("SELECT folded FROM messages ORDER BY ts").unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(folded, ["deja", "ou"]);
         assert_eq!(count(&history.database, "convs"), 1, "flags kept");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    /// Database at v4 with one SMS (what [`migrates_v4_to_v5`] starts from).
+    fn v4_database(directory: &Path) -> PathBuf {
+        let database = directory.join("history.db");
+        let mut history = History::open(&database, &device()).unwrap();
+        history.set_since("20261001T000000");
+        history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "a"), false).unwrap();
+        history.database.execute_batch("ALTER TABLE messages DROP COLUMN folded; DROP TABLE convs; PRAGMA user_version = 4;").unwrap();
+        database
+    }
+
+    #[test]
+    fn backups_removed_after_successful_open() {
+        let directory = temporary("bak-drop");
+        let database = v4_database(&directory);
+        // Copy left by an older version (repair of cut sends): removed on the next start too.
+        let old = backup_path(Some(&database), CUT_BAK).unwrap();
+        std::fs::write(&old, b"x").unwrap();
+        let history = History::open(&database, &device()).unwrap();
+        let version: i64 = history.database.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 5, "migrated");
+        assert!(!directory.join("history.db.v4.bak").exists(), "copy of the migration removed");
+        assert!(!old.exists(), "older copy removed");
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn backup_kept_when_migration_fails() {
+        let directory = temporary("bak-fail");
+        let database = v4_database(&directory);
+        // The v5 step rewrites `folded`: this trigger makes it fail after the copy.
+        Connection::open(&database).unwrap().execute_batch("CREATE TRIGGER boom BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT, 'boom'); END;").unwrap();
+        assert!(History::open(&database, &device()).is_err(), "migration failed");
+        let bak = directory.join("history.db.v4.bak");
+        let old: i64 = Connection::open(&bak).unwrap().pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(old, 4, "copy kept for recovery");
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

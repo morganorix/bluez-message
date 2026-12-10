@@ -26,7 +26,7 @@ pub(super) fn is_cut_of(cut: &str, full: &str) -> bool {
 /// Sends recorded twice by older versions: the full local send (`local = 1`) and its return from
 /// the `sent` folder cut to the preview, within [`SENT_ECHO_SECONDS`]. The phone row takes the full text
 /// and the local one goes. The database is copied to `<file>.tronques.bak` first, only if there is
-/// something to repair; running it again changes nothing. Run once per database ([`CUT_REPAIRED`]).
+/// something to repair (removed by [`History::open`](super::History::open) once it succeeded); running it again changes nothing. Run once per database ([`CUT_REPAIRED`]).
 pub(super) fn repair_cut_echoes(database: &mut Connection, path: Option<&Path>) -> crate::core::error::Result<()> {
     let mut pairs: Vec<(i64, i64, String, bool)> = vec![];
     {
@@ -85,11 +85,13 @@ mod tests {
     
     use crate::model::sms::SUBJECT_CAP;
     use crate::service::history::History;
-    use crate::service::history::schema::backup_path;
+    use crate::service::history::schema::{backup_path, keep_backups};
     use crate::service::history::test_support::{cut, device, temporary, visible};
 
     #[test]
     fn repairs_existing_cut_echoes() {
+        // Reads the copy below: kept after success for this test only.
+        keep_backups();
         let directory = temporary("cut-echoes");
         let path = directory.join("history.db");
         let (short, full) = cut(SUBJECT_CAP);
