@@ -148,6 +148,11 @@ gpg --verify "bluez-message_${VER}-1_amd64.deb.sig" "bluez-message_${VER}-1_amd6
 sudo apt install "./bluez-message_${VER}-1_amd64.deb"
 ```
 
+> **Older release?** The `.deb` needs glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+).
+> On an older system `apt` refuses it with an unmet `libc6` dependency. Check with
+> `ldd --version`; if it is older, [build the package yourself](#build-the-packages-yourself)
+> on that system.
+
 ### Fedora (.rpm)
 
 Prebuilt `.rpm` (x86_64) from the [releases](https://github.com/morganorix/bluez-message/releases),
@@ -156,7 +161,7 @@ GPG-signed with the same key:
 **Compatible with:**
 ![Fedora](https://img.shields.io/badge/Fedora_40+-51A2DA?logo=fedora&logoColor=white)
 ![Nobara](https://img.shields.io/badge/Nobara-1E3A8A)
-![RHEL](https://img.shields.io/badge/RHEL_9+-EE0000?logo=redhat&logoColor=white)
+![RHEL](https://img.shields.io/badge/RHEL_10+-EE0000?logo=redhat&logoColor=white)
 ![Rocky Linux](https://img.shields.io/badge/Rocky_Linux-10B981?logo=rockylinux&logoColor=white)
 ![AlmaLinux](https://img.shields.io/badge/AlmaLinux-0D597F?logo=almalinux&logoColor=white)
 — RHEL clones likely need EPEL for some dependencies.
@@ -175,6 +180,11 @@ gpg --verify "bluez-message-${VER}-1.x86_64.rpm.sig" "bluez-message-${VER}-1.x86
 # Install (dnf resolves bluez, bluez-obexd, pipewire, wireplumber…)
 sudo dnf install "./bluez-message-${VER}-1.x86_64.rpm"
 ```
+
+> **Older release?** The `.rpm` is built on Fedora 40 and needs glibc 2.39 or newer
+> (Fedora 40+, RHEL/Rocky/AlmaLinux 10+). On an older system, such as RHEL 9, `dnf`
+> refuses it with a missing `libc.so.6(GLIBC_2.39)`. Check with `ldd --version`; if it is
+> older, [build the package yourself](#build-the-packages-yourself) on that system.
 
 Like the Arch package, the `.deb`/`.rpm` install the four binaries, enable the
 `bluez-messaged` user service for every user session, and add the **bmessage** menu

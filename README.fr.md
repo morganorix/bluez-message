@@ -148,6 +148,11 @@ gpg --verify "bluez-message_${VER}-1_amd64.deb.sig" "bluez-message_${VER}-1_amd6
 sudo apt install "./bluez-message_${VER}-1_amd64.deb"
 ```
 
+> **Version plus ancienne ?** Le `.deb` demande une glibc 2.35 ou plus récente (Ubuntu 22.04+,
+> Debian 12+). Sur un système plus ancien, `apt` le refuse pour une dépendance `libc6` non
+> satisfaite. Vérifier avec `ldd --version` ; si elle est plus ancienne,
+> [construire le paquet soi-même](#construire-les-paquets-soi-même) sur ce système.
+
 ### Fedora (.rpm)
 
 Paquet `.rpm` précompilé (x86_64) depuis les [releases](https://github.com/morganorix/bluez-message/releases),
@@ -156,7 +161,7 @@ signé GPG avec la même clé :
 **Compatible avec :**
 ![Fedora](https://img.shields.io/badge/Fedora_40+-51A2DA?logo=fedora&logoColor=white)
 ![Nobara](https://img.shields.io/badge/Nobara-1E3A8A)
-![RHEL](https://img.shields.io/badge/RHEL_9+-EE0000?logo=redhat&logoColor=white)
+![RHEL](https://img.shields.io/badge/RHEL_10+-EE0000?logo=redhat&logoColor=white)
 ![Rocky Linux](https://img.shields.io/badge/Rocky_Linux-10B981?logo=rockylinux&logoColor=white)
 ![AlmaLinux](https://img.shields.io/badge/AlmaLinux-0D597F?logo=almalinux&logoColor=white)
 — les clones RHEL nécessitent probablement EPEL pour certaines dépendances.
@@ -175,6 +180,12 @@ gpg --verify "bluez-message-${VER}-1.x86_64.rpm.sig" "bluez-message-${VER}-1.x86
 # Installation (dnf résout bluez, bluez-obexd, pipewire, wireplumber…)
 sudo dnf install "./bluez-message-${VER}-1.x86_64.rpm"
 ```
+
+> **Version plus ancienne ?** Le `.rpm` est construit sur Fedora 40 et demande une glibc 2.39
+> ou plus récente (Fedora 40+, RHEL/Rocky/AlmaLinux 10+). Sur un système plus ancien, comme
+> RHEL 9, `dnf` le refuse faute de `libc.so.6(GLIBC_2.39)`. Vérifier avec `ldd --version` ;
+> si elle est plus ancienne, [construire le paquet soi-même](#construire-les-paquets-soi-même)
+> sur ce système.
 
 Comme le paquet Arch, les `.deb`/`.rpm` installent les quatre binaires, activent le service
 utilisateur `bluez-messaged` pour chaque session, et ajoutent l'entrée de menu **bmessage**,
