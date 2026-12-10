@@ -8,8 +8,6 @@ Google account, no app to install on the phone. Written in Rust, egui interface.
 Unlike KDE Connect / GSConnect, nothing runs on the phone: the PC talks to it through standard Bluetooth
 profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 
-![Demo](docs/demo.gif) <!-- TODO: GIF: incoming SMS → notification → reply → incoming call → answer -->
-
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/morganorix/bluez-message)](https://github.com/morganorix/bluez-message/releases)
 [![CI](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml/badge.svg)](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml)
@@ -21,7 +19,7 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
   reactions, clickable links with optional previews (title and image), resend on failure.
 - **Conversations**: SMS and Calls tabs, search in names and in the text of every message,
   mute, archive, local deletion, export to a JSON file.
-- **Contacts**: synced over PBAP every 6 h (names in conversations, search).
+- **Contacts**: synced over PBAP (size check every 5 min, full read every hour; names in conversations, search).
 - **Calls**: ringing, answer, decline, hang up, mute, hold, call waiting, outgoing calls, quick replies
   by text after declining. Audio (mSBC) goes through PipeWire/WirePlumber in the HFP hands-free role.
 - **Desktop notifications** (texts with Reply, incoming call with Answer / Decline / Quick reply),
@@ -53,7 +51,7 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 
 | | Status |
 |---|---|
-| iPhone (iOS) | Texts (SMS/MMS), calls, contacts. **No iMessage** (not exposed over MAP). |
+| iPhone (iOS) | Texts (SMS, text of MMS), calls, contacts. **No iMessage** (not exposed over MAP). |
 | Android | Texts, calls, contacts. Allow the PC to access messages and contacts when the phone asks (the MAP service only appears once sharing is allowed). |
 | Tested on | Arch Linux, Hyprland, iPhone 11 and one Android phone |
 | Other distributions / desktops | Signed `.deb` / `.rpm` / Arch packages provided; community testing welcome <!-- TODO: list confirmed setups --> |
@@ -61,6 +59,8 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 ### Known limits
 
 - iOS does not expose iMessage over MAP (only SMS/MMS text).
+- Photos and videos received on the iPhone are not sent over MAP: they show as a "📷 Photo" bubble, the
+  picture stays on the phone.
 - The MAP `sent`/`outbox` folders are empty on the iPhone, so messages sent from the app are recorded locally.
 - Reactions (tapbacks) are sent as plain texts ("Liked “…”").
 - If a phone forgets the PC, unpair it from the assistant too before pairing again.
@@ -69,7 +69,7 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 
 | Binary | Role |
 |---|---|
-| `bluez-messaged` | Daemon (systemd user service): MAP, PBAP, calls, notifications, history, socket for clients. |
+| `bluez-messaged` | Daemon (user service: systemd, dinit or runit, or started by the window): MAP, PBAP, calls, notifications, history, socket for clients. |
 | `bluez-message` | Main window (menu entry: **bmessage**), client of the daemon. |
 | `bluez-msg-call` | Small ongoing-call window, started by the daemon when a call is answered. |
 | `bluez-msg` | Command-line tool (MAP/HFP tests, translation files). |
@@ -94,7 +94,7 @@ signed with key `0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0`.
 ![Manjaro](https://img.shields.io/badge/Manjaro-35BF5C?logo=manjaro&logoColor=white)
 ![EndeavourOS](https://img.shields.io/badge/EndeavourOS-7F7FFF?logo=endeavouros&logoColor=white)
 ![Garuda](https://img.shields.io/badge/Garuda-2974A8)
-— any systemd-based Arch derivative. (On non-systemd Arch systems such as Artix, use [build from source](#other-distributions-build-from-source), then [without systemd](#without-systemd).)
+— and other Arch derivatives. On Arch without systemd, such as Artix, the package works too: then set up the service as in [without systemd](#without-systemd).
 
 ```sh
 VER=2.0.0
@@ -247,7 +247,7 @@ After restarting WirePlumber, reconnect the iPhone (`bluetoothctl disconnect` th
 Dependency names and notes per distribution:
 
 - ![Gentoo](https://img.shields.io/badge/Gentoo-54487A?logo=gentoo&logoColor=white) — `dev-db/sqlite`, `dev-libs/wayland`, `x11-libs/libxkbcommon`, `net-wireless/bluez` (with the `obex` USE flag), `media-video/pipewire`, `media-video/wireplumber`; Rust from `dev-lang/rust` or rustup. Follow the steps above.
-- ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine is musl-based: the CLI (`bluez-msg`) builds cleanly; the GUI (wgpu/winit) may need extra work, and `gcompat` if a dependency expects glibc. Alpine uses OpenRC, so run the daemon with your own supervisor instead of the systemd user service.
+- ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine is musl-based: the CLI (`bluez-msg`) builds cleanly; the GUI (wgpu/winit) may need extra work, and `gcompat` if a dependency expects glibc. Alpine uses OpenRC: see [without systemd](#without-systemd).
 - ![NixOS](https://img.shields.io/badge/NixOS-5277C3?logo=nixos&logoColor=white) — the immutable layout does not fit the `install -D` steps. Package it as a Nix derivation (`rustPlatform.buildRustPackage` with `sqlite`, `wayland`, `libxkbcommon` in `buildInputs`), enable `hardware.bluetooth`, `services.pipewire` and WirePlumber at the system level, and run `bluez-messaged` as a Home Manager user service. (A flake may be provided later.)
 
 ### Without systemd
@@ -376,7 +376,7 @@ bluez-message --open <number>                          # window on that conversa
 | `~/.config/bluez-message/device` | iPhone Bluetooth address (0600). |
 | `~/.config/bluez-message/settings.json` | Settings (written by the daemon only). |
 | `~/.config/bluez-message/locales/<lang>.json` | Your own translations. |
-| `~/.local/share/bluez-message/history.db` | SQLite history (texts, calls, contacts, read marks). Numbers are keyed in international format; an older database is migrated at startup, after a copy to `history.db.bak` (key format) or `history.db.v<N>.bak` (schema). Export: `bluez-message-<date>[-<n>].json` in the Downloads folder (`-2`…`-9` if the name is taken). |
+| `~/.local/share/bluez-message/history.db` | SQLite history (texts, calls, contacts, read marks). Numbers are keyed in international format; an older database is migrated at startup, after a copy to `history.db.bak` (key format), `history.db.v<N>.bak` (schema) or `history.db.tronques.bak` (one-time repair of sends recorded twice); these copies are removed at the next successful start. Export: `bluez-message-<date>[-<n>].json` in the Downloads folder (`-2`…`-9` if the name is taken). |
 | `$XDG_RUNTIME_DIR/bluez-message.sock` | Daemon socket (JSON lines). |
 | `~/.config/bluez-message/colors.plm` | Optional: colour palette (matugen template), reloaded live. |
 
@@ -450,31 +450,37 @@ src/
 │   ├── bluez-message/main.rs    main window entry point (arguments, single instance): runs view::layout::ui
 │   └── bluez-msg-call/main.rs   call window entry point: runs view::page::call
 ├── core/                base without business logic: error, log (masked addresses), i18n, config (socket,
-│                        private files), paths (XDG directories), support/timestamp (MAP dates)
+│                        private files), paths (XDG directories), support/ (timestamp: MAP dates,
+│                        process: no core dumps of the memory that holds SMS)
 ├── model/               shared types and rules, no outside access: protocol (Command commands / Out events),
 │                        sms, call, address, bmessage (SMS encoding), numbering, phone, settings,
-│                        state/ (conversations, call, sends, reads), tapback (reactions), attachment
+│                        state/ (conversations, call, sends, reads, device, history pages, effects),
+│                        tapback (reactions), attachment, protocol/validate (limits of received commands)
 ├── service/             outside access: bluez (device, reconnection), obex + map (MAP), pbap (contacts),
-│                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc/ (JSON-lines socket),
-│                        setup (pairing agent), history/ + history_reads (SQLite), device (saved iPhone),
+│                        telephony (PipeWire calls), hfp (raw RFCOMM, CLI only), ipc/ (JSON-lines socket,
+│                        snapshot on connection, open windows), setup (pairing agent), history/ (SQLite:
+│                        store, reader, schema and migrations, export, rekey, repair) + history_reads, device (saved iPhone),
 │                        settings_store (settings.json), notify (desktop notifications), window_launcher
 │                        (starts the windows), daemon_launcher (starts the daemon: systemd, dinit, runit
 │                        or direct), microphone (call mute via wpctl)
 ├── controller/          engine (MAP polling, sending, calls), json_lines (engine on stdin/stdout),
 │                        daemon/ (events, commands, contacts, link watch, battery)
 └── view/                egui: theme/ (theme, icons MDI), widget/ (widgets, emojis Twemoji, link
-                         previews), layout/ (main window), page/ (conversation list, thread, composer,
+                         previews, public addresses only), layout/ (main window, Hyprland focus), page/ (conversation list, thread, composer,
                          settings, setup assistant, call window), startup
 tests/layers.rs          each layer only uses itself and the layers above it in this list (view never uses controller)
 tests/naming.rs          full names: no abbreviation in identifiers or file names
 assets/mdi/              Material Design Icons SVG (white), LICENSE, NOTICE
+assets/twemoji/          NOTICE (Twemoji CC-BY 4.0; the emojis come from the twemoji-assets crate)
 locales/                 fr.json (embedded), template.json, README
 packaging/arch/          PKGBUILD, systemd service, .desktop, icon, WirePlumber config
 packaging/aur/           AUR PKGBUILD (sources from the GitHub tag)
 packaging/debian/        .deb maintainer scripts (enable the user service)
 packaging/dinit/         dinit user service
 packaging/runit/         runit service (run + svlogd log) for a user runsvdir
-.github/workflows/       CI (clippy/tests) and Packages (signed .deb/.rpm/Arch on tags)
+.github/workflows/       CI (clippy/tests, cargo-deny) and Packages (signed .deb/.rpm/Arch on tags)
+deny.toml, .cargo/       cargo-deny and cargo-audit rules (advisories, licences, sources)
+clippy.toml, rustfmt.toml  lint and format settings
 ```
 
 ## Development
@@ -483,6 +489,7 @@ packaging/runit/         runit service (run + svlogd log) for a user runsvdir
 cargo build --all-features
 cargo test --all-features
 cargo clippy --all-features --all-targets -- -D warnings
+cargo deny check advisories licenses bans sources          # needs cargo-deny
 ```
 
 Every new `translate!("…")` string must be added to `locales/template.json` (checked by the

@@ -8,8 +8,6 @@ Google, aucune application à installer sur le téléphone. Écrit en Rust, inte
 Contrairement à KDE Connect / GSConnect, rien ne tourne sur le téléphone : le PC lui parle via les profils
 Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec Android.
 
-![Démo](docs/demo.gif) <!-- TODO : GIF : SMS reçu → notification → réponse → appel entrant → décrocher -->
-
 [![Licence : MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/morganorix/bluez-message)](https://github.com/morganorix/bluez-message/releases)
 [![CI](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml/badge.svg)](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml)
@@ -21,7 +19,7 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
   réactions, liens cliquables avec aperçus facultatifs (titre et image), renvoi en cas d'échec.
 - **Conversations** : onglets SMS et Appels, recherche dans les noms et dans le texte de tous les messages,
   sourdine, archivage, suppression locale, export vers un fichier JSON.
-- **Contacts** : synchronisés par PBAP toutes les 6 h (noms dans les conversations, recherche).
+- **Contacts** : synchronisés par PBAP (contrôle de la taille toutes les 5 min, lecture complète toutes les heures ; noms dans les conversations, recherche).
 - **Appels** : sonnerie, décrocher, refuser, raccrocher, couper le micro, mise en attente, double appel, appels sortants,
   réponses rapides par SMS après un refus. L'audio (mSBC) passe par PipeWire/WirePlumber dans le rôle HFP mains libres.
 - **Notifications de bureau** (SMS avec Répondre, appel entrant avec Décrocher / Refuser / Réponse rapide),
@@ -53,7 +51,7 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
 
 | | Statut |
 |---|---|
-| iPhone (iOS) | SMS/MMS, appels, contacts. **Pas d'iMessage** (non exposé par MAP). |
+| iPhone (iOS) | SMS, texte des MMS, appels, contacts. **Pas d'iMessage** (non exposé par MAP). |
 | Android | SMS, appels, contacts. Autoriser le PC à accéder aux messages et aux contacts quand le téléphone le demande (le service MAP n'apparaît qu'une fois le partage autorisé). |
 | Testé sur | Arch Linux, Hyprland, iPhone 11 et un téléphone Android |
 | Autres distributions / bureaux | Paquets `.deb` / `.rpm` / Arch signés fournis ; tests communautaires bienvenus <!-- TODO : lister les configurations confirmées --> |
@@ -61,6 +59,8 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
 ### Limites connues
 
 - iOS n'expose pas iMessage via MAP (seulement les SMS/MMS).
+- Les photos et vidéos reçues sur l'iPhone ne passent pas par MAP : elles s'affichent comme une bulle
+  « 📷 Photo », l'image reste sur le téléphone.
 - Les dossiers MAP `sent`/`outbox` sont vides sur l'iPhone : les messages envoyés depuis l'application sont donc enregistrés localement.
 - Les réactions (tapbacks) sont envoyées comme de simples textes (« Liked “…” »).
 - Si un téléphone oublie le PC, le désappairer aussi depuis l'assistant avant de réappairer.
@@ -69,7 +69,7 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
 
 | Binaire | Rôle |
 |---|---|
-| `bluez-messaged` | Démon (service utilisateur systemd) : MAP, PBAP, appels, notifications, historique, socket pour les clients. |
+| `bluez-messaged` | Démon (service utilisateur systemd, dinit ou runit, ou lancé par la fenêtre) : MAP, PBAP, appels, notifications, historique, socket pour les clients. |
 | `bluez-message` | Fenêtre principale (entrée de menu : **bmessage**), cliente du démon. |
 | `bluez-msg-call` | Petite fenêtre d'appel en cours, lancée par le démon quand un appel est décroché. |
 | `bluez-msg` | Outil en ligne de commande (tests MAP/HFP, fichiers de traduction). |
@@ -94,7 +94,7 @@ signé avec la clé `0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0`.
 ![Manjaro](https://img.shields.io/badge/Manjaro-35BF5C?logo=manjaro&logoColor=white)
 ![EndeavourOS](https://img.shields.io/badge/EndeavourOS-7F7FFF?logo=endeavouros&logoColor=white)
 ![Garuda](https://img.shields.io/badge/Garuda-2974A8)
-— toute dérivée d'Arch basée sur systemd. (Sur un Arch sans systemd comme Artix, utiliser [la compilation source](#autres-distributions-compilation-source), puis [sans systemd](#sans-systemd).)
+— et autres dérivées d'Arch. Sur un Arch sans systemd comme Artix, le paquet fonctionne aussi : installer ensuite le service comme dans [sans systemd](#sans-systemd).
 
 ```sh
 VER=2.0.0
@@ -247,7 +247,7 @@ Après le redémarrage de WirePlumber, reconnecter l'iPhone (`bluetoothctl disco
 Noms des dépendances et notes par distribution :
 
 - ![Gentoo](https://img.shields.io/badge/Gentoo-54487A?logo=gentoo&logoColor=white) — `dev-db/sqlite`, `dev-libs/wayland`, `x11-libs/libxkbcommon`, `net-wireless/bluez` (avec le USE flag `obex`), `media-video/pipewire`, `media-video/wireplumber` ; Rust via `dev-lang/rust` ou rustup. Suivre les étapes ci-dessus.
-- ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine est basée sur musl : le CLI (`bluez-msg`) compile sans souci ; le GUI (wgpu/winit) peut demander du travail, et `gcompat` si une dépendance attend la glibc. Alpine utilise OpenRC → lancer le démon avec ton propre superviseur plutôt que le service systemd.
+- ![Alpine](https://img.shields.io/badge/Alpine_Linux-0D597F?logo=alpinelinux&logoColor=white) — `apk add rust cargo sqlite-dev wayland-dev libxkbcommon-dev bluez bluez-obexd pipewire wireplumber`. Alpine est basée sur musl : le CLI (`bluez-msg`) compile sans souci ; le GUI (wgpu/winit) peut demander du travail, et `gcompat` si une dépendance attend la glibc. Alpine utilise OpenRC : voir [sans systemd](#sans-systemd).
 - ![NixOS](https://img.shields.io/badge/NixOS-5277C3?logo=nixos&logoColor=white) — la structure immuable ne convient pas aux `install -D`. Empaqueter en dérivation Nix (`rustPlatform.buildRustPackage` avec `sqlite`, `wayland`, `libxkbcommon` dans `buildInputs`), activer `hardware.bluetooth`, `services.pipewire` et WirePlumber au niveau système, et lancer `bluez-messaged` en service utilisateur via Home Manager. (Un flake pourra être fourni plus tard.)
 
 ### Sans systemd
@@ -376,7 +376,7 @@ bluez-message --open <numéro>                          # fenêtre sur cette con
 | `~/.config/bluez-message/device` | Adresse Bluetooth de l'iPhone (0600). |
 | `~/.config/bluez-message/settings.json` | Réglages (écrits par le démon uniquement). |
 | `~/.config/bluez-message/locales/<langue>.json` | Vos propres traductions. |
-| `~/.local/share/bluez-message/history.db` | Historique SQLite (SMS, appels, contacts, marques de lecture). Les numéros sont indexés au format international ; une ancienne base est migrée au démarrage, après copie vers `history.db.bak` (format des clés) ou `history.db.v<N>.bak` (schéma). Export : `bluez-message-<date>[-<n>].json` dans le dossier Téléchargements (`-2`…`-9` si le nom est pris). |
+| `~/.local/share/bluez-message/history.db` | Historique SQLite (SMS, appels, contacts, marques de lecture). Les numéros sont indexés au format international ; une ancienne base est migrée au démarrage, après copie vers `history.db.bak` (format des clés), `history.db.v<N>.bak` (schéma) ou `history.db.tronques.bak` (réparation unique des envois enregistrés deux fois) ; ces copies sont supprimées au démarrage réussi suivant. Export : `bluez-message-<date>[-<n>].json` dans le dossier Téléchargements (`-2`…`-9` si le nom est pris). |
 | `$XDG_RUNTIME_DIR/bluez-message.sock` | Socket du démon (lignes JSON). |
 | `~/.config/bluez-message/colors.plm` | Facultatif : palette de couleurs (modèle matugen), rechargée à chaud. |
 
@@ -450,31 +450,40 @@ src/
 │   ├── bluez-message/main.rs    point d'entrée de la fenêtre principale (arguments, instance unique) : lance view::layout::ui
 │   └── bluez-msg-call/main.rs   point d'entrée de la fenêtre d'appel : lance view::page::call
 ├── core/                socle sans métier : error, log (adresses masquées), i18n, config (socket, fichiers
-│                        privés), paths (dossiers XDG), support/timestamp (dates MAP)
+│                        privés), paths (dossiers XDG), support/ (timestamp : dates MAP, process : pas
+│                        de vidage mémoire du processus qui contient les SMS)
 ├── model/               types et règles partagés, sans accès extérieur : protocol (commandes Command / événements
 │                        Out), sms, call, address, bmessage (encodage SMS), numbering, phone, settings,
-│                        state/ (conversations, appel, envois, lectures), tapback (réactions), attachment (pièces jointes)
+│                        state/ (conversations, appel, envois, lectures, appareil, pages d'historique, effets),
+│                        tapback (réactions), attachment (pièces jointes), protocol/validate (limites des
+│                        commandes reçues)
 ├── service/             accès extérieurs : bluez (appareil, reconnexion), obex + map (MAP), pbap (contacts),
-│                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc/ (socket lignes JSON),
-│                        setup (agent d'appairage), history/ + history_reads (SQLite), device (iPhone enregistré),
+│                        telephony (appels PipeWire), hfp (RFCOMM brut, CLI uniquement), ipc/ (socket lignes JSON,
+│                        état envoyé à la connexion, fenêtres ouvertes), setup (agent d'appairage), history/
+│                        (SQLite : écriture, lecture, schéma et migrations, export, regroupement des numéros,
+│                        réparation) + history_reads, device (iPhone enregistré),
 │                        settings_store (settings.json), notify (notifications du bureau), window_launcher
 │                        (lancement des fenêtres), daemon_launcher (démarrage du démon : systemd, dinit,
 │                        runit ou direct), microphone (micro coupé pendant l'appel, via wpctl)
 ├── controller/          engine (interrogation MAP, envoi, appels), json_lines (moteur sur stdin/stdout),
 │                        daemon/ (événements, commandes, contacts, surveillance de la liaison, batterie)
 └── view/                egui : theme/ (thème, icônes MDI), widget/ (widgets, emojis Twemoji, aperçus
-                         de liens), layout/ (fenêtre principale), page/ (liste des conversations, fil,
+                         de liens, adresses publiques seulement), layout/ (fenêtre principale, focus
+                         Hyprland), page/ (liste des conversations, fil,
                          saisie, réglages, assistant de configuration, fenêtre d'appel), démarrage
 tests/layers.rs          chaque couche n'utilise qu'elle-même et celles placées au-dessus dans cette liste (view jamais controller)
 tests/naming.rs          noms complets : aucune abréviation dans les identifiants ni les noms de fichiers
 assets/mdi/              SVG Material Design Icons (blancs), LICENSE, NOTICE
+assets/twemoji/          NOTICE (Twemoji CC-BY 4.0 ; les emojis viennent de la crate twemoji-assets)
 locales/                 fr.json (intégré), template.json, README
 packaging/arch/          PKGBUILD, service systemd, .desktop, icône, configuration WirePlumber
 packaging/aur/           PKGBUILD AUR (sources depuis le tag GitHub)
 packaging/debian/        scripts mainteneur .deb (activation du service utilisateur)
 packaging/dinit/         service utilisateur dinit
 packaging/runit/         service runit (run + journal svlogd) pour un runsvdir utilisateur
-.github/workflows/       CI (clippy/tests) et Packages (.deb/.rpm/Arch signés, sur tags)
+.github/workflows/       CI (clippy/tests, cargo-deny) et Packages (.deb/.rpm/Arch signés, sur tags)
+deny.toml, .cargo/       règles cargo-deny et cargo-audit (alertes de sécurité, licences, sources)
+clippy.toml, rustfmt.toml  réglages de l'analyse du code et du formatage
 ```
 
 ## Développement
@@ -483,6 +492,7 @@ packaging/runit/         service runit (run + journal svlogd) pour un runsvdir u
 cargo build --all-features
 cargo test --all-features
 cargo clippy --all-features --all-targets -- -D warnings
+cargo deny check advisories licenses bans sources          # nécessite cargo-deny
 ```
 
 Chaque nouvelle chaîne `translate!("…")` doit être ajoutée à `locales/template.json` (vérifié par le test
