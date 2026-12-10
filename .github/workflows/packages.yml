@@ -5,7 +5,9 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-# Build jobs only read the repository; only the `release` job (no signing key) may write.
+# Build jobs only read the repository and never see the signing key: they upload unsigned packages.
+# Only the `sign` job (builds nothing, runs no project code) gets the key; only the `release` job
+# (no key) may write.
 permissions:
   contents: read
 
@@ -25,27 +27,11 @@ jobs:
         run: cargo install cargo-deb --locked
       - name: Build package
         run: cargo deb
-      - name: Sign and checksum
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_KEYID: 0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0
-        run: |
-          set -euo pipefail
-          export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
-          # The private key never outlives this step.
-          trap 'gpgconf --kill all || true; rm -rf "$GNUPGHOME"' EXIT
-          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          for f in target/debian/*.deb; do
-            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
-                --local-user "$GPG_KEYID" --detach-sign "$f"
-            ( cd "$(dirname "$f")" && sha256sum "$(basename "$f")" > "$(basename "$f").sha256" )
-          done
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deb
-          path: target/debian/*.deb*
+          path: target/debian/*.deb
   rpm:
     name: Build .rpm (Fedora)
     runs-on: ubuntu-latest
@@ -66,29 +52,13 @@ jobs:
         run: strip -s target/release/bluez-msg target/release/bluez-messaged target/release/bluez-message target/release/bluez-msg-call || true
       - name: Build package
         run: cargo generate-rpm
-      - name: Sign and checksum
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-          GPG_KEYID: 0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0
-        run: |
-          set -euo pipefail
-          export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
-          # The private key never outlives this step.
-          trap 'gpgconf --kill all || true; rm -rf "$GNUPGHOME"' EXIT
-          printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          for f in target/generate-rpm/*.rpm; do
-            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
-                --local-user "$GPG_KEYID" --detach-sign "$f"
-            ( cd "$(dirname "$f")" && sha256sum "$(basename "$f")" > "$(basename "$f").sha256" )
-          done
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rpm
-          path: target/generate-rpm/*.rpm*
+          path: target/generate-rpm/*.rpm
   arch:
-    name: Build .pkg.tar.zst (Arch, signed)
+    name: Build .pkg.tar.zst (Arch)
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -106,6 +76,25 @@ jobs:
       - name: Build package (makepkg, unsigned)
         run: |
           sudo -u builder bash -lc 'cd /home/builder/pkg/packaging/arch && makepkg --noconfirm --nocheck'
+      - name: Collect package
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp /home/builder/pkg/packaging/arch/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: arch
+          path: dist/*
+
+  sign:
+    name: Sign and checksum
+    needs: [deb, rpm, arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
       - name: Sign, checksum and export public key
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
@@ -113,39 +102,37 @@ jobs:
           GPG_KEYID: 0FC9047F715A691A8C0F1BFDCB996B67A2CEA2E0
         run: |
           set -euo pipefail
-          dir=/home/builder/pkg/packaging/arch
-          export GNUPGHOME=$(mktemp -d)
-          chmod 700 "$GNUPGHOME"
+          export GNUPGHOME=$(mktemp -d); chmod 700 "$GNUPGHOME"
           # The private key never outlives this step.
           trap 'gpgconf --kill all || true; rm -rf "$GNUPGHOME"' EXIT
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          for pkg in "$dir"/*.pkg.tar.zst; do
-            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
-                --local-user "$GPG_KEYID" --detach-sign "$pkg"
-            ( cd "$dir" && sha256sum "$(basename "$pkg")" > "$(basename "$pkg").sha256" )
+          cd dist
+          for f in *.deb *.rpm *.pkg.tar.zst; do
+            # Passphrase on a file descriptor: never on a command line (/proc/*/cmdline).
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 \
+                --local-user "$GPG_KEYID" --detach-sign "$f" 3<<<"$GPG_PASSPHRASE"
+            sha256sum "$f" > "$f.sha256"
           done
-          gpg --armor --export "$GPG_KEYID" > "$dir/bluez-message.asc"
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$dir"/*.pkg.tar.zst "$dir"/*.pkg.tar.zst.sig "$dir"/*.pkg.tar.zst.sha256 "$dir/bluez-message.asc" "$GITHUB_WORKSPACE/dist/"
+          gpg --armor --export "$GPG_KEYID" > bluez-message.asc
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: arch
+          name: signed
           path: dist/*
 
   release:
     name: Attach to the release
     # Separate job: the only one allowed to write, and it never sees the signing key.
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [deb, rpm, arch]
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          name: signed
           path: dist
-          merge-multiple: true
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: dist/*
