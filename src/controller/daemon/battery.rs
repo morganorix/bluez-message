@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 
 use super::link_watch::phone;
 
@@ -12,8 +12,8 @@ use super::link_watch::phone;
 const BATTERY_EVERY: Duration = Duration::from_mins(1);
 
 /// Follows the phone's battery level and sends each change (`None`: unknown).
-pub(super) async fn battery_watch(addr: BtAddr, tx: mpsc::Sender<Option<u8>>) {
-    let phone = phone(&addr).await;
+pub(super) async fn battery_watch(address: BluetoothAddress, tx: mpsc::Sender<Option<u8>>) {
+    let phone = phone(&address).await;
     let mut changes = match phone.battery_changes().await {
         Ok(connection) => Some(connection),
         Err(error) => {

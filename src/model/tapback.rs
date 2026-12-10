@@ -1,7 +1,7 @@
 //! Reactions (tapbacks): iOS does not transmit them over MAP. They travel as text ("Liked “…”",
 //! "A aimé « … »"); they are recognised to be shown as a badge on the targeted message, like Messages.
 
-use super::state::{Delivery, Msg};
+use super::state::{Delivery, Message};
 use crate::t;
 
 /// iOS emoji and verbs (French, English). Sending uses English: Google Messages only converts
@@ -29,13 +29,13 @@ pub fn label(emoji: &str) -> &'static str {
 }
 
 /// Quoted excerpt at most (in characters), ended with `…` beyond that.
-const QUOTE_MAX: usize = 200;
+const QUOTE_MAXIMUM: usize = 200;
 
 /// Sending text of reaction `emoji` to `text`.
 #[must_use]
 pub fn format(emoji: &str, text: &str) -> Option<String> {
     let verb = *KINDS.iter().find(|(candidate, _)| *candidate == emoji)?.1.get(1)?;
-    let mut quote: String = text.chars().take(QUOTE_MAX).collect();
+    let mut quote: String = text.chars().take(QUOTE_MAXIMUM).collect();
     if quote.len() < text.len() {
         quote.push('…');
     }
@@ -80,15 +80,15 @@ pub struct Fold {
 /// is truncated); a failed reaction or one without target stays a bubble. Like Messages, a new
 /// reaction from the same author replaces the previous one.
 #[must_use]
-pub fn fold(msgs: &[Msg]) -> Fold {
-    let mut folding = Fold { badges: vec![vec![]; msgs.len()], folded: vec![false; msgs.len()] };
-    for (i, message) in msgs.iter().enumerate() {
+pub fn fold(messages: &[Message]) -> Fold {
+    let mut folding = Fold { badges: vec![vec![]; messages.len()], folded: vec![false; messages.len()] };
+    for (i, message) in messages.iter().enumerate() {
         if message.call.is_some() || message.delivery == Delivery::Failed {
             continue;
         }
         let Some((emoji, quote, cut)) = parse(&message.text) else { continue };
-        let target = msgs.iter().take(i).rposition(|target| {
-            target.call.is_none() && parse(&target.text).is_none() && if cut { target.text.starts_with(quote) } else { target.text.trim() == quote }
+        let target = messages.iter().take(i).rposition(|candidate| {
+            candidate.call.is_none() && parse(&candidate.text).is_none() && if cut { candidate.text.starts_with(quote) } else { candidate.text.trim() == quote }
         });
         let Some(target) = target else { continue };
         // Always found: `folded` and `badges` have one entry per message, `i` and `t` index `msgs`.
@@ -104,8 +104,8 @@ pub fn fold(msgs: &[Msg]) -> Fold {
 mod tests {
     use super::*;
 
-    fn msg(text: &str, outgoing: bool) -> Msg {
-        Msg { text: text.into(), timestamp: "20261015T100000".into(), outgoing, ..Msg::default() }
+    fn message(text: &str, outgoing: bool) -> Message {
+        Message { text: text.into(), timestamp: "20261015T100000".into(), outgoing, ..Message::default() }
     }
 
     #[test]
@@ -130,14 +130,14 @@ mod tests {
 
     #[test]
     fn fold_attaches_replaces_and_keeps_orphans() {
-        let msgs = vec![
-            msg("Coucou toucou", false),
-            msg("A aimé « Coucou toucou »", true),
-            msg("A adoré « Coucou toucou »", true),
-            msg("Loved “Coucou toucou”", false),
-            msg("A aimé « inconnu »", false),
+        let messages = vec![
+            message("Coucou toucou", false),
+            message("A aimé « Coucou toucou »", true),
+            message("A adoré « Coucou toucou »", true),
+            message("Loved “Coucou toucou”", false),
+            message("A aimé « inconnu »", false),
         ];
-        let folding = fold(&msgs);
+        let folding = fold(&messages);
         assert_eq!(folding.folded, [false, true, true, true, false]);
         assert_eq!(
             folding.badges[0],
@@ -147,9 +147,9 @@ mod tests {
 
     #[test]
     fn failed_reaction_stays_a_bubble() {
-        let mut reaction = msg("A aimé « a »", true);
+        let mut reaction = message("A aimé « a »", true);
         reaction.delivery = Delivery::Failed;
-        let folding = fold(&[msg("a", false), reaction]);
+        let folding = fold(&[message("a", false), reaction]);
         assert_eq!(folding.folded, [false, false]);
         assert!(folding.badges[0].is_empty());
     }

@@ -29,5 +29,5 @@ pub struct Ended {
     pub number: String,
     pub timestamp: String,
     pub kind: CallKind,
-    pub secs: u64,
+    pub seconds: u64,
 }

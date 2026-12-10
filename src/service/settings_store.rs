@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::model::settings::Settings;
 
 fn path() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/settings.json"))
+    crate::core::paths::config_directory().map(|directory| directory.join("bluez-message/settings.json"))
 }
 
 /// Saved settings; absent or invalid: defaults (warning in the log).

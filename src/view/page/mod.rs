@@ -2,8 +2,8 @@
 
 mod call;
 pub(crate) mod composer;
-pub(crate) mod convs;
-pub(crate) mod prefs;
+pub(crate) mod conversations;
+pub(crate) mod preferences;
 pub(crate) mod setup;
 pub(crate) mod thread;
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::{Notify, mpsc};
 
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::service::pbap;
 
 /// First contacts read, after the profiles start.
@@ -26,11 +26,11 @@ const CONTACTS_RETRY: Duration = Duration::from_mins(30);
 /// size betrays a change, and the whole phonebook is read again.
 /// An empty contact list (refusal, transfer without a file) does not replace the one already recorded.
 /// `None` sent on every failure, for the PBAP indicator.
-pub(super) async fn sync_contacts(addr: BtAddr, tx: mpsc::Sender<Option<Vec<(String, String)>>>, reconnected: Arc<Notify>) {
+pub(super) async fn sync_contacts(address: BluetoothAddress, tx: mpsc::Sender<Option<Vec<(String, String)>>>, reconnected: Arc<Notify>) {
     tokio::time::sleep(CONTACTS_DELAY).await;
     loop {
         // No probe after a failure: each session may ask for authorisation again on the iPhone.
-        let (list, wait, known) = match pbap::pull(&addr).await {
+        let (list, wait, known) = match pbap::pull(&address).await {
             Ok(book) if book.contacts.is_empty() => {
                 tracing::warn!("empty PBAP phonebook: stored contacts kept");
                 (None, CONTACTS_RETRY, None)
@@ -53,7 +53,7 @@ pub(super) async fn sync_contacts(addr: BtAddr, tx: mpsc::Sender<Option<Vec<(Str
                     tokio::time::sleep(CONTACTS_DELAY).await;
                     break;
                 }
-                () = tokio::time::sleep(CONTACTS_PROBE), if known.is_some() => match pbap::size(&addr).await {
+                () = tokio::time::sleep(CONTACTS_PROBE), if known.is_some() => match pbap::size(&address).await {
                     Ok(count) if Some(count) != known => {
                         tracing::info!("phonebook size changed: contacts read again");
                         break;

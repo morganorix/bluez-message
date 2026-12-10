@@ -8,11 +8,11 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 
-use crate::model::protocol::{Cmd, Out};
+use crate::model::protocol::{Command, Out};
 use crate::t;
 
 /// Maximum length of a daemon line seen by the GUI (the contacts fit on one line).
-const MAX_DAEMON_LINE: usize = 16 * 1024 * 1024;
+const MAXIMUM_DAEMON_LINE: usize = 16 * 1024 * 1024;
 
 const RETRY: Duration = Duration::from_secs(2);
 
@@ -29,7 +29,7 @@ pub enum Link {
 }
 
 /// Connects to the daemon and stays there (retry every 2 s) until `cmds` is closed.
-pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut on: impl FnMut(Link)) {
+pub async fn client(path: PathBuf, mut commands: mpsc::UnboundedReceiver<Command>, mut on: impl FnMut(Link)) {
     let mut reported = false;
     let mut last_start: Option<tokio::time::Instant> = None;
     loop {
@@ -38,9 +38,9 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
                 reported = false;
                 last_start = None;
                 on(Link::Up);
-                match session(stream, &mut cmds, &mut on).await {
+                match session(stream, &mut commands, &mut on).await {
                     Ok(()) => return,
-                    Err(msg) => on(Link::Down(msg)),
+                    Err(message) => on(Link::Down(message)),
                 }
             }
             Err(error) => {
@@ -56,7 +56,7 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
         }
         tokio::select! {
             () = tokio::time::sleep(RETRY) => {}
-            command = cmds.recv() => match command {
+            command = commands.recv() => match command {
                 None => return,
                 Some(_) => on(Link::Down(t!("bluez-messaged daemon unreachable: command ignored").into())),
             },
@@ -70,28 +70,28 @@ fn start_due(last: Option<tokio::time::Instant>, now: tokio::time::Instant) -> b
 }
 
 /// `Ok`: `cmds` closed; `Err`: link lost.
-async fn session(stream: UnixStream, cmds: &mut mpsc::UnboundedReceiver<Cmd>, on: &mut impl FnMut(Link)) -> Result<(), String> {
+async fn session(stream: UnixStream, commands: &mut mpsc::UnboundedReceiver<Command>, on: &mut impl FnMut(Link)) -> Result<(), String> {
     let (read_half, mut write_half) = stream.into_split();
     let mut read_half = BufReader::new(read_half);
     // Kept from one round to the next: a read interrupted by `select!` keeps its bytes in `buf`.
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     loop {
-        let mut limited = (&mut read_half).take((MAX_DAEMON_LINE + 1 - buf.len()) as u64);
+        let mut limited = (&mut read_half).take((MAXIMUM_DAEMON_LINE + 1 - buffer.len()) as u64);
         tokio::select! {
-            count = limited.read_until(b'\n', &mut buf) => match count {
+            count = limited.read_until(b'\n', &mut buffer) => match count {
                 Ok(0) => return Err(t!("bluez-messaged daemon stopped").into()),
-                Ok(_) if buf.last() == Some(&b'\n') => {
-                    match serde_json::from_slice::<Out>(&buf) {
+                Ok(_) if buffer.last() == Some(&b'\n') => {
+                    match serde_json::from_slice::<Out>(&buffer) {
                         Ok(event) => on(Link::Event(Box::new(event))),
                         Err(error) => tracing::debug!("unreadable daemon line: {error}"),
                     }
-                    buf.clear();
+                    buffer.clear();
                 }
-                Ok(_) if buf.len() > MAX_DAEMON_LINE => return Err(t!("line longer than {0} bytes rejected", MAX_DAEMON_LINE)),
+                Ok(_) if buffer.len() > MAXIMUM_DAEMON_LINE => return Err(t!("line longer than {0} bytes rejected", MAXIMUM_DAEMON_LINE)),
                 Ok(_) => {}
                 Err(error) => return Err(t!("bluez-messaged daemon: {0}", error)),
             },
-            command = cmds.recv() => {
+            command = commands.recv() => {
                 let Some(command) = command else { return Ok(()) };
                 let mut line = serde_json::to_string(&command).map_err(|error| error.to_string())?;
                 line.push('\n');
@@ -115,8 +115,8 @@ pub fn forward_open(number: Option<String>) -> std::io::Result<()> {
     stream.set_write_timeout(wait)?;
     stream.set_read_timeout(wait)?;
     let mut lines = Vec::new();
-    for cmd in [Cmd::Open { number }, Cmd::Quit] {
-        serde_json::to_writer(&mut lines, &cmd).map_err(std::io::Error::other)?;
+    for command in [Command::Open { number }, Command::Quit] {
+        serde_json::to_writer(&mut lines, &command).map_err(std::io::Error::other)?;
         lines.push(b'\n');
     }
     stream.write_all(&lines)?;

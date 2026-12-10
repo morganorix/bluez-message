@@ -10,7 +10,7 @@ use crate::service::ipc;
 /// `systemctl --user show-environment`: answer delay and largest output read.
 const SHOW_ENV_TIMEOUT: Duration = Duration::from_secs(3);
 
-const SHOW_ENV_MAX: u64 = 64 * 1024;
+const SHOW_ENV_MAXIMUM: u64 = 64 * 1024;
 
 /// Window of the current call (`bluez-msg-call`, installed next to the daemon): one instance at most,
 /// it closes itself at the end of the call; a thread waits for it (no zombie process).
@@ -37,8 +37,8 @@ fn run_ui(bin: &str, env: &[(&str, &str)]) {
     let exe = std::env::current_exe().map(|path| path.with_file_name(bin));
     let child = exe.and_then(|path| std::process::Command::new(path).envs(display_env()).envs(env.iter().copied()).stdin(std::process::Stdio::null()).spawn());
     match child {
-        Ok(mut child) => {
-            let _ = child.wait();
+        Ok(mut process) => {
+            let _ = process.wait();
         }
         Err(error) => tracing::warn!("{bin}: {error}"),
     }
@@ -51,8 +51,8 @@ pub(crate) fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> c
     // One launch at a time: repeated `Open` before the window subscribes start nothing more.
     static LAUNCHING: AtomicBool = AtomicBool::new(false);
     let number = number
-        .map(|number| {
-            let number = crate::model::phone::strip_separators(number);
+        .map(|asked| {
+            let number = crate::model::phone::strip_separators(asked);
             crate::model::bmessage::validate_number(&number)?;
             Ok::<_, Error>(number)
         })
@@ -66,7 +66,7 @@ pub(crate) fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> c
     }
     // Number in the environment, not in argv (visible to all in `/proc`).
     std::thread::spawn(move || {
-        let env: Vec<_> = number.iter().map(|number| (ipc::OPEN_ENV, number.as_str())).collect();
+        let env: Vec<_> = number.iter().map(|asked| (ipc::OPEN_ENV, asked.as_str())).collect();
         run_ui("bluez-message", &env);
         LAUNCHING.store(false, Ordering::Release);
     });
@@ -109,7 +109,7 @@ fn show_environment() -> std::io::Result<Vec<u8>> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let mut out = Vec::new();
-        let outcome = stdout.take(SHOW_ENV_MAX).read_to_end(&mut out).map(|_| out);
+        let outcome = stdout.take(SHOW_ENV_MAXIMUM).read_to_end(&mut out).map(|_| out);
         let _ = tx.send(outcome);
     });
     let out = match rx.recv_timeout(SHOW_ENV_TIMEOUT) {
@@ -123,7 +123,7 @@ fn show_environment() -> std::io::Result<Vec<u8>> {
             });
         }
     }?;
-    if out.len() as u64 == SHOW_ENV_MAX {
+    if out.len() as u64 == SHOW_ENV_MAXIMUM {
         // Output cut at the cap: `systemctl` may block on a full pipe.
         let _ = child.kill();
         let _ = child.wait();

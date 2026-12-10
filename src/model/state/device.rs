@@ -1,18 +1,18 @@
 //! Settings, Bluetooth adapter and pairing as reported by the daemon.
 
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::model::numbering::Id;
-use crate::model::protocol::{Cmd, Device, Nearby};
+use crate::model::protocol::{Command, Device, Nearby};
 use crate::model::settings::Settings;
 
 /// Settings as the daemon publishes them.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Prefs {
+pub struct PublishedSettings {
     pub settings: Settings,
     pub langs: Vec<String>,
     pub devices: Vec<Device>,
     /// `None`: none configured yet (setup mode).
-    pub device: Option<BtAddr>,
+    pub device: Option<BluetoothAddress>,
     /// Country numbers are read with.
     pub home: Option<Id>,
     /// Country chosen without a setting ("Automatic").
@@ -35,18 +35,18 @@ pub struct Pairing {
     /// Devices seen by the last search.
     pub found: Vec<Nearby>,
     /// Passkey awaiting confirmation.
-    pub confirm: Option<(BtAddr, u32)>,
+    pub confirm: Option<(BluetoothAddress, u32)>,
     /// Result of the last pairing: `Err` holds the daemon's reason.
-    pub paired: Option<(BtAddr, Result<(), String>)>,
+    pub paired: Option<(BluetoothAddress, Result<(), String>)>,
 }
 
 impl Pairing {
     /// Command sent: a new pairing forgets the previous result, an answer withdraws the question
     /// (neither can then be shown stale nor sent twice).
-    pub fn sent(&mut self, cmd: &Cmd) {
-        match cmd {
-            Cmd::Pair { .. } => self.paired = None,
-            Cmd::Confirm { .. } => self.confirm = None,
+    pub fn sent(&mut self, command: &Command) {
+        match command {
+            Command::Pair { .. } => self.paired = None,
+            Command::Confirm { .. } => self.confirm = None,
             _ => {}
         }
     }
@@ -54,29 +54,29 @@ impl Pairing {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::address::BtAddr;
-    use crate::model::protocol::{Cmd, Out};
+    use crate::model::address::BluetoothAddress;
+    use crate::model::protocol::{Command, Out};
     use crate::model::state::State;
 
     use super::*;
 
     #[test]
     fn pairing_follows_the_daemon() {
-        let addr: BtAddr = "00:11:22:33:44:55".parse().unwrap();
-        let mut st = State::default();
-        drop(st.apply(Out::Adapter { present: true, powered: false, discovering: false }));
-        assert_eq!(st.pairing.adapter, Some(Adapter { present: true, powered: false, discovering: false }));
-        drop(st.apply(Out::Confirm { addr: addr.clone(), passkey: 42 }));
-        assert_eq!(st.pairing.confirm, Some((addr.clone(), 42)));
+        let address: BluetoothAddress = "00:11:22:33:44:55".parse().unwrap();
+        let mut state = State::default();
+        drop(state.apply(Out::Adapter { present: true, powered: false, discovering: false }));
+        assert_eq!(state.pairing.adapter, Some(Adapter { present: true, powered: false, discovering: false }));
+        drop(state.apply(Out::Confirm { address: address.clone(), passkey: 42 }));
+        assert_eq!(state.pairing.confirm, Some((address.clone(), 42)));
         // The end of the pairing withdraws the confirmation.
-        drop(st.apply(Out::Paired { addr: addr.clone(), ok: false, error: Some("rejected".into()) }));
-        assert_eq!(st.pairing.confirm, None);
-        assert_eq!(st.pairing.paired, Some((addr.clone(), Err("rejected".into()))));
+        drop(state.apply(Out::Paired { address: address.clone(), ok: false, error: Some("rejected".into()) }));
+        assert_eq!(state.pairing.confirm, None);
+        assert_eq!(state.pairing.paired, Some((address.clone(), Err("rejected".into()))));
         // Retrying forgets the failure; answering withdraws the question.
-        st.pairing.sent(&Cmd::Pair { addr: addr.clone() });
-        assert_eq!(st.pairing.paired, None);
-        drop(st.apply(Out::Confirm { addr, passkey: 42 }));
-        st.pairing.sent(&Cmd::Confirm { ok: true });
-        assert_eq!(st.pairing.confirm, None);
+        state.pairing.sent(&Command::Pair { address: address.clone() });
+        assert_eq!(state.pairing.paired, None);
+        drop(state.apply(Out::Confirm { address, passkey: 42 }));
+        state.pairing.sent(&Command::Confirm { ok: true });
+        assert_eq!(state.pairing.confirm, None);
     }
 }

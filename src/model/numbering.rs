@@ -11,7 +11,7 @@ use phonenumber::metadata::DATABASE;
 use phonenumber::{Mode, Type};
 
 /// Entries kept by the analysis cache before it is emptied.
-const CACHE_MAX: usize = 4096;
+const CACHE_MAXIMUM: usize = 4096;
 
 /// Country of ISO 3166 code `code` (`fr`, case-insensitive).
 #[must_use]
@@ -47,17 +47,17 @@ pub fn label(id: Id) -> &'static str {
 /// from the system's (`de` → `de`), else the territory of the system locale `sys`
 /// (`fr_BE.UTF-8` → `be`), else its language (`fr` → `fr`).
 #[must_use]
-pub fn home(pref: Option<&str>, lang: Option<&str>, sys: Option<&str>) -> Option<Id> {
-    if let Some(preferred) = pref {
+pub fn home(preference: Option<&str>, language: Option<&str>, sys: Option<&str>) -> Option<Id> {
+    if let Some(preferred) = preference {
         return parse_code(preferred);
     }
-    resolve(sys, lang)
+    resolve(sys, language)
 }
 
 /// [`home`] without a setting: `sys` system locale, `lang` interface language.
-fn resolve(sys: Option<&str>, lang: Option<&str>) -> Option<Id> {
+fn resolve(sys: Option<&str>, chosen: Option<&str>) -> Option<Id> {
     let local = sys.and_then(from_locale);
-    match lang {
+    match chosen {
         // Language that is not a country code (`en`): the system's territory still applies.
         Some(locale) if !sys.and_then(language).is_some_and(|system| system.eq_ignore_ascii_case(locale)) => from_locale(locale).or(local),
         _ => local,
@@ -72,10 +72,10 @@ fn language(raw: &str) -> Option<&str> {
 fn from_locale(raw: &str) -> Option<Id> {
     let code = raw.split(['.', '@']).next()?;
     let mut parts = code.split(['_', '-']);
-    let lang = parts.next()?;
+    let language = parts.next()?;
     match parts.next() {
         Some(territory) => parse_code(territory),
-        None => parse_code(lang),
+        None => parse_code(language),
     }
 }
 
@@ -93,15 +93,15 @@ fn facts(number: &str, home: Option<Id>) -> Facts {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
     let cache_key = (number.to_owned(), home);
-    if let Some(facts) = cache.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
+    if let Some(facts) = cache.lock().ok().and_then(|entries| entries.get(&cache_key).cloned()) {
         return facts;
     }
     let facts = analyse(number, home);
-    if let Ok(mut cache) = cache.lock() {
-        if cache.len() >= CACHE_MAX {
-            cache.clear();
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= CACHE_MAXIMUM {
+            entries.clear();
         }
-        cache.insert(cache_key, facts.clone());
+        entries.insert(cache_key, facts.clone());
     }
     facts
 }
@@ -112,9 +112,9 @@ fn analyse(number: &str, home: Option<Id>) -> Facts {
     match parsed {
         // Country unknown: national numbers unreadable, so every key stays on the fallback to keep
         // `06…` and `+33 6…` together.
-        Some(parsed) => Facts {
-            key: if home.is_some() { parsed.format().mode(Mode::E164).to_string() } else { fallback_key(number) },
-            landline: parsed.number_type(&DATABASE) == Type::FixedLine,
+        Some(phone_number) => Facts {
+            key: if home.is_some() { phone_number.format().mode(Mode::E164).to_string() } else { fallback_key(number) },
+            landline: phone_number.number_type(&DATABASE) == Type::FixedLine,
         },
         None => Facts { key: fallback_key(number), landline: false },
     }

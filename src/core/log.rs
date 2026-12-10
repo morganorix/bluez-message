@@ -61,9 +61,9 @@ fn mac_at(bytes: &[u8], i: usize) -> Option<u8> {
 struct Redacted(Vec<u8>);
 
 impl Write for Redacted {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.extend_from_slice(buf);
-        Ok(buf.len())
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.0.extend_from_slice(buffer);
+        Ok(buffer.len())
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -79,7 +79,7 @@ impl Drop for Redacted {
 }
 
 /// Installs the `tracing` subscriber on stderr (systemd journal for the daemon).
-pub fn init() {
+pub fn initialize() {
     let raw = std::env::var(ENV).ok();
     let lvl = level(raw.as_deref());
     let _ = tracing_subscriber::fmt().with_writer(Redacted::default).with_max_level(lvl.unwrap_or(LevelFilter::INFO)).try_init();

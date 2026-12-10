@@ -64,7 +64,7 @@ icons! {
     Magnify => "magnify",
     Message => "message",
     MessageText => "message-text",
-    MicOff => "microphone-off",
+    MicrophoneOff => "microphone-off",
     Phone => "phone",
     PhoneBluetooth => "phone-bluetooth",
     Plus => "plus",

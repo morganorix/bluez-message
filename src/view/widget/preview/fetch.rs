@@ -8,7 +8,7 @@ use image::{ImageReader, Limits};
 use ureq::unversioned::transport::DefaultConnector;
 use ureq::{Agent, ResponseExt};
 
-use super::html::{DESCRIPTION_MAX, Meta, TITLE_MAX, absolute, parse, tidy};
+use super::html::{DESCRIPTION_MAXIMUM, Meta, TITLE_MAXIMUM, absolute, parse, tidy};
 use super::safe_resolver::SafeResolver;
 use super::{THUMB, domain, https};
 
@@ -17,11 +17,11 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const REDIRECTS: u32 = 3;
 
 /// Read of the page, stopped earlier at `</head>`.
-pub(super) const HTML_MAX: u64 = 512 * 1024;
-const IMAGE_MAX: u64 = 2 * 1024 * 1024;
+pub(super) const HTML_MAXIMUM: u64 = 512 * 1024;
+const IMAGE_MAXIMUM: u64 = 2 * 1024 * 1024;
 
 /// oEmbed answer (a few hundred bytes in practice).
-const OEMBED_MAX: u64 = 16 * 1024;
+const OEMBED_MAXIMUM: u64 = 16 * 1024;
 
 /// Decoded image: side and memory.
 const IMAGE_SIDE: u32 = 4096;
@@ -85,13 +85,13 @@ pub(super) fn fetch(agent: &Agent, url: &str) -> Option<Fetched> {
 
 /// Meta data of the page, then its image (a failing image leaves the preview without one).
 fn page(agent: &Agent, url: &str) -> Result<(Meta, Option<egui::ColorImage>), Fail> {
-    let mut resp = agent.get(url).call()?;
-    let html = resp.body().mime_type().is_some_and(|mime| mime == "text/html" || mime == "application/xhtml+xml");
+    let mut response = agent.get(url).call()?;
+    let html = response.body().mime_type().is_some_and(|mime| mime == "text/html" || mime == "application/xhtml+xml");
     if !html {
         return Err(Fail::NotHtml);
     }
-    let base = resp.get_uri().clone();
-    let head = read_head(resp.body_mut().as_reader().take(HTML_MAX))?;
+    let base = response.get_uri().clone();
+    let head = read_head(response.body_mut().as_reader().take(HTML_MAXIMUM))?;
     let meta = parse(&head);
     if meta.title.is_empty() {
         return Err(Fail::NoTitle);
@@ -126,7 +126,7 @@ fn youtube(url: &str) -> Option<&str> {
 fn video(agent: &Agent, id: &str) -> Result<(Meta, Option<egui::ColorImage>), Fail> {
     // `id` is checked by `youtube`: nothing to encode in it.
     let url = format!("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3D{id}");
-    let body = agent.get(&url).call()?.body_mut().with_config().limit(OEMBED_MAX).read_to_string()?;
+    let body = agent.get(&url).call()?.body_mut().with_config().limit(OEMBED_MAXIMUM).read_to_string()?;
     let meta = oembed(&body)?;
     if meta.title.is_empty() {
         return Err(Fail::NoTitle);
@@ -147,8 +147,8 @@ fn oembed(body: &str) -> Result<Meta, Fail> {
     }
     let embed: OEmbed = serde_json::from_str(body)?;
     Ok(Meta {
-        title: tidy(&embed.title, TITLE_MAX),
-        description: tidy(&embed.author_name, DESCRIPTION_MAX),
+        title: tidy(&embed.title, TITLE_MAXIMUM),
+        description: tidy(&embed.author_name, DESCRIPTION_MAXIMUM),
         image: embed.thumbnail_url.map(|address| address.trim().to_owned()),
     })
 }
@@ -159,32 +159,32 @@ fn thumbnail(agent: &Agent, url: &str) -> Option<egui::ColorImage> {
 }
 
 fn picture(agent: &Agent, url: &str) -> Result<egui::ColorImage, Fail> {
-    let mut resp = agent.get(url).call()?;
-    if !resp.body().mime_type().is_some_and(|mime| mime.starts_with("image/")) {
+    let mut response = agent.get(url).call()?;
+    if !response.body().mime_type().is_some_and(|mime| mime.starts_with("image/")) {
         return Err(Fail::NotImage);
     }
-    thumb(&resp.body_mut().with_config().limit(IMAGE_MAX).read_to_vec()?)
+    thumb(&response.body_mut().with_config().limit(IMAGE_MAXIMUM).read_to_vec()?)
 }
 
 /// Start of the page up to `</head>` (included) or the end of `r`.
 fn read_head(mut reader: impl Read) -> std::io::Result<String> {
-    let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
+    let (mut buffer, mut chunk) = (Vec::new(), [0u8; 8192]);
     loop {
         let count = reader.read(&mut chunk)?;
         if count == 0 {
             break;
         }
         // Tag possibly split between two reads.
-        let from = buf.len().saturating_sub(6);
+        let from = buffer.len().saturating_sub(6);
         // `Read` never reports more than `chunk.len()` bytes; otherwise the page is not trusted.
         let Some(read) = chunk.get(..count) else { return Err(std::io::Error::other("read longer than its buffer")) };
-        buf.extend_from_slice(read);
-        if let Some(i) = buf.get(from..).and_then(|tail| tail.windows(7).position(|window| window.eq_ignore_ascii_case(b"</head>"))) {
-            buf.truncate(from + i + 7);
+        buffer.extend_from_slice(read);
+        if let Some(i) = buffer.get(from..).and_then(|tail| tail.windows(7).position(|window| window.eq_ignore_ascii_case(b"</head>"))) {
+            buffer.truncate(from + i + 7);
             break;
         }
     }
-    Ok(String::from_utf8_lossy(&buf).into_owned())
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
 /// Decodes a bounded image and reduces it to [`THUMB`] pixels at most.
@@ -195,8 +195,8 @@ fn thumb(bytes: &[u8]) -> Result<egui::ColorImage, Fail> {
     limits.max_image_height = Some(IMAGE_SIDE);
     limits.max_alloc = Some(IMAGE_ALLOC);
     reader.limits(limits);
-    let img = reader.decode()?.thumbnail(THUMB, THUMB).to_rgba8();
-    Ok(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw()))
+    let image = reader.decode()?.thumbnail(THUMB, THUMB).to_rgba8();
+    Ok(egui::ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], image.as_raw()))
 }
 
 #[cfg(test)]
@@ -256,8 +256,8 @@ mod tests {
         // Split across two 8 KiB reads.
         let split = format!("{}</head>tail", " ".repeat(8190));
         assert!(read_head(split.as_bytes()).unwrap().ends_with("</head>"));
-        let big = "a".repeat(2 * HTML_MAX as usize);
-        assert_eq!(read_head(big.as_bytes().take(HTML_MAX)).unwrap().len(), HTML_MAX as usize);
+        let big = "a".repeat(2 * HTML_MAXIMUM as usize);
+        assert_eq!(read_head(big.as_bytes().take(HTML_MAXIMUM)).unwrap().len(), HTML_MAXIMUM as usize);
     }
 
     #[test]

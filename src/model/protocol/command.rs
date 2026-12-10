@@ -2,14 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::model::settings::Settings;
 
-use super::{ConvFlags, Cursor, Item};
+use super::{ConversationFlags, Cursor, Item};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
-pub enum Cmd {
+pub enum Command {
     Send { to: String, text: String },
     Answer,
     Hangup,
@@ -32,7 +32,7 @@ pub enum Cmd {
     /// Restarts the iPhone's Bluetooth link (Disconnect + Connect): handled by the daemon.
     Reconnect,
     /// Switches iPhone (paired device): the daemon stores the address and restarts.
-    SetDevice { addr: BtAddr },
+    SetDevice { #[serde(rename = "addr")] address: BluetoothAddress },
     /// Permanently erases the SMS deleted from the app: handled by the daemon.
     PurgeHidden,
     /// Clears the local history: handled by the daemon.
@@ -49,13 +49,13 @@ pub enum Cmd {
     /// Starts or stops the search for nearby devices: handled by the daemon (setup).
     Discover { on: bool },
     /// Pairs a device (then trusts and connects it): handled by the daemon (setup).
-    Pair { addr: BtAddr },
+    Pair { #[serde(rename = "addr")] address: BluetoothAddress },
     /// Answer to the pending passkey confirmation ([`Out::Confirm`](crate::model::protocol::Out::Confirm)): handled by the daemon (setup).
     Confirm { ok: bool },
     /// Connects a paired device: handled by the daemon (setup).
-    Connect { addr: BtAddr },
+    Connect { #[serde(rename = "addr")] address: BluetoothAddress },
     /// Removes a paired device from BlueZ (not the one in use): handled by the daemon.
-    Forget { addr: BtAddr },
+    Forget { #[serde(rename = "addr")] address: BluetoothAddress },
     /// Searches the SMS of the history (accents and case ignored), newest first, page after `before`:
     /// handled by the daemon, answered to the requester only ([`Out::Hits`](crate::model::protocol::Out::Hits)).
     Search {
@@ -67,7 +67,8 @@ pub enum Cmd {
     /// answered to the requester only ([`Out::Older`](crate::model::protocol::Out::Older)).
     Older { key: String, before: Cursor, limit: u32 },
     /// Mute (no notification) or archive conversation `key`: handled by the daemon, published as [`Out::Conv`](crate::model::protocol::Out::Conv).
-    ConvFlags { key: String, #[serde(flatten)] flags: ConvFlags },
+    #[serde(rename = "conv_flags")]
+    ConversationFlags { key: String, #[serde(flatten)] flags: ConversationFlags },
     /// Writes the history (conversation `key`, or all of it) to a JSON file of the download folder:
     /// handled by the daemon, answered to the requester only ([`Out::Exported`](crate::model::protocol::Out::Exported)).
     Export {
@@ -77,7 +78,7 @@ pub enum Cmd {
     Quit,
 }
 
-impl Cmd {
+impl Command {
     /// Command for the adapter and pairing (`setup::Setup`), available without a configured device.
     #[must_use]
     pub fn is_setup(&self) -> bool {

@@ -12,20 +12,20 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, broadcast, mpsc};
 
-use crate::model::protocol::{Cmd, Out, parse_cmd};
+use crate::model::protocol::{Command, Out, parse_command};
 use crate::t;
 
-use super::MAX_LINE;
+use super::MAXIMUM_LINE;
 use super::snapshot::Snapshot;
 
-const MAX_CLIENTS: usize = 16;
+const MAXIMUM_CLIENTS: usize = 16;
 
 /// A client that stops reading is disconnected after this delay.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const BROADCAST: usize = 4096;
 
 /// Command from a client, with the channel to send back an error that concerns only that client.
-pub type Request = (Cmd, Option<mpsc::Sender<Out>>);
+pub type Request = (Command, Option<mpsc::Sender<Out>>);
 
 type Shared = Arc<Mutex<(Snapshot, broadcast::Sender<Out>)>>;
 
@@ -90,12 +90,12 @@ fn lock(path: &Path) -> io::Result<File> {
 /// before the `chmod`, or replace the socket and the lock.
 fn private_parent(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    let dir = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let metadata = std::fs::metadata(dir)?;
+    let directory = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let metadata = std::fs::metadata(directory)?;
     // SAFETY: geteuid has no precondition and cannot fail.
     let me = unsafe { libc::geteuid() };
     if metadata.uid() != me || metadata.mode() & 0o077 != 0 {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("{0} must belong to you and be closed to others (0700)", dir.display())));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("{0} must belong to you and be closed to others (0700)", directory.display())));
     }
     Ok(())
 }
@@ -127,7 +127,7 @@ pub fn spawn_server(bound: Bound, requests: mpsc::Sender<Request>) -> Hub {
     let (tx, _) = broadcast::channel(BROADCAST);
     let inner: Shared = Arc::new(Mutex::new((Snapshot::default(), tx)));
     let shared = Arc::clone(&inner);
-    let slots = Arc::new(Semaphore::new(MAX_CLIENTS));
+    let slots = Arc::new(Semaphore::new(MAXIMUM_CLIENTS));
     tokio::spawn(async move {
         loop {
             match listener.accept().await {
@@ -204,31 +204,31 @@ impl Drop for AbortOnDrop {
 }
 
 async fn read_commands(mut reader: BufReader<tokio::net::unix::OwnedReadHalf>, reply: mpsc::Sender<Out>, requests: mpsc::Sender<Request>) {
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     loop {
-        buf.clear();
-        match (&mut reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf).await {
+        buffer.clear();
+        match (&mut reader).take(MAXIMUM_LINE as u64 + 1).read_until(b'\n', &mut buffer).await {
             Ok(0) | Err(_) => return,
-            Ok(_) if buf.last() != Some(&b'\n') && buf.len() > MAX_LINE => {
-                let _ = reply.send(Out::Error { msg: t!("line longer than {0} bytes rejected", MAX_LINE) }).await;
+            Ok(_) if buffer.last() != Some(&b'\n') && buffer.len() > MAXIMUM_LINE => {
+                let _ = reply.send(Out::Error { message: t!("line longer than {0} bytes rejected", MAXIMUM_LINE) }).await;
                 return;
             }
             Ok(_) => {}
         }
-        let line = String::from_utf8_lossy(&buf);
+        let line = String::from_utf8_lossy(&buffer);
         if line.trim().is_empty() {
             continue;
         }
-        match parse_cmd(&line) {
+        match parse_command(&line) {
             // A client cannot stop the daemon: `quit` only closes its own connection.
-            Ok(Cmd::Quit) => return,
-            Ok(cmd) => {
-                if requests.send((cmd, Some(reply.clone()))).await.is_err() {
+            Ok(Command::Quit) => return,
+            Ok(command) => {
+                if requests.send((command, Some(reply.clone()))).await.is_err() {
                     return;
                 }
             }
             Err(error) => {
-                let _ = reply.send(Out::Error { msg: error.to_string() }).await;
+                let _ = reply.send(Out::Error { message: error.to_string() }).await;
             }
         }
     }
@@ -244,8 +244,8 @@ mod tests {
     use tokio::net::UnixStream;
     use tokio::sync::mpsc;
 
-    use crate::model::protocol::{Cmd, Out, Profile};
-    use crate::service::ipc::MAX_LINE;
+    use crate::model::protocol::{Command, Out, Profile};
+    use crate::service::ipc::MAXIMUM_LINE;
     use crate::service::ipc::test_support::sms;
 
     use super::*;
@@ -256,19 +256,19 @@ mod tests {
     }
 
     /// Directory like `$XDG_RUNTIME_DIR`: 0700 (the `tempdir` default follows the umask).
-    fn private_dir() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        dir
+    fn private_directory() -> tempfile::TempDir {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        directory
     }
 
     #[tokio::test]
     async fn server_replays_broadcasts_and_limits_lines() {
-        let dir = private_dir();
-        let path = dir.path().join("t.sock");
-        let (req_tx, mut req_rx) = mpsc::channel(8);
+        let directory = private_directory();
+        let path = directory.path().join("t.sock");
+        let (request_tx, mut request_rx) = mpsc::channel(8);
         let bound = bind(&path).await.unwrap();
-        let hub = spawn_server(bound, req_tx);
+        let hub = spawn_server(bound, request_tx);
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         // Second daemon refused.
         assert_eq!(bind(&path).await.unwrap_err().kind(), io::ErrorKind::AddrInUse);
@@ -281,30 +281,30 @@ mod tests {
         assert_eq!(next(&mut lines).await, Some(Out::Status { link: Profile::Map, up: true }));
 
         write_half.write_all(b"{\"cmd\":\"answer\"}\n").await.unwrap();
-        let (cmd, reply) = req_rx.recv().await.unwrap();
-        assert_eq!(cmd, Cmd::Answer);
-        reply.unwrap().send(Out::Error { msg: "busy".into() }).await.unwrap();
-        assert_eq!(next(&mut lines).await, Some(Out::Error { msg: "busy".into() }));
+        let (command, reply) = request_rx.recv().await.unwrap();
+        assert_eq!(command, Command::Answer);
+        reply.unwrap().send(Out::Error { message: "busy".into() }).await.unwrap();
+        assert_eq!(next(&mut lines).await, Some(Out::Error { message: "busy".into() }));
 
         write_half.write_all(b"not json\n").await.unwrap();
         assert!(matches!(next(&mut lines).await, Some(Out::Error { .. })));
 
-        write_half.write_all(&vec![b'a'; MAX_LINE + 10]).await.unwrap();
+        write_half.write_all(&vec![b'a'; MAXIMUM_LINE + 10]).await.unwrap();
         assert!(matches!(next(&mut lines).await, Some(Out::Error { .. })));
         assert_eq!(next(&mut lines).await, None, "connection closed after an over-long line");
     }
 
     #[tokio::test]
     async fn bind_refuses_open_parent() {
-        let dir = private_dir();
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(bind(&dir.path().join("t.sock")).await.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        let directory = private_directory();
+        std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(bind(&directory.path().join("t.sock")).await.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     }
 
     #[tokio::test]
     async fn bind_refuses_non_socket() {
-        let dir = private_dir();
-        let path = dir.path().join("f");
+        let directory = private_directory();
+        let path = directory.path().join("f");
         std::fs::write(&path, b"x").unwrap();
         assert_eq!(bind(&path).await.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
     }

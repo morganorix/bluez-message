@@ -43,7 +43,7 @@ CREATE TABLE reads_new (device TEXT NOT NULL, key TEXT NOT NULL, until TEXT NOT 
 /// Step `i` brings the database from `user_version` `i` to `i + 1`, in its own transaction.
 type Migration = fn(&Transaction<'_>, &str) -> rusqlite::Result<()>;
 
-pub(super) const MIGRATIONS: [Migration; 5] = [v1_base, v2_reads, v3_hidden, v4_device, v5_convs];
+pub(super) const MIGRATIONS: [Migration; 5] = [v1_base, v2_reads, v3_hidden, v4_device, v5_conversations];
 
 /// Index in [`MIGRATIONS`] of the step to v4, preceded by a copy to [`V3_BAK`].
 pub(super) const TO_V4: usize = 3;
@@ -58,8 +58,8 @@ pub(super) const V3_BAK: &str = ".v3.bak";
 pub(super) const V4_BAK: &str = ".v4.bak";
 
 /// Neither SMS nor calls, whatever the device.
-pub(super) fn is_empty(db: &Connection) -> rusqlite::Result<bool> {
-    db.query_row("SELECT NOT EXISTS (SELECT 1 FROM messages) AND NOT EXISTS (SELECT 1 FROM calls)", [], |row| row.get(0))
+pub(super) fn is_empty(database: &Connection) -> rusqlite::Result<bool> {
+    database.query_row("SELECT NOT EXISTS (SELECT 1 FROM messages) AND NOT EXISTS (SELECT 1 FROM calls)", [], |row| row.get(0))
 }
 
 /// `<file><suffix>`; `None` in memory.
@@ -70,16 +70,16 @@ pub(super) fn backup_path(path: Option<&Path>, suffix: &str) -> Option<PathBuf> 
 }
 
 /// Copy of a non-empty database to `<file><suffix>` (0600), if there is none yet.
-pub(super) fn backup(db: &Connection, path: Option<&Path>, suffix: &str) -> crate::core::error::Result<()> {
+pub(super) fn backup(database: &Connection, path: Option<&Path>, suffix: &str) -> crate::core::error::Result<()> {
     let Some(bak) = backup_path(path, suffix) else { return Ok(()) };
-    if is_empty(db)? || bak.exists() {
+    if is_empty(database)? || bak.exists() {
         return Ok(());
     }
     // Created empty as 0600 first: `VACUUM INTO` would follow the umask.
     std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&bak)?;
     let copy = || -> crate::core::error::Result<()> {
         let to = bak.to_str().ok_or_else(|| std::io::Error::other("non UTF-8 path"))?;
-        db.execute("VACUUM INTO ?1", [to])?;
+        database.execute("VACUUM INTO ?1", [to])?;
         Ok(())
     };
     let done = copy();
@@ -93,8 +93,8 @@ pub(super) fn backup(db: &Connection, path: Option<&Path>, suffix: &str) -> crat
 }
 
 /// `table` comes from a constant: it is bound anyway.
-fn has_column(db: &Connection, table: &str, name: &str) -> rusqlite::Result<bool> {
-    db.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, name], |row| row.get(0))
+fn has_column(database: &Connection, table: &str, name: &str) -> rusqlite::Result<bool> {
+    database.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, name], |row| row.get(0))
 }
 
 /// v1: base tables; a database created before the `local` column gets it.
@@ -138,7 +138,7 @@ fn v4_device(tx: &Transaction<'_>, device: &str) -> rusqlite::Result<()> {
 
 /// v5: searchable text (lowercase without accents, see [`fold`]) and per-conversation flags (mute, archive).
 /// A v5 base set back by an older release only gets the rows it added without `folded` filled.
-fn v5_convs(tx: &Transaction<'_>, _: &str) -> rusqlite::Result<()> {
+fn v5_conversations(tx: &Transaction<'_>, _: &str) -> rusqlite::Result<()> {
     if !has_column(tx, "messages", "folded")? {
         tx.execute("ALTER TABLE messages ADD COLUMN folded TEXT NOT NULL DEFAULT ''", [])?;
     }
@@ -193,15 +193,15 @@ mod tests {
     
     use crate::model::protocol::{CallKind, Out};
     use crate::service::history::History;
-    use crate::service::history::test_support::{DEV, count, dev, sms, tmp};
+    use crate::service::history::test_support::{DEVICE, count, device, sms, temporary};
 
     #[test]
     fn migrates_v3_to_v4() {
-        let dir = tmp("v3");
-        std::fs::create_dir_all(&dir).unwrap();
-        let db = dir.join("history.db");
+        let directory = temporary("v3");
+        std::fs::create_dir_all(&directory).unwrap();
+        let database = directory.join("history.db");
         {
-            let connection = Connection::open(&db).unwrap();
+            let connection = Connection::open(&database).unwrap();
             connection.execute_batch(SCHEMA_V3).unwrap();
             connection.execute_batch(
                 "INSERT INTO meta (k, v) VALUES ('since', '20261001T000000'), ('key_home', 'v1:FR');
@@ -214,103 +214,103 @@ mod tests {
             )
             .unwrap();
         }
-        let history = History::open(&db, &dev()).unwrap();
+        let history = History::open(&database, &device()).unwrap();
         assert_eq!(history.since(), "20261001T000000", "history start kept");
-        let version: i64 = history.db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let version: i64 = history.database.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 5);
         for table in ["messages", "calls", "contacts", "reads"] {
             let devices: Vec<String> =
-                history.db.prepare(&format!("SELECT DISTINCT device FROM {table}")).unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
-            assert_eq!(devices, [DEV], "{table}");
+                history.database.prepare(&format!("SELECT DISTINCT device FROM {table}")).unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+            assert_eq!(devices, [DEVICE], "{table}");
         }
-        let calls: i64 = history.db.query_row("SELECT count(*) FROM calls", [], |row| row.get(0)).unwrap();
+        let calls: i64 = history.database.query_row("SELECT count(*) FROM calls", [], |row| row.get(0)).unwrap();
         assert_eq!(calls, 1, "duplicate call merged");
         assert!(history.load(10).unwrap().contains(&Out::Read { key: "+33600000001".into(), until: "20261015T100000".into() }));
-        let bak = dir.join("history.db.v3.bak");
+        let bak = directory.join("history.db.v3.bak");
         assert_eq!(std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777, 0o600);
         assert!(!has_column(&Connection::open(&bak).unwrap(), "messages", "device").unwrap(), "copy taken before the migration");
         drop(history);
-        let history = History::open(&db, &dev()).unwrap();
+        let history = History::open(&database, &device()).unwrap();
         assert_eq!(history.load(10).unwrap().iter().filter(|event| matches!(event, Out::Sms { .. })).count(), 1, "reopening changes nothing");
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
     fn v4_set_back_to_v3_by_older_release() {
-        let dir = tmp("v3back");
-        let db = dir.join("history.db");
+        let directory = temporary("v3back");
+        let database = directory.join("history.db");
         {
-            let mut history = History::open(&db, &dev()).unwrap();
+            let mut history = History::open(&database, &device()).unwrap();
             history.set_since("20261001T000000");
             history.add_call("+33600000001", "20261015T110000", CallKind::Missed, 0).unwrap();
         }
         // What v0.1.5 does on start: user_version 3 and a fresh 'since'.
-        Connection::open(&db)
+        Connection::open(&database)
             .unwrap()
             .execute_batch("PRAGMA user_version = 3; INSERT OR IGNORE INTO meta (k, v) VALUES ('since', '20261018T000000');")
             .unwrap();
-        let history = History::open(&db, &dev()).unwrap();
+        let history = History::open(&database, &device()).unwrap();
         assert_eq!(history.since(), "20261001T000000", "history start kept");
-        let version: i64 = history.db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let version: i64 = history.database.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 5);
-        let stale: i64 = history.db.query_row("SELECT count(*) FROM meta WHERE k = 'since'", [], |row| row.get(0)).unwrap();
+        let stale: i64 = history.database.query_row("SELECT count(*) FROM meta WHERE k = 'since'", [], |row| row.get(0)).unwrap();
         assert_eq!(stale, 0);
         assert_eq!(history.load(10).unwrap().iter().filter(|event| matches!(event, Out::CallLog { .. })).count(), 1);
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
     fn migrates_v4_to_v5() {
-        let dir = tmp("v4");
-        let db = dir.join("history.db");
+        let directory = temporary("v4");
+        let database = directory.join("history.db");
         {
-            let mut history = History::open(&db, &dev()).unwrap();
+            let mut history = History::open(&database, &device()).unwrap();
             history.set_since("20261001T000000");
             history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "Été à l'Île"), false).unwrap();
             history.add_sms(&sms("06 00 00 00 01", "20261015T100100", "ok"), false).unwrap();
             history.add_call("06 00 00 00 01", "20261015T110000", CallKind::Missed, 0).unwrap();
             history.mark_read("+33600000001", "20261015T100000").unwrap();
-            history.db.execute_batch("ALTER TABLE messages DROP COLUMN folded; DROP TABLE convs; PRAGMA user_version = 4;").unwrap();
+            history.database.execute_batch("ALTER TABLE messages DROP COLUMN folded; DROP TABLE convs; PRAGMA user_version = 4;").unwrap();
         }
-        let history = History::open(&db, &dev()).unwrap();
-        let version: i64 = history.db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let history = History::open(&database, &device()).unwrap();
+        let version: i64 = history.database.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, 5);
-        let folded: Vec<String> = history.db.prepare("SELECT folded FROM messages ORDER BY ts").unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+        let folded: Vec<String> = history.database.prepare("SELECT folded FROM messages ORDER BY ts").unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(folded, ["ete a l'ile", "ok"]);
-        assert_eq!([count(&history.db, "messages"), count(&history.db, "calls"), count(&history.db, "reads"), count(&history.db, "convs")], [2, 1, 1, 0]);
-        let ok: String = history.db.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
+        assert_eq!([count(&history.database, "messages"), count(&history.database, "calls"), count(&history.database, "reads"), count(&history.database, "convs")], [2, 1, 1, 0]);
+        let ok: String = history.database.query_row("PRAGMA integrity_check", [], |row| row.get(0)).unwrap();
         assert_eq!(ok, "ok");
-        let bak = dir.join("history.db.v4.bak");
+        let bak = directory.join("history.db.v4.bak");
         assert_eq!(std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777, 0o600);
         let old: i64 = Connection::open(&bak).unwrap().pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(old, 4, "copy taken before the migration");
         // New SMS: folded on insert.
         history.add_sms(&sms("06 00 00 00 01", "20261015T100200", "ÇA"), false).unwrap();
-        let last: String = history.db.query_row("SELECT folded FROM messages ORDER BY ts DESC LIMIT 1", [], |row| row.get(0)).unwrap();
+        let last: String = history.database.query_row("SELECT folded FROM messages ORDER BY ts DESC LIMIT 1", [], |row| row.get(0)).unwrap();
         assert_eq!(last, "ca");
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]
     fn v5_set_back_by_older_release() {
-        let dir = tmp("v5back");
-        let db = dir.join("history.db");
+        let directory = temporary("v5back");
+        let database = directory.join("history.db");
         {
-            let mut history = History::open(&db, &dev()).unwrap();
+            let mut history = History::open(&database, &device()).unwrap();
             history.set_since("20261001T000000");
             history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "Déjà"), false).unwrap();
-            history.db.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '+33600000001', 1)", [DEV]).unwrap();
+            history.database.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '+33600000001', 1)", [DEVICE]).unwrap();
             // Older release: writes without `folded` and resets the version.
-            history.db.execute_batch(
+            history.database.execute_batch(
                 "INSERT INTO messages (device, key, number, ts, text, outgoing) VALUES ('00:11:22:33:44:55', '+33600000001', '0600000001', '20261015T100100', 'Où', 0);
                  PRAGMA user_version = 3;",
             )
             .unwrap();
         }
-        let history = History::open(&db, &dev()).unwrap();
-        let folded: Vec<String> = history.db.prepare("SELECT folded FROM messages ORDER BY ts").unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
+        let history = History::open(&database, &device()).unwrap();
+        let folded: Vec<String> = history.database.prepare("SELECT folded FROM messages ORDER BY ts").unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(folded, ["deja", "ou"]);
-        assert_eq!(count(&history.db, "convs"), 1, "flags kept");
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(count(&history.database, "convs"), 1, "flags kept");
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

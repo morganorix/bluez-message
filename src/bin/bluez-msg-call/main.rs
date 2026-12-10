@@ -15,15 +15,15 @@ const SIZE: [f32; 2] = [420.0, 150.0];
 
 #[derive(Parser)]
 #[command(about = "Ongoing call window (client of the bluez-messaged daemon)")]
-struct Args {
+struct Arguments {
     /// Show a fake call, without the daemon (rendering test).
     #[arg(long)]
     demo: bool,
 }
 
 fn main() -> ExitCode {
-    bluez_message::core::log::init();
-    let args = Args::parse();
+    bluez_message::core::log::initialize();
+    let arguments = Arguments::parse();
     let viewport = egui::ViewportBuilder::default()
         .with_title(t!("Call"))
         .with_app_id("bluez-msg-call")
@@ -32,5 +32,5 @@ fn main() -> ExitCode {
         .with_decorations(false)
         .with_always_on_top();
     // Demo: no daemon, the buttons have no effect.
-    view::run("bluez-msg-call", viewport, !args.demo, move |context| if args.demo { Popin::demo(context) } else { Popin::new(context) })
+    view::run("bluez-msg-call", viewport, !arguments.demo, move |context| if arguments.demo { Popin::demo(context) } else { Popin::new(context) })
 }

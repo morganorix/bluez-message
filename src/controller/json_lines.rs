@@ -8,9 +8,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::controller::engine::Engine;
 use crate::core::error::Result;
-use crate::model::address::BtAddr;
-use crate::model::protocol::{Cmd, Out, parse_cmd};
-use crate::service::ipc::MAX_LINE;
+use crate::model::address::BluetoothAddress;
+use crate::model::protocol::{Command, Out, parse_command};
+use crate::service::ipc::MAXIMUM_LINE;
 use crate::t;
 
 /// Writes a value as JSON on one stdout line (format of CLI and daemon outputs).
@@ -29,8 +29,8 @@ pub fn emit<T: serde::Serialize>(value: &T) -> std::io::Result<()> {
 ///
 /// # Errors
 /// Reading stdin impossible. A line longer than [`MAX_LINE`] bytes ends the loop, like on the socket.
-pub async fn serve(addr: &BtAddr, interval: Duration) -> Result<()> {
-    let (engine, mut events) = Engine::start(addr, interval);
+pub async fn serve(address: &BluetoothAddress, interval: Duration) -> Result<()> {
+    let (engine, mut events) = Engine::start(address, interval);
     let printer = tokio::spawn(async move {
         while let Some(event) = events.recv().await {
             if let Err(error) = emit(&event) {
@@ -41,27 +41,27 @@ pub async fn serve(addr: &BtAddr, interval: Duration) -> Result<()> {
     });
 
     let mut stdin = BufReader::new(tokio::io::stdin());
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     loop {
-        buf.clear();
-        if (&mut stdin).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf).await? == 0 {
+        buffer.clear();
+        if (&mut stdin).take(MAXIMUM_LINE as u64 + 1).read_until(b'\n', &mut buffer).await? == 0 {
             break;
         }
-        if buf.last() != Some(&b'\n') && buf.len() > MAX_LINE {
-            let _ = emit(&Out::Error { msg: t!("line longer than {0} bytes rejected", MAX_LINE) });
+        if buffer.last() != Some(&b'\n') && buffer.len() > MAXIMUM_LINE {
+            let _ = emit(&Out::Error { message: t!("line longer than {0} bytes rejected", MAXIMUM_LINE) });
             break;
         }
-        let line = String::from_utf8_lossy(&buf);
+        let line = String::from_utf8_lossy(&buffer);
         if line.trim().is_empty() {
             continue;
         }
-        let outcome = match parse_cmd(&line) {
-            Ok(Cmd::Quit) => break,
-            Ok(cmd) => engine.submit(cmd),
+        let outcome = match parse_command(&line) {
+            Ok(Command::Quit) => break,
+            Ok(command) => engine.submit(command),
             Err(error) => Err(error),
         };
         if let Err(error) = outcome {
-            let _ = emit(&Out::Error { msg: error.to_string() });
+            let _ = emit(&Out::Error { message: error.to_string() });
         }
     }
     engine.shutdown().await;

@@ -14,9 +14,9 @@ pub(crate) const ADAPTER: &str = "/org/bluez/hci0";
 /// Serialised as a string; an invalid address is rejected as soon as it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct BtAddr(String);
+pub struct BluetoothAddress(String);
 
-impl BtAddr {
+impl BluetoothAddress {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -35,7 +35,7 @@ impl BtAddr {
     }
 }
 
-impl FromStr for BtAddr {
+impl FromStr for BluetoothAddress {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
@@ -46,7 +46,7 @@ impl FromStr for BtAddr {
     }
 }
 
-impl TryFrom<String> for BtAddr {
+impl TryFrom<String> for BluetoothAddress {
     type Error = Error;
 
     fn try_from(text: String) -> Result<Self, Error> {
@@ -54,19 +54,19 @@ impl TryFrom<String> for BtAddr {
     }
 }
 
-impl From<BtAddr> for String {
-    fn from(address: BtAddr) -> Self {
+impl From<BluetoothAddress> for String {
+    fn from(address: BluetoothAddress) -> Self {
         address.0
     }
 }
 
-impl AsRef<str> for BtAddr {
+impl AsRef<str> for BluetoothAddress {
     fn as_ref(&self) -> &str {
         &self.0
     }
 }
 
-impl fmt::Display for BtAddr {
+impl fmt::Display for BluetoothAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
@@ -78,15 +78,15 @@ mod tests {
 
     #[test]
     fn validation() {
-        assert!("AA:BB:CC:DD:00:70".parse::<BtAddr>().is_ok());
-        assert!("AA:BB:CC:DD:00".parse::<BtAddr>().is_err());
-        assert!("zz:A9:B7:AC:00:70".parse::<BtAddr>().is_err());
-        assert!("AA:BB:CC:DD:0070".parse::<BtAddr>().is_err());
+        assert!("AA:BB:CC:DD:00:70".parse::<BluetoothAddress>().is_ok());
+        assert!("AA:BB:CC:DD:00".parse::<BluetoothAddress>().is_err());
+        assert!("zz:A9:B7:AC:00:70".parse::<BluetoothAddress>().is_err());
+        assert!("AA:BB:CC:DD:0070".parse::<BluetoothAddress>().is_err());
     }
 
     #[test]
     fn normalized() {
-        let address: BtAddr = "aa:bb:cc:dd:00:7f".parse().unwrap();
+        let address: BluetoothAddress = "aa:bb:cc:dd:00:7f".parse().unwrap();
         assert_eq!(address.as_str(), "AA:BB:CC:DD:00:7F");
         assert_eq!(address.node(), "dev_AA_BB_CC_DD_00_7F");
         assert_eq!(address.path(), "/org/bluez/hci0/dev_AA_BB_CC_DD_00_7F");
@@ -94,8 +94,8 @@ mod tests {
 
     #[test]
     fn serde_round_trip() {
-        let address: BtAddr = serde_json::from_str(r#""aa:bb:cc:dd:00:70""#).unwrap();
+        let address: BluetoothAddress = serde_json::from_str(r#""aa:bb:cc:dd:00:70""#).unwrap();
         assert_eq!(serde_json::to_string(&address).unwrap(), r#""AA:BB:CC:DD:00:70""#);
-        assert!(serde_json::from_str::<BtAddr>(r#""nope""#).is_err());
+        assert!(serde_json::from_str::<BluetoothAddress>(r#""nope""#).is_err());
     }
 }

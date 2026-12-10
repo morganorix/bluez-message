@@ -2,30 +2,30 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::model::sms::Sms;
 
 
     use crate::service::history::History;
 
 /// Fictitious addresses.
-pub(super) const DEV: &str = "00:11:22:33:44:55";
+pub(super) const DEVICE: &str = "00:11:22:33:44:55";
 
 pub(super) const OTHER: &str = "66:77:88:99:AA:BB";
 
-pub(super) fn dev() -> BtAddr {
-    DEV.parse().unwrap()
+pub(super) fn device() -> BluetoothAddress {
+    DEVICE.parse().unwrap()
 }
 
 /// Fresh, process-unique directory.
-pub(super) fn tmp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("bluez-message-test-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    dir
+pub(super) fn temporary(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!("bluez-message-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    directory
 }
 
-pub(super) fn sms(addr: &str, ts: &str, text: &str) -> Sms {
-    Sms { handle: "h".into(), address: addr.into(), timestamp: ts.into(), text: text.into(), ..Default::default() }
+pub(super) fn sms(address: &str, timestamp: &str, text: &str) -> Sms {
+    Sms { handle: "h".into(), address: address.into(), timestamp: timestamp.into(), text: text.into(), ..Default::default() }
 }
 
 /// Preview of `n` bytes as the iPhone lists it, and the full text it belongs to.
@@ -36,7 +36,7 @@ pub(super) fn cut(length: usize) -> (String, String) {
 }
 
 pub(super) fn visible(history: &History) -> Vec<(String, String, bool, bool)> {
-    history.db.prepare("SELECT ts, text, outgoing, local FROM messages WHERE hidden = 0 ORDER BY ts, id")
+    history.database.prepare("SELECT ts, text, outgoing, local FROM messages WHERE hidden = 0 ORDER BY ts, id")
         .unwrap()
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
         .unwrap()

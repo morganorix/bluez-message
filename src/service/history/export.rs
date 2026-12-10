@@ -17,11 +17,11 @@ impl Reader {
     /// # Errors
     /// SQLite or write error.
     pub fn export(&self, key: Option<&str>, device: Option<&str>, writer: &mut impl std::io::Write) -> crate::core::error::Result<()> {
-        let tx = self.db.unchecked_transaction()?;
+        let tx = self.database.unchecked_transaction()?;
         let parameters = params![self.device, key];
         let mut head = serde_json::json!({ "format": 1, "exported": timestamp::now(), "conversation": key });
-        if let (Some(device), Some(fields)) = (device, head.as_object_mut()) {
-            fields.insert("device".into(), device.into());
+        if let (Some(name), Some(fields)) = (device, head.as_object_mut()) {
+            fields.insert("device".into(), name.into());
         }
         let head = serde_json::to_string(&head).map_err(std::io::Error::from)?;
         // `{...}` without its closing brace, the three arrays follow.
@@ -55,25 +55,25 @@ impl Reader {
     ///
     /// # Errors
     /// SQLite or file error, or the file already exists.
-    pub fn export_to(&self, dir: &Path, key: Option<&str>, device: Option<&str>) -> crate::core::error::Result<PathBuf> {
-        self.export_at(dir, key, device, &timestamp::now())
+    pub fn export_to(&self, directory: &Path, key: Option<&str>, device: Option<&str>) -> crate::core::error::Result<PathBuf> {
+        self.export_at(directory, key, device, &timestamp::now())
     }
 
     /// [`Reader::export_to`] stamped `ts`: a name already taken gets `-2` to `-9`, then the export is refused.
-    fn export_at(&self, dir: &Path, key: Option<&str>, device: Option<&str>, ts: &str) -> crate::core::error::Result<PathBuf> {
+    fn export_at(&self, directory: &Path, key: Option<&str>, device: Option<&str>, timestamp: &str) -> crate::core::error::Result<PathBuf> {
         // No key in the name: a number would leak through the Downloads listing.
-        let name = format!("bluez-message-{}", ts.replace('T', "-"));
+        let name = format!("bluez-message-{}", timestamp.replace('T', "-"));
         // `tempfile` creates it 0600; its errors name the path, kept out of the logs.
-        let tmp = tempfile::Builder::new().prefix(".bluez-message-").suffix(".part").tempfile_in(dir).map_err(|error| std::io::Error::from(error.kind()))?;
-        let mut writer = std::io::BufWriter::new(tmp);
+        let temporary = tempfile::Builder::new().prefix(".bluez-message-").suffix(".part").tempfile_in(directory).map_err(|error| std::io::Error::from(error.kind()))?;
+        let mut writer = std::io::BufWriter::new(temporary);
         self.export(key, device, &mut writer)?;
-        let mut tmp = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
-        tmp.as_file().sync_all()?;
+        let mut temporary = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
+        temporary.as_file().sync_all()?;
         for number in 1..=9 {
-            let path = dir.join(if number == 1 { format!("{name}.json") } else { format!("{name}-{number}.json") });
-            match tmp.persist_noclobber(&path) {
+            let path = directory.join(if number == 1 { format!("{name}.json") } else { format!("{name}-{number}.json") });
+            match temporary.persist_noclobber(&path) {
                 Ok(_) => return Ok(path),
-                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => tmp = error.file,
+                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => temporary = error.file,
                 Err(error) => return Err(std::io::Error::from(error.error.kind()).into()),
             }
         }
@@ -89,8 +89,8 @@ fn json_rows(
     parameters: impl rusqlite::Params,
     item: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<serde_json::Value>,
 ) -> crate::core::error::Result<()> {
-    let mut st = tx.prepare(sql)?;
-    let mut rows = st.query(parameters)?;
+    let mut state = tx.prepare(sql)?;
+    let mut rows = state.query(parameters)?;
     writer.write_all(b"[")?;
     let mut first = true;
     while let Some(row) = rows.next()? {
@@ -118,18 +118,18 @@ mod tests {
     
     use crate::model::protocol::CallKind;
     use crate::service::history::History;
-    use crate::service::history::test_support::{DEV, OTHER, dev, sms, tmp};
+    use crate::service::history::test_support::{DEVICE, OTHER, device, sms, temporary};
 
     #[test]
     fn exports_json_of_active_device() {
-        let dir = tmp("export");
-        let db = dir.join("history.db");
+        let directory = temporary("export");
+        let database = directory.join("history.db");
         {
-            let mut other_history = History::open(&db, &OTHER.parse().unwrap()).unwrap();
+            let mut other_history = History::open(&database, &OTHER.parse().unwrap()).unwrap();
             other_history.set_since("20261001T000000");
             other_history.add_sms(&sms("+33600000003", "20261015T090000", "other device"), false).unwrap();
         }
-        let mut history = History::open(&db, &dev()).unwrap();
+        let mut history = History::open(&database, &device()).unwrap();
         history.set_since("20261001T000000");
         history.add_sms(&sms("+33600000001", "20261015T100000", "a \"quoted\"\nline"), false).unwrap();
         history.add_sms(&sms("+33600000001", "20261015T100500", "hidden"), false).unwrap();
@@ -144,7 +144,7 @@ mod tests {
         history.reader().unwrap().export(None, Some("Phone"), &mut all).unwrap();
         let all = String::from_utf8(all).unwrap();
         assert!(all.ends_with("}\n"));
-        assert!(!all.contains(DEV) && !all.contains(OTHER), "no device address");
+        assert!(!all.contains(DEVICE) && !all.contains(OTHER), "no device address");
         let value: serde_json::Value = serde_json::from_str(&all).unwrap();
         assert_eq!(value["format"], 1);
         assert!(value["conversation"].is_null());
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(texts, [("in", "a \"quoted\"\nline"), ("out", "b"), ("in", "c")], "oldest first, hidden and other device left out");
         assert_eq!(value["calls"][0], serde_json::json!({ "timestamp": "20261015T120000", "number": "+33600000001", "kind": "missed", "secs": 0 }));
 
-        let path = history.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
+        let path = history.reader().unwrap().export_to(&directory, Some("600000002"), None).unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("bluez-message-2") && !name.contains("600000002"), "{name}");
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
@@ -166,16 +166,16 @@ mod tests {
         assert!(value["calls"].as_array().unwrap().is_empty());
         // Existing file not overwritten; no temporary file left behind.
         let size = std::fs::metadata(&path).unwrap().len();
-        let next = history.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
+        let next = history.reader().unwrap().export_to(&directory, Some("600000002"), None).unwrap();
         assert_ne!(next, path);
         assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
         // Same second: `-2` to `-9`, then refused.
         let reader = history.reader().unwrap();
-        let names: Vec<_> = (0..9).map(|_| reader.export_at(&dir, None, None, "20261018T120000").unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<_> = (0..9).map(|_| reader.export_at(&directory, None, None, "20261018T120000").unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names[..3], ["bluez-message-20261018-120000.json", "bluez-message-20261018-120000-2.json", "bluez-message-20261018-120000-3.json"]);
         assert_eq!(names[8], "bluez-message-20261018-120000-9.json");
-        assert!(reader.export_at(&dir, None, None, "20261018T120000").is_err());
-        assert!(std::fs::read_dir(&dir).unwrap().all(|error| !error.unwrap().file_name().to_string_lossy().ends_with(".part")));
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(reader.export_at(&directory, None, None, "20261018T120000").is_err());
+        assert!(std::fs::read_dir(&directory).unwrap().all(|error| !error.unwrap().file_name().to_string_lossy().ends_with(".part")));
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

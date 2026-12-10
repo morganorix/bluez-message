@@ -4,14 +4,14 @@
 use std::process::ExitCode;
 
 use bluez_message::controller::daemon::{Exit, Options, run};
-use bluez_message::model::address::BtAddr;
+use bluez_message::model::address::BluetoothAddress;
 use clap::Parser;
 
 #[derive(Parser)]
 #[command(about = "iPhone SMS/call relay daemon (Navi notifications, socket for the GUI)")]
-struct Args {
+struct Arguments {
     /// iPhone Bluetooth address; default: contents of ~/.config/bluez-message/device.
-    addr: Option<BtAddr>,
+    address: Option<BluetoothAddress>,
     /// MAP polling period in seconds.
     #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u64).range(2..=300))]
     interval: u64,
@@ -19,9 +19,9 @@ struct Args {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    bluez_message::core::log::init();
-    let args = Args::parse();
-    match run(Options { addr: args.addr, interval: args.interval }).await {
+    bluez_message::core::log::initialize();
+    let arguments = Arguments::parse();
+    match run(Options { address: arguments.address, interval: arguments.interval }).await {
         Ok(Exit::Done) => ExitCode::SUCCESS,
         // New iPhone: the same binary restarts (same PID under systemd) and rereads `device`.
         Ok(Exit::Restart) => {

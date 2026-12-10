@@ -7,18 +7,18 @@ use futures_util::Stream;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant, proxy};
 
 use crate::core::error::{Error, Result};
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::model::bmessage;
 use crate::model::phone::clean;
 use crate::model::sms::{Folder, Sms};
-use crate::service::bluez::{bounded, prop_bool, prop_str};
+use crate::service::bluez::{bounded, property_bool, property_string};
 use crate::service::obex::{CALL_TIMEOUT, Session};
 use crate::t;
 
 /// Messages kept per listing, the most recent ones (default `MaxListCount` of the MAP specification).
-const LIST_MAX: usize = 1024;
+const LIST_MAXIMUM: usize = 1024;
 /// Largest message body read back (`GetMessage`): far above an SMS, bounds a misbehaving phone.
-const MAX_BMSG_BYTES: u64 = 1024 * 1024;
+const MAXIMUM_BMESSAGE_BYTES: u64 = 1024 * 1024;
 /// Bound of the request, then of the transfer, of one full message (measured: under 100 ms): a stuck
 /// transfer does not hold the session (listing, sends) for long.
 const GET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -35,7 +35,7 @@ trait MessageAccess {
         &self,
         file: &str,
         folder: &str,
-        args: HashMap<&str, Variant<'_>>,
+        arguments: HashMap<&str, Variant<'_>>,
     ) -> zbus::Result<(OwnedObjectPath, HashMap<String, OwnedVariant>)>;
 }
 
@@ -49,35 +49,35 @@ trait Message {
 /// Sorted by timestamp, the [`LIST_MAX`] most recent kept (bound if the phone ignores the specification).
 fn newest(mut messages: Vec<Sms>) -> Vec<Sms> {
     messages.sort_by(|first, bytes| first.timestamp.cmp(&bytes.timestamp));
-    if messages.len() > LIST_MAX {
-        tracing::warn!("MAP listing of {} messages: {LIST_MAX} most recent kept", messages.len());
-        messages.drain(..messages.len() - LIST_MAX);
+    if messages.len() > LIST_MAXIMUM {
+        tracing::warn!("MAP listing of {} messages: {LIST_MAXIMUM} most recent kept", messages.len());
+        messages.drain(..messages.len() - LIST_MAXIMUM);
     }
     messages
 }
 
 /// Unsigned integer D-Bus property (`Size` is a `uint64` for obexd).
-fn prop_u64(properties: &HashMap<String, OwnedVariant>, key: &str) -> Option<u64> {
+fn property_u64(properties: &HashMap<String, OwnedVariant>, key: &str) -> Option<u64> {
     properties.get(key).and_then(|value| u64::try_from(value).ok())
 }
 
 /// Cleaned text property ([`clean`]): sender and text are controlled by the SMS sender.
-fn str_prop(properties: &HashMap<String, OwnedVariant>, key: &str, multiline: bool) -> String {
-    clean(prop_str(properties, key).unwrap_or_default(), multiline)
+fn string_property(properties: &HashMap<String, OwnedVariant>, key: &str, multiline: bool) -> String {
+    clean(property_string(properties, key).unwrap_or_default(), multiline)
 }
 
 fn sms_from(path: &OwnedObjectPath, properties: &HashMap<String, OwnedVariant>) -> Sms {
     Sms {
         handle: path.as_str().rsplit('/').next().unwrap_or_default().to_owned(),
-        sender: str_prop(properties, "Sender", false),
-        address: str_prop(properties, "SenderAddress", false),
-        timestamp: str_prop(properties, "Timestamp", false),
-        read: prop_bool(properties, "Read"),
-        text: str_prop(properties, "Subject", true),
-        kind: str_prop(properties, "Type", false),
-        recipient: str_prop(properties, "Recipient", false),
-        recipient_address: str_prop(properties, "RecipientAddress", false),
-        size: prop_u64(properties, "Size").unwrap_or_default(),
+        sender: string_property(properties, "Sender", false),
+        address: string_property(properties, "SenderAddress", false),
+        timestamp: string_property(properties, "Timestamp", false),
+        read: property_bool(properties, "Read"),
+        text: string_property(properties, "Subject", true),
+        kind: string_property(properties, "Type", false),
+        recipient: string_property(properties, "Recipient", false),
+        recipient_address: string_property(properties, "RecipientAddress", false),
+        size: property_u64(properties, "Size").unwrap_or_default(),
     }
 }
 
@@ -102,12 +102,12 @@ impl MapClient {
     ///
     /// # Errors
     /// obexd unreachable or session refused.
-    pub async fn connect(addr: &BtAddr) -> Result<Self> {
-        Ok(Self { session: Session::open(addr, "map").await? })
+    pub async fn connect(address: &BluetoothAddress) -> Result<Self> {
+        Ok(Self { session: Session::open(address, "map").await? })
     }
 
     async fn access(&self) -> Result<MessageAccessProxy<'_>> {
-        Ok(MessageAccessProxy::builder(&self.session.conn)
+        Ok(MessageAccessProxy::builder(&self.session.connection)
             .path(self.session.path.as_ref())
             .build()
             .await?)
@@ -122,11 +122,11 @@ impl MapClient {
             let ma = self.access().await?;
             ma.set_folder(&folder.path()).await?;
             // MAP lists the most recent first: the phone truncates, `newest` still bounds a phone ignoring it.
-            let max = u16::try_from(LIST_MAX).unwrap_or(u16::MAX);
-            Ok::<_, Error>(ma.list_messages("", HashMap::from([("MaxCount", Variant::from(max))])).await?)
+            let maximum = u16::try_from(LIST_MAXIMUM).unwrap_or(u16::MAX);
+            Ok::<_, Error>(ma.list_messages("", HashMap::from([("MaxCount", Variant::from(maximum))])).await?)
         })
         .await?;
-        Ok(newest(raw.iter().map(|(path, props)| sms_from(path, props)).collect()))
+        Ok(newest(raw.iter().map(|(path, properties)| sms_from(path, properties)).collect()))
     }
 
     /// Sends an SMS and waits for the end of the transfer.
@@ -144,8 +144,8 @@ impl MapClient {
             let ma = self.access().await?;
             ma.set_folder(&Folder::Outbox.path()).await?;
             // Pitfall: "UTF-8"/"utf-8" => InvalidArguments; only "utf8" is accepted.
-            let args = HashMap::from([("Charset", Variant::from("utf8"))]);
-            Ok::<_, Error>(ma.push_message(&path, "", args).await?)
+            let arguments = HashMap::from([("Charset", Variant::from("utf8"))]);
+            Ok::<_, Error>(ma.push_message(&path, "", arguments).await?)
         })
         .await?;
         self.session.wait_transfer(tpath, Duration::from_secs(15)).await
@@ -165,15 +165,15 @@ impl MapClient {
         let file = TempFile::new();
         let target = file.0.to_string_lossy().into_owned();
         let (transfer, _) = bounded(GET_TIMEOUT, async {
-            let msg = MessageProxy::builder(&self.session.conn).path(self.message_path(&sms.handle)?).build().await?;
-            Ok::<_, Error>(msg.get(&target, false).await?)
+            let message = MessageProxy::builder(&self.session.connection).path(self.message_path(&sms.handle)?).build().await?;
+            Ok::<_, Error>(message.get(&target, false).await?)
         })
         .await?;
         let done = self.session.wait_transfer(transfer, GET_TIMEOUT).await;
         // A short message may finish before its transfer is watched: a complete body is proof enough.
         let body = read_bounded(&file.0).ok().and_then(|bytes| bmessage::decode_body(&String::from_utf8_lossy(&bytes))).map(|body| clean(&body, true));
         match (body, done) {
-            (Some(body), _) if body.len() > sms.text.len() => Ok(Some(body)),
+            (Some(full), _) if full.len() > sms.text.len() => Ok(Some(full)),
             (_, Err(error)) => Err(error),
             _ => Err(Error::TransferFailed),
         }
@@ -187,7 +187,7 @@ impl MapClient {
     pub async fn mark_read(&self, handles: &[String]) -> Result<()> {
         bounded(CALL_TIMEOUT, async {
             for handle in handles {
-                MessageProxy::builder(&self.session.conn).path(self.message_path(handle)?).build().await?.set_read(true).await?;
+                MessageProxy::builder(&self.session.connection).path(self.message_path(handle)?).build().await?.set_read(true).await?;
             }
             Ok::<_, Error>(())
         })
@@ -240,8 +240,8 @@ impl TempFile {
     fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
-        Self(dir.join(format!("bluez-message-{}-{sequence}.bmsg", std::process::id())))
+        let directory = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        Self(directory.join(format!("bluez-message-{}-{sequence}.bmsg", std::process::id())))
     }
 }
 
@@ -259,7 +259,7 @@ impl Drop for TempFile {
 fn read_bounded(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
-    std::fs::File::open(file)?.take(MAX_BMSG_BYTES).read_to_end(&mut bytes)?;
+    std::fs::File::open(file)?.take(MAXIMUM_BMESSAGE_BYTES).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -267,8 +267,8 @@ fn read_bounded(file: &std::path::Path) -> std::io::Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn sms(handle: &str, ts: &str) -> Sms {
-        Sms { handle: handle.into(), timestamp: ts.into(), ..Default::default() }
+    fn sms(handle: &str, timestamp: &str) -> Sms {
+        Sms { handle: handle.into(), timestamp: timestamp.into(), ..Default::default() }
     }
 
     #[test]
@@ -285,10 +285,10 @@ mod tests {
 
     #[test]
     fn listing_keeps_the_most_recent() {
-        let messages: Vec<Sms> = (0..LIST_MAX + 3).rev().map(|i| sms(&i.to_string(), &format!("{i:08}"))).collect();
+        let messages: Vec<Sms> = (0..LIST_MAXIMUM + 3).rev().map(|i| sms(&i.to_string(), &format!("{i:08}"))).collect();
         let kept = newest(messages);
-        assert_eq!(kept.len(), LIST_MAX);
+        assert_eq!(kept.len(), LIST_MAXIMUM);
         assert_eq!(kept.first().map(|message| message.handle.as_str()), Some("3"));
-        assert_eq!(kept.last().map(|message| message.handle.clone()), Some((LIST_MAX + 2).to_string()));
+        assert_eq!(kept.last().map(|message| message.handle.clone()), Some((LIST_MAXIMUM + 2).to_string()));
     }
 }

@@ -11,35 +11,35 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use crate::core::error::{Error, Queue, Result};
-use crate::model::address::BtAddr;
-use crate::model::call::HfEvent;
+use crate::model::address::BluetoothAddress;
+use crate::model::call::HandsFreeEvent;
 use crate::model::numbering::{self, Id};
-use crate::model::protocol::{Cmd, Out, Profile, dial_number, validate_send};
+use crate::model::protocol::{Command, Out, Profile, dial_number, validate_send};
 use crate::model::sms::{Folder, Sms, sms_peer};
-use crate::service::hfp::HfCmd;
+use crate::service::hfp::HandsFreeCommand;
 use crate::service::map::{self, MapClient};
 use crate::service::telephony;
 use crate::t;
 
-const BACKOFF_MIN: Duration = Duration::from_secs(5);
-const BACKOFF_MAX: Duration = Duration::from_secs(60);
+const BACKOFF_MINIMUM: Duration = Duration::from_secs(5);
+const BACKOFF_MAXIMUM: Duration = Duration::from_secs(60);
 /// Reconnection delay doubled on each failure, from `BACKOFF_MIN` to `BACKOFF_MAX`.
 struct Backoff(Duration);
 
 impl Backoff {
     fn new() -> Self {
-        Self(BACKOFF_MIN)
+        Self(BACKOFF_MINIMUM)
     }
 
     /// Delay to wait now; the next one is doubled (capped).
     fn next(&mut self) -> Duration {
         let dropped = self.0;
-        self.0 = (dropped * 2).min(BACKOFF_MAX);
+        self.0 = (dropped * 2).min(BACKOFF_MAXIMUM);
         dropped
     }
 
     fn reset(&mut self) {
-        self.0 = BACKOFF_MIN;
+        self.0 = BACKOFF_MINIMUM;
     }
 }
 
@@ -148,7 +148,7 @@ pub struct Engine {
     send_tx: mpsc::Sender<(String, String)>,
     marks: Arc<Marks>,
     nudge: Nudge,
-    hf_tx: mpsc::Sender<HfCmd>,
+    hands_free_tx: mpsc::Sender<HandsFreeCommand>,
     map_task: JoinHandle<()>,
     hfp_task: JoinHandle<()>,
 }
@@ -156,89 +156,89 @@ pub struct Engine {
 impl Engine {
     /// Starts the MAP and HFP tasks; to be called inside a tokio runtime. Cut SMS are always fetched in full.
     #[must_use]
-    pub fn start(addr: &BtAddr, interval: Duration) -> (Self, mpsc::UnboundedReceiver<Out>) {
-        Self::start_with(addr, interval, Box::new(|_, _| false))
+    pub fn start(address: &BluetoothAddress, interval: Duration) -> (Self, mpsc::UnboundedReceiver<Out>) {
+        Self::start_with(address, interval, Box::new(|_, _| false))
     }
 
     /// [`Engine::start`], a cut SMS being fetched in full only if `known_full` says the history lacks it.
     #[must_use]
-    pub fn start_with(addr: &BtAddr, interval: Duration, known_full: KnownFull) -> (Self, mpsc::UnboundedReceiver<Out>) {
-        let addr = addr.clone();
+    pub fn start_with(address: &BluetoothAddress, interval: Duration, known_full: KnownFull) -> (Self, mpsc::UnboundedReceiver<Out>) {
+        let address = address.clone();
         // Unbounded on purpose: telephony callbacks are synchronous (no back-pressure possible without
         // losing call events), producers are bounded by the phone's folders and the owner drains it continuously.
         let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (send_tx, send_rx) = mpsc::channel(8);
-        let (hf_tx, hf_rx) = mpsc::channel(8);
+        let (hands_free_tx, hands_free_rx) = mpsc::channel(8);
 
         let nudge = Nudge::default();
         let marks = Arc::new(Marks::default());
         let map = Map { interval, out: out_tx.clone(), nudge: nudge.clone(), known_full, marks: marks.clone() };
-        let map_task = tokio::spawn(map_loop(addr.clone(), send_rx, map));
+        let map_task = tokio::spawn(map_loop(address.clone(), send_rx, map));
         let hfp_task = tokio::spawn(async move {
             let (out, warn) = (out_tx.clone(), out_tx.clone());
-            let mut hf_rx = hf_rx;
-            let mut on_event = move |ev: &HfEvent| {
-                let _ = out.send(match ev {
-                    HfEvent::Connected => Out::Status { link: Profile::Hfp, up: true },
-                    HfEvent::Disconnected => Out::Status { link: Profile::Hfp, up: false },
-                    ev => Out::Call(ev.clone()),
+            let mut hands_free_rx = hands_free_rx;
+            let mut on_event = move |event: &HandsFreeEvent| {
+                let _ = out.send(match event {
+                    HandsFreeEvent::Connected => Out::Status { link: Profile::Hfp, up: true },
+                    HandsFreeEvent::Disconnected => Out::Status { link: Profile::Hfp, up: false },
+                    event => Out::Call(event.clone()),
                 });
             };
-            let mut on_warn = move |msg| {
-                let _ = warn.send(Out::Error { msg });
+            let mut on_warn = move |message| {
+                let _ = warn.send(Out::Error { message });
             };
             // Session bus lost: retry with backoff; the error is reported only once.
             let mut backoff = Backoff::new();
             let mut reported = false;
-            while let Err(error) = telephony::run(&addr, &mut hf_rx, &mut on_event, &mut on_warn).await {
+            while let Err(error) = telephony::run(&address, &mut hands_free_rx, &mut on_event, &mut on_warn).await {
                 tracing::warn!("calls: {error}");
                 if !reported {
                     reported = true;
-                    let _ = out_tx.send(Out::Error { msg: t!("calls unavailable: {0}", error) });
+                    let _ = out_tx.send(Out::Error { message: t!("calls unavailable: {0}", error) });
                 }
                 tokio::time::sleep(backoff.next()).await;
             }
         });
-        (Self { send_tx, marks, nudge, hf_tx, map_task, hfp_task }, out_rx)
+        (Self { send_tx, marks, nudge, hands_free_tx, map_task, hfp_task }, out_rx)
     }
 
     /// Forwards a command (non-blocking). `Quit` is for the caller to handle via [`Engine::shutdown`].
     ///
     /// # Errors
     /// Field rejected, queue full, daemon-only command or engine stopped.
-    pub fn submit(&self, cmd: Cmd) -> Result<()> {
-        match cmd {
-            Cmd::Send { to, text } => {
+    pub fn submit(&self, command: Command) -> Result<()> {
+        match command {
+            Command::Send { to, text } => {
                 validate_send(&to, &text)?;
                 self.send_tx.try_send((to, text)).map_err(|_| Error::Busy(Queue::Send))
             }
-            Cmd::Answer => self.call(HfCmd::Answer),
-            Cmd::Hangup => self.call(HfCmd::Hangup),
-            Cmd::Reject => self.call(HfCmd::Reject),
-            Cmd::HoldAnswer => self.call(HfCmd::HoldAnswer),
-            Cmd::Swap => self.call(HfCmd::Swap),
-            Cmd::Dial { number } => self.call(HfCmd::Dial(dial_number(&number)?)),
-            Cmd::Mute
-            | Cmd::MarkRead { .. }
-            | Cmd::Delete { .. }
-            | Cmd::Settings { .. }
-            | Cmd::Reconnect
-            | Cmd::SetDevice { .. }
-            | Cmd::PurgeHidden
-            | Cmd::ClearHistory
-            | Cmd::Open { .. }
-            | Cmd::Window
-            | Cmd::Powered { .. }
-            | Cmd::Discover { .. }
-            | Cmd::Pair { .. }
-            | Cmd::Confirm { .. }
-            | Cmd::Connect { .. }
-            | Cmd::Forget { .. }
-            | Cmd::Search { .. }
-            | Cmd::Older { .. }
-            | Cmd::ConvFlags { .. }
-            | Cmd::Export { .. } => Err(Error::DaemonOnly),
-            Cmd::Quit => Ok(()),
+            Command::Answer => self.call(HandsFreeCommand::Answer),
+            Command::Hangup => self.call(HandsFreeCommand::Hangup),
+            Command::Reject => self.call(HandsFreeCommand::Reject),
+            Command::HoldAnswer => self.call(HandsFreeCommand::HoldAnswer),
+            Command::Swap => self.call(HandsFreeCommand::Swap),
+            Command::Dial { number } => self.call(HandsFreeCommand::Dial(dial_number(&number)?)),
+            Command::Mute
+            | Command::MarkRead { .. }
+            | Command::Delete { .. }
+            | Command::Settings { .. }
+            | Command::Reconnect
+            | Command::SetDevice { .. }
+            | Command::PurgeHidden
+            | Command::ClearHistory
+            | Command::Open { .. }
+            | Command::Window
+            | Command::Powered { .. }
+            | Command::Discover { .. }
+            | Command::Pair { .. }
+            | Command::Confirm { .. }
+            | Command::Connect { .. }
+            | Command::Forget { .. }
+            | Command::Search { .. }
+            | Command::Older { .. }
+            | Command::ConversationFlags { .. }
+            | Command::Export { .. } => Err(Error::DaemonOnly),
+            Command::Quit => Ok(()),
         }
     }
 
@@ -254,13 +254,13 @@ impl Engine {
         self.nudge.clone()
     }
 
-    fn call(&self, cmd: HfCmd) -> Result<()> {
-        self.hf_tx.try_send(cmd).map_err(|_| Error::Busy(Queue::Hfp))
+    fn call(&self, command: HandsFreeCommand) -> Result<()> {
+        self.hands_free_tx.try_send(command).map_err(|_| Error::Busy(Queue::Hfp))
     }
 
     /// Closing the channels stops the calls task cleanly; MAP is interrupted.
     pub async fn shutdown(self) {
-        drop(self.hf_tx);
+        drop(self.hands_free_tx);
         drop(self.send_tx);
         let mut hfp = self.hfp_task;
         if tokio::time::timeout(Duration::from_secs(3), &mut hfp).await.is_err() {
@@ -290,7 +290,7 @@ struct Memory {
 
 /// MAP session kept open: initial state, then polling and sends; reconnection with backoff.
 /// The link state is emitted only when it changes.
-async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map: Map) {
+async fn map_loop(address: BluetoothAddress, mut sends: mpsc::Receiver<(String, String)>, map: Map) {
     let Map { out, nudge, .. } = &map;
     let mut mem = Memory::default();
     let mut backoff = Backoff::new();
@@ -302,7 +302,7 @@ async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map
         }
     };
     loop {
-        match MapClient::connect(&addr).await {
+        match MapClient::connect(&address).await {
             Err(error) => {
                 tracing::warn!("MAP: {error}");
                 set_up(&mut last, false);
@@ -321,7 +321,7 @@ async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map
                         tracing::warn!("MAP lost: {error}");
                         set_up(&mut last, false);
                         // Short session = repeated failure: the backoff keeps growing.
-                        if started.elapsed() >= BACKOFF_MAX {
+                        if started.elapsed() >= BACKOFF_MAXIMUM {
                             backoff.reset();
                         }
                         if wait_or_refuse(&mut sends, &mut backoff, out, nudge).await { return; }
@@ -414,7 +414,7 @@ async fn complete(client: &MapClient, mut sms: Sms, folder: Folder, map: &Map, f
     let started = std::time::Instant::now();
     match client.full_text(&sms).await {
         Ok(Some(text)) => {
-            tracing::info!(bytes = text.len(), ms = started.elapsed().as_millis(), "MAP: full text of a cut SMS fetched");
+            tracing::info!(bytes = text.len(), milliseconds = started.elapsed().as_millis(), "MAP: full text of a cut SMS fetched");
             failures.remove(&sms.handle);
             sms.text = text;
         }
@@ -445,7 +445,7 @@ mod tests {
 
     #[test]
     fn picks_unread_of_the_conversation_up_to_the_mark() {
-        let message = |handle: &str, addr: &str, ts: &str, read: bool| Sms { handle: handle.into(), address: addr.into(), timestamp: ts.into(), read, ..Sms::default() };
+        let message = |handle: &str, address: &str, timestamp: &str, read: bool| Sms { handle: handle.into(), address: address.into(), timestamp: timestamp.into(), read, ..Sms::default() };
         let items = [
             message("a", "+33612345678", "20261015T100000", false),
             message("b", "06 12 34 56 78", "20261015T110000", false),

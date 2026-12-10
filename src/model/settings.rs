@@ -4,14 +4,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::core::error::{Error, Field, Result};
-use crate::core::i18n::valid_lang;
+use crate::core::i18n::valid_language;
 use crate::t;
 
 /// Offered retention periods (days); `None`: keep everything.
 pub const RETENTIONS: [u32; 3] = [30, 90, 365];
 /// Bounds of [`Settings::quick_replies`]: number of texts, characters per text (one SMS).
-pub const QUICK_REPLIES_MAX: usize = 5;
-pub const QUICK_REPLY_LEN: usize = 160;
+pub const QUICK_REPLIES_MAXIMUM: usize = 5;
+pub const QUICK_REPLY_LENGTH: usize = 160;
 
 /// Window interface size (egui zoom: text and spacing together).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +61,8 @@ impl TextSize {
 #[serde(default)]
 pub struct Settings {
     /// Language code (`fr`, `pt_BR`…); `None`: the system's.
-    pub lang: Option<String>,
+    #[serde(rename = "lang")]
+    pub language: Option<String>,
     pub notify_sms: bool,
     pub notify_calls: bool,
     /// SMS notification without the text.
@@ -78,14 +79,15 @@ pub struct Settings {
     /// Preview card under a web link (title, image): the GUI contacts the linked site.
     pub link_previews: bool,
     /// Bumped by the daemon on each change: a change based on an older revision is refused ([`Settings::rebase`]).
-    pub rev: u64,
+    #[serde(rename = "rev")]
+    pub revision: u64,
 }
 
 /// The default quick replies are in the active language (`t!`): written to `settings.json` on the first save,
 /// they do not follow a later language change.
 impl Default for Settings {
     fn default() -> Self {
-        Self { lang: None, notify_sms: true, notify_calls: true, hide_preview: false, retention_days: None, text_size: TextSize::Normal, auto_connect: true, country: None, quick_replies: vec![t!("Can't talk now, I'll call you back.").to_owned(), t!("I'm in a meeting.").to_owned()], link_previews: false, rev: 0 }
+        Self { language: None, notify_sms: true, notify_calls: true, hide_preview: false, retention_days: None, text_size: TextSize::Normal, auto_connect: true, country: None, quick_replies: vec![t!("Can't talk now, I'll call you back.").to_owned(), t!("I'm in a meeting.").to_owned()], link_previews: false, revision: 0 }
     }
 }
 
@@ -93,7 +95,7 @@ impl Default for Settings {
 #[must_use]
 pub fn clean_reply(text: &str) -> String {
     let text: String = text.chars().filter(|character| !character.is_control()).collect();
-    text.trim().chars().take(QUICK_REPLY_LEN).collect::<String>().trim_end().to_owned()
+    text.trim().chars().take(QUICK_REPLY_LENGTH).collect::<String>().trim_end().to_owned()
 }
 
 impl Settings {
@@ -102,10 +104,10 @@ impl Settings {
     /// # Errors
     /// `self` was edited from an older revision: changed elsewhere meanwhile, it would undo that change.
     pub fn rebase(mut self, current: &Self) -> Result<Self> {
-        if self.rev != current.rev {
+        if self.revision != current.revision {
             return Err(Error::StaleSettings);
         }
-        self.rev = current.rev.wrapping_add(1);
+        self.revision = current.revision.wrapping_add(1);
         Ok(self)
     }
 
@@ -114,7 +116,7 @@ impl Settings {
     /// # Errors
     /// [`Error::Invalid`]: language, retention, country or quick replies.
     pub fn validate(&self) -> Result<()> {
-        if self.lang.as_deref().is_some_and(|language| !valid_lang(language)) {
+        if self.language.as_deref().is_some_and(|language| !valid_language(language)) {
             return Err(Error::Invalid(Field::Language));
         }
         if self.retention_days.is_some_and(|days| !RETENTIONS.contains(&days)) {
@@ -123,7 +125,7 @@ impl Settings {
         if self.country.as_deref().is_some_and(|code| crate::model::numbering::parse_code(code).is_none()) {
             return Err(Error::Invalid(Field::Country));
         }
-        if self.quick_replies.len() > QUICK_REPLIES_MAX || self.quick_replies.iter().any(|reply| reply.is_empty() || clean_reply(reply) != *reply) {
+        if self.quick_replies.len() > QUICK_REPLIES_MAXIMUM || self.quick_replies.iter().any(|reply| reply.is_empty() || clean_reply(reply) != *reply) {
             return Err(Error::Invalid(Field::QuickReplies));
         }
         Ok(())
@@ -136,9 +138,9 @@ mod tests {
 
     #[test]
     fn stale_revision_is_refused() {
-        let current = Settings { rev: 3, ..Settings::default() };
+        let current = Settings { revision: 3, ..Settings::default() };
         let next = Settings { notify_sms: false, ..current.clone() }.rebase(&current).unwrap();
-        assert_eq!((next.rev, next.notify_sms), (4, false));
+        assert_eq!((next.revision, next.notify_sms), (4, false));
         // Edited from revision 3 while 4 is current: refused.
         assert!(Settings { notify_calls: false, ..current.clone() }.rebase(&next).is_err());
     }
@@ -155,13 +157,13 @@ mod tests {
 
     #[test]
     fn validation() {
-        let bad_lang = Settings { lang: Some("../x".into()), ..Settings::default() };
-        assert!(bad_lang.validate().is_err());
+        let bad_language = Settings { language: Some("../x".into()), ..Settings::default() };
+        assert!(bad_language.validate().is_err());
         let bad_days = Settings { retention_days: Some(7), ..Settings::default() };
         assert!(bad_days.validate().is_err());
         let bad_country = Settings { country: Some("xx".into()), ..Settings::default() };
         assert!(bad_country.validate().is_err());
-        let ok = Settings { lang: Some("pt_BR".into()), retention_days: Some(90), country: Some("fr".into()), ..Settings::default() };
+        let ok = Settings { language: Some("pt_BR".into()), retention_days: Some(90), country: Some("fr".into()), ..Settings::default() };
         assert!(ok.validate().is_ok());
         for bad in [vec![String::new()], vec![" x".into()], vec!["a\nb".into()], vec!["é".repeat(161)], vec!["x".into(); 6]] {
             assert!(Settings { quick_replies: bad, ..Settings::default() }.validate().is_err());
@@ -173,7 +175,7 @@ mod tests {
     #[test]
     fn quick_replies() {
         assert_eq!(clean_reply("  On\u{7}my way\n "), "Onmy way");
-        assert_eq!(clean_reply(&"é".repeat(200)).chars().count(), QUICK_REPLY_LEN);
+        assert_eq!(clean_reply(&"é".repeat(200)).chars().count(), QUICK_REPLY_LENGTH);
         let cut = format!("{} x", "é".repeat(159));
         assert_eq!(clean_reply(&cut), clean_reply(&clean_reply(&cut)), "idempotent at the cut");
         // Older settings file: default texts.

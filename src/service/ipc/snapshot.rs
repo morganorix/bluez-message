@@ -4,30 +4,30 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::core::support::timestamp;
-use crate::model::call::HfEvent;
+use crate::model::call::HandsFreeEvent;
 use crate::model::numbering;
 use crate::model::protocol::{CallKind, Item, Out, Profile};
-use crate::model::sms::{Folder, SENT_ECHO_SECS, sms_peer};
+use crate::model::sms::{Folder, SENT_ECHO_SECONDS, sms_peer};
 
-const MAX_SMS: usize = 1000;
-const MAX_SENT: usize = 200;
-const MAX_CALL: usize = 64;
+const MAXIMUM_SMS: usize = 1000;
+const MAXIMUM_SENT: usize = 200;
+const MAXIMUM_CALL: usize = 64;
 
 /// Call history replayed to the clients.
-const MAX_LOG: usize = 500;
+const MAXIMUM_LOG: usize = 500;
 
 /// Conversations whose read mark is replayed; beyond it the oldest mark is dropped.
-const MAX_READS: usize = 4096;
+const MAXIMUM_READS: usize = 4096;
 
 /// Read marks dropped together once [`MAX_READS`] is reached.
-const EVICT: usize = MAX_READS / 4;
+const EVICT: usize = MAXIMUM_READS / 4;
 
 /// What a connecting client must replay. Entries are shared (`Arc`): the replay taken under
 /// the hub lock copies pointers, not the phonebook.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     status: BTreeMap<Profile, bool>,
-    slc: bool,
+    service_level_connection: bool,
     sms: VecDeque<Arc<Out>>,
     keys: HashSet<(Folder, String)>,
     sent: VecDeque<Arc<Out>>,
@@ -57,7 +57,7 @@ impl Snapshot {
             Out::Status { link, up } => {
                 self.status.insert(*link, *up);
                 if *link == Profile::Hfp && !up {
-                    self.slc = false;
+                    self.service_level_connection = false;
                     self.call.clear();
                 }
             }
@@ -69,7 +69,7 @@ impl Snapshot {
                     if let Some(slot) = self.sms.iter_mut().find(|candidate| same(candidate)) {
                         *slot = Arc::new(event);
                     }
-                } else if let Some(old) = push_capped(&mut self.sms, event, MAX_SMS)
+                } else if let Some(old) = push_capped(&mut self.sms, event, MAXIMUM_SMS)
                     && let Out::Sms { sms, folder, .. } = &*old
                 {
                     self.keys.remove(&(*folder, sms.handle.clone()));
@@ -77,11 +77,11 @@ impl Snapshot {
             }
             // Failures included: the "not sent" bubble is still there when the app reopens.
             Out::Sent { .. } => {
-                push_capped(&mut self.sent, event.clone(), MAX_SENT);
+                push_capped(&mut self.sent, event.clone(), MAXIMUM_SENT);
             }
             Out::Deleted { key, item } => self.forget(key, item.as_ref()),
             Out::CallLog { .. } => {
-                push_capped(&mut self.log, event.clone(), MAX_LOG);
+                push_capped(&mut self.log, event.clone(), MAXIMUM_LOG);
             }
             Out::Contacts { .. } => self.contacts = Some(Arc::new(event.clone())),
             Out::Battery { .. } => self.battery = Some(Arc::new(event.clone())),
@@ -98,13 +98,13 @@ impl Snapshot {
                 self.reads.clear();
             }
             Out::Read { key, until } => {
-                if self.reads.len() >= MAX_READS && !self.reads.contains_key(key) {
+                if self.reads.len() >= MAXIMUM_READS && !self.reads.contains_key(key) {
                     // Oldest quarter at once: one linear pass per `MAX_READS / 4` new conversations.
-                    let mut marks: Vec<(&String, &String)> = self.reads.iter().map(|(until, events)| (events, until)).collect();
+                    let mut marks: Vec<(&String, &String)> = self.reads.iter().map(|(key, until)| (until, key)).collect();
                     marks.select_nth_unstable(EVICT);
-                    let old: Vec<String> = marks.iter().take(EVICT).map(|(_, key)| (*key).clone()).collect();
-                    for key in &old {
-                        self.reads.remove(key);
+                    let old: Vec<String> = marks.iter().take(EVICT).map(|(_, old_key)| (*old_key).clone()).collect();
+                    for old_key in &old {
+                        self.reads.remove(old_key);
                     }
                 }
                 let read_until = self.reads.entry(key.clone()).or_default();
@@ -116,9 +116,9 @@ impl Snapshot {
                 self.call.retain(|stored| !matches!(**stored, Out::Muted { .. }));
                 self.call.push(Arc::new(event.clone()));
             }
-            Out::Call(HfEvent::SlcReady) => self.slc = true,
+            Out::Call(HandsFreeEvent::ServiceLevelConnectionReady) => self.service_level_connection = true,
             Out::Call(_) if call_idle => self.call.clear(),
-            Out::Call(_) if self.call.len() < MAX_CALL => self.call.push(Arc::new(event.clone())),
+            Out::Call(_) if self.call.len() < MAXIMUM_CALL => self.call.push(Arc::new(event.clone())),
             _ => {}
         }
     }
@@ -142,7 +142,7 @@ impl Snapshot {
                     && item.is_none_or(|wanted| {
                         !wanted.call && wanted.outgoing && wanted.text == *text
                             && (wanted.timestamp == *timestamp
-                                || timestamp::secs(&wanted.timestamp).zip(timestamp::secs(timestamp)).is_some_and(|(sent_at, other_at)| (sent_at - other_at).abs() <= SENT_ECHO_SECS))
+                                || timestamp::seconds(&wanted.timestamp).zip(timestamp::seconds(timestamp)).is_some_and(|(sent_at, other_at)| (sent_at - other_at).abs() <= SENT_ECHO_SECONDS))
                     })
             }
             Out::CallLog { number, timestamp, kind, .. } => {
@@ -168,8 +168,8 @@ impl Snapshot {
         // Settings first: they tell the client which device (or setup mode) the rest belongs to.
         let mut events: Vec<Arc<Out>> = [&self.settings, &self.adapter, &self.found, &self.confirm].into_iter().flatten().cloned().collect();
         events.extend(self.status.iter().map(|(link, up)| Arc::new(Out::Status { link: *link, up: *up })));
-        if self.slc {
-            events.push(Arc::new(Out::Call(HfEvent::SlcReady)));
+        if self.service_level_connection {
+            events.push(Arc::new(Out::Call(HandsFreeEvent::ServiceLevelConnectionReady)));
         }
         events.extend(self.battery.iter().cloned());
         events.extend(self.contacts.iter().cloned());
@@ -184,10 +184,10 @@ impl Snapshot {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::call::HfEvent;
+    use crate::model::call::HandsFreeEvent;
     use crate::model::protocol::{CallKind, Item, Out, Profile};
     use crate::model::sms::{Folder, Sms};
-    use crate::service::ipc::test_support::{ind, sms};
+    use crate::service::ipc::test_support::{indicator, sms};
 
     use super::*;
 
@@ -199,22 +199,22 @@ mod tests {
     fn snapshot_replays_state_without_new_flags() {
         let mut snapshot = Snapshot::default();
         snapshot.record(&Out::Status { link: Profile::Hfp, up: true }, true);
-        snapshot.record(&Out::Call(HfEvent::SlcReady), true);
+        snapshot.record(&Out::Call(HandsFreeEvent::ServiceLevelConnectionReady), true);
         snapshot.record(&sms("1", true), true);
         snapshot.record(&sms("1", true), true); // duplicate: replaces without duplicating
-        snapshot.record(&Out::Call(HfEvent::IncomingCall), false);
-        snapshot.record(&Out::Error { msg: "x".into() }, false);
+        snapshot.record(&Out::Call(HandsFreeEvent::IncomingCall), false);
+        snapshot.record(&Out::Error { message: "x".into() }, false);
         let read_until = replayed(&snapshot);
         assert_eq!(
             read_until,
-            [Out::Status { link: Profile::Hfp, up: true }, Out::Call(HfEvent::SlcReady), sms("1", false), Out::Call(HfEvent::IncomingCall)]
+            [Out::Status { link: Profile::Hfp, up: true }, Out::Call(HandsFreeEvent::ServiceLevelConnectionReady), sms("1", false), Out::Call(HandsFreeEvent::IncomingCall)]
         );
         // End of call: nothing of the call is replayed any more.
-        snapshot.record(&ind("callsetup", 0), true);
+        snapshot.record(&indicator("callsetup", 0), true);
         assert_eq!(replayed(&snapshot).len(), 3);
         // HFP link lost: SLC forgotten.
         snapshot.record(&Out::Status { link: Profile::Hfp, up: false }, true);
-        assert!(!replayed(&snapshot).contains(&Out::Call(HfEvent::SlcReady)));
+        assert!(!replayed(&snapshot).contains(&Out::Call(HandsFreeEvent::ServiceLevelConnectionReady)));
     }
 
     #[test]
@@ -227,7 +227,7 @@ mod tests {
         snapshot.record(&Out::Sms { sms: message, folder: Folder::Inbox, new: true }, true);
         let fail = Out::Sent { to: "0612345678".into(), text: "c".into(), ok: false, error: None, timestamp: "20261015T110000".into() };
         snapshot.record(&fail, true);
-        snapshot.record(&Out::CallLog { number: "0612345678".into(), timestamp: "20261015T120000".into(), kind: CallKind::Out, secs: 3, read: false }, true);
+        snapshot.record(&Out::CallLog { number: "0612345678".into(), timestamp: "20261015T120000".into(), kind: CallKind::Out, seconds: 3, read: false }, true);
         assert_eq!(replayed(&snapshot).len(), 4, "send failure replayed");
         let item = Item { timestamp: "20261015T100000".into(), text: "a".into(), outgoing: false, call: false };
         snapshot.record(&Out::Deleted { key: "612345678".into(), item: Some(item) }, true);
@@ -249,7 +249,7 @@ mod tests {
             auto: Some("fr".into()),
         };
         snapshot.record(&settings, true);
-        snapshot.record(&Out::CallLog { number: "03 89 00 00 00".into(), timestamp: "20261015T120000".into(), kind: CallKind::Out, secs: 3, read: false }, true);
+        snapshot.record(&Out::CallLog { number: "03 89 00 00 00".into(), timestamp: "20261015T120000".into(), kind: CallKind::Out, seconds: 3, read: false }, true);
         snapshot.record(&Out::Deleted { key: "+33389000000".into(), item: None }, true);
         assert_eq!(replayed(&snapshot), [settings], "conversation keyed in E.164 forgotten");
     }
@@ -257,17 +257,17 @@ mod tests {
     #[test]
     fn snapshot_replays_setup_after_settings() {
         let mut snapshot = Snapshot::default();
-        let addr: crate::model::address::BtAddr = "00:11:22:33:44:55".parse().unwrap();
+        let address: crate::model::address::BluetoothAddress = "00:11:22:33:44:55".parse().unwrap();
         let settings = Out::Settings { settings: crate::model::settings::Settings::default(), langs: vec![], devices: vec![], device: None, home: None, auto: None };
         let adapter = Out::Adapter { present: true, powered: true, discovering: false };
-        let confirm = Out::Confirm { addr: addr.clone(), passkey: 123_456 };
+        let confirm = Out::Confirm { address: address.clone(), passkey: 123_456 };
         snapshot.record(&Out::Status { link: Profile::Map, up: false }, true);
         snapshot.record(&adapter, true);
         snapshot.record(&confirm, true);
         snapshot.record(&settings, true);
         assert_eq!(replayed(&snapshot), [settings.clone(), adapter.clone(), confirm, Out::Status { link: Profile::Map, up: false }]);
         // Pairing over: the confirmation is no longer replayed.
-        snapshot.record(&Out::Paired { addr, ok: true, error: None }, true);
+        snapshot.record(&Out::Paired { address, ok: true, error: None }, true);
         assert_eq!(replayed(&snapshot), [settings, adapter, Out::Status { link: Profile::Map, up: false }]);
     }
 
@@ -276,18 +276,18 @@ mod tests {
         let mut snapshot = Snapshot::default();
         let read = |index: usize, until: &str| Out::Read { key: format!("+3361234{index:04}"), until: until.into() };
         snapshot.record(&read(0, "20260101T000000"), true);
-        for index in 1..MAX_READS {
+        for index in 1..MAXIMUM_READS {
             snapshot.record(&read(index, "20260601T000000"), true);
         }
-        snapshot.record(&read(MAX_READS, "20260701T000000"), true);
-        assert_eq!(snapshot.reads.len(), MAX_READS - EVICT + 1);
+        snapshot.record(&read(MAXIMUM_READS, "20260701T000000"), true);
+        assert_eq!(snapshot.reads.len(), MAXIMUM_READS - EVICT + 1);
         assert!(!snapshot.reads.contains_key("+33612340000"), "oldest mark dropped");
-        assert!(snapshot.reads.contains_key(&format!("+3361234{MAX_READS:04}")), "new mark kept");
+        assert!(snapshot.reads.contains_key(&format!("+3361234{MAXIMUM_READS:04}")), "new mark kept");
         // Updating a known conversation never evicts.
-        let len = snapshot.reads.len();
+        let length = snapshot.reads.len();
         let known = snapshot.reads.keys().next().cloned().unwrap();
         snapshot.record(&Out::Read { key: known, until: "20260801T000000".into() }, true);
-        assert_eq!(snapshot.reads.len(), len);
+        assert_eq!(snapshot.reads.len(), length);
     }
 
     #[test]
@@ -310,11 +310,11 @@ mod tests {
     #[test]
     fn snapshot_caps_sms() {
         let mut snapshot = Snapshot::default();
-        for i in 0..MAX_SMS + 5 {
+        for i in 0..MAXIMUM_SMS + 5 {
             snapshot.record(&sms(&i.to_string(), false), true);
         }
-        assert_eq!(snapshot.sms.len(), MAX_SMS);
-        assert_eq!(snapshot.keys.len(), MAX_SMS);
+        assert_eq!(snapshot.sms.len(), MAXIMUM_SMS);
+        assert_eq!(snapshot.keys.len(), MAXIMUM_SMS);
         assert!(!snapshot.keys.contains(&(Folder::Inbox, "0".into())));
     }
 }

@@ -1,6 +1,6 @@
 //! Engine, setup and contact events folded into the daemon state, then published and notified.
 
-use crate::model::protocol::{ConvFlags, Out, Profile};
+use crate::model::protocol::{ConversationFlags, Out, Profile};
 use crate::model::settings::Settings;
 use crate::model::sms::Sms;
 use crate::model::state::{Effect, Phase, State, phone_reads, sms_peer};
@@ -17,8 +17,8 @@ impl Daemon {
             Out::Flags { items } => return self.on_flags(&items),
             event => event,
         };
-        let Some(dev) = self.dev.as_ref() else { return };
-        if !admit(&dev.history, &event) {
+        let Some(device) = self.device.as_ref() else { return };
+        if !admit(&device.history, &event) {
             return;
         }
         // Received SMS just recorded: its conversation leaves the archive; a muted one stays out of the summary.
@@ -26,30 +26,30 @@ impl Daemon {
         if let Some((key, flags, recap, fresh)) = received(&self.state, &event) {
             self.recap += usize::from(recap);
             if flags.archived && fresh {
-                unarchive = Some((key, ConvFlags { archived: false, ..flags }));
+                unarchive = Some((key, ConversationFlags { archived: false, ..flags }));
             }
         }
         let mut logs = vec![];
-        for fx in self.state.apply(event.clone()) {
-            if let Effect::CallEnd(ended) = &fx
+        for effects in self.state.apply(event.clone()) {
+            if let Effect::CallEnd(ended) = &effects
                 && !ended.number.is_empty()
             {
-                if let Err(err) = dev.history.add_call(&ended.number, &ended.timestamp, ended.kind, ended.secs) {
+                if let Err(err) = device.history.add_call(&ended.number, &ended.timestamp, ended.kind, ended.seconds) {
                     tracing::warn!("call history: {err}");
                 }
-                logs.push(Out::CallLog { number: ended.number.clone(), timestamp: ended.timestamp.clone(), kind: ended.kind, secs: ended.secs, read: false });
+                logs.push(Out::CallLog { number: ended.number.clone(), timestamp: ended.timestamp.clone(), kind: ended.kind, seconds: ended.seconds, read: false });
             }
-            if let Effect::Call(call) = &fx
+            if let Effect::Call(call) = &effects
                 && matches!(call.phase, Phase::Active | Phase::Outgoing)
             {
                 self.popin.ensure();
             }
-            if let Some(fx) = for_notify(fx, &self.settings, self.state.home()) {
-                let _ = self.fx_tx.send(fx);
+            if let Some(effects) = for_notify(effects, &self.settings, self.state.home()) {
+                let _ = self.effects_tx.send(effects);
             }
         }
         if self.state.call.is_idle()
-            && let Some(held) = self.mic.take()
+            && let Some(held) = self.microphone.take()
         {
             held.restore().await;
         }
@@ -60,7 +60,7 @@ impl Daemon {
         }
         self.sync_links();
         if let Some((key, flags)) = unarchive {
-            let _ = self.set_conv(key, flags);
+            let _ = self.set_conversation(key, flags);
         }
     }
 
@@ -75,7 +75,7 @@ impl Daemon {
         }
         let count = std::mem::take(&mut self.recap);
         if count > 0 && self.settings.notify_sms {
-            let _ = self.fx_tx.send(Effect::Sms { from: "iPhone".to_owned(), text: t!("{0} new messages", count), reply: None });
+            let _ = self.effects_tx.send(Effect::Sms { from: "iPhone".to_owned(), text: t!("{0} new messages", count), reply: None });
         }
     }
 
@@ -84,7 +84,7 @@ impl Daemon {
         let paired = matches!(event, Out::Paired { ok: true, .. });
         self.publish(event);
         if paired {
-            self.apply_publish(settings_out(&self.settings, self.addr()).await);
+            self.apply_publish(settings_out(&self.settings, self.address()).await);
         }
     }
 
@@ -96,8 +96,8 @@ impl Daemon {
 
     /// `None`: synchronisation failed (refusal, empty contacts), recorded contacts kept.
     pub(super) fn on_contacts(&mut self, list: Option<&[(String, String)]>) {
-        let Some(dev) = self.dev.as_mut() else { return };
-        let ok = match list.map(|contacts| dev.history.replace_contacts(contacts)) {
+        let Some(device) = self.device.as_mut() else { return };
+        let ok = match list.map(|contacts| device.history.replace_contacts(contacts)) {
             Some(Ok(names)) => {
                 tracing::info!(contacts = names.len(), "iPhone contacts synced");
                 self.apply_publish(Out::Contacts { names });
@@ -114,8 +114,8 @@ impl Daemon {
 }
 
 /// What the settings let through to Navi notifications; a ringing mobile caller gets "Quick reply".
-fn for_notify(fx: Effect, settings: &Settings, home: Option<numbering::Id>) -> Option<Effect> {
-    match fx {
+fn for_notify(effects: Effect, settings: &Settings, home: Option<numbering::Id>) -> Option<Effect> {
+    match effects {
         Effect::Sms { .. } if !settings.notify_sms => None,
         Effect::Sms { from, reply, .. } if settings.hide_preview => Some(Effect::Sms { from, text: t!("New message").to_owned(), reply }),
         Effect::Call(_) if !settings.notify_calls => None,
@@ -123,13 +123,13 @@ fn for_notify(fx: Effect, settings: &Settings, home: Option<numbering::Id>) -> O
             let reply = call.sms_number(home);
             Some(Effect::Ring(call, reply))
         }
-        fx => Some(fx),
+        effects => Some(effects),
     }
 }
 
 /// Received SMS: its conversation key, its flags, whether it counts in the session summary
 /// (listed, not new, unread, not muted), and whether it lifts the archive (new or unread).
-fn received(state: &State, event: &Out) -> Option<(String, ConvFlags, bool, bool)> {
+fn received(state: &State, event: &Out) -> Option<(String, ConversationFlags, bool, bool)> {
     let Out::Sms { sms, folder, new } = event else { return None };
     if folder.is_sent() {
         return None;
@@ -157,7 +157,7 @@ fn admit(history: &History, event: &Out) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::model::numbering;
-    use crate::model::protocol::{ConvFlags, Out};
+    use crate::model::protocol::{ConversationFlags, Out};
     use crate::model::settings::Settings;
     use crate::model::sms::Sms;
     use crate::model::state::{Effect, Phase, State};
@@ -169,20 +169,20 @@ mod tests {
         use crate::model::sms::Folder;
         let sms = |handle: &str, read: bool| Sms { handle: handle.into(), address: "+33600000001".into(), timestamp: "20261015T100000".into(), text: "a".into(), read, ..Default::default() };
         let out = |sms, folder, new| Out::Sms { sms, folder, new };
-        let mut st = State::default();
-        st.apply(out(sms("1", true), Folder::Inbox, true));
-        let key = st.convs[0].key.clone();
-        let (peer_key, flags, recap, fresh) = received(&st, &out(sms("2", false), Folder::Inbox, false)).unwrap();
-        assert_eq!((peer_key.as_str(), flags, recap, fresh), (key.as_str(), ConvFlags::default(), true, true));
-        assert!(!received(&st, &out(sms("3", false), Folder::Inbox, true)).unwrap().2, "new: notified, not summed up");
-        assert!(received(&st, &out(sms("3", false), Folder::Inbox, true)).unwrap().3, "new: lifts the archive");
-        let late = received(&st, &out(sms("4", true), Folder::Inbox, false)).unwrap();
+        let mut state = State::default();
+        state.apply(out(sms("1", true), Folder::Inbox, true));
+        let key = state.conversations[0].key.clone();
+        let (peer_key, flags, recap, fresh) = received(&state, &out(sms("2", false), Folder::Inbox, false)).unwrap();
+        assert_eq!((peer_key.as_str(), flags, recap, fresh), (key.as_str(), ConversationFlags::default(), true, true));
+        assert!(!received(&state, &out(sms("3", false), Folder::Inbox, true)).unwrap().2, "new: notified, not summed up");
+        assert!(received(&state, &out(sms("3", false), Folder::Inbox, true)).unwrap().3, "new: lifts the archive");
+        let late = received(&state, &out(sms("4", true), Folder::Inbox, false)).unwrap();
         assert!(!late.2, "already read");
         assert!(!late.3, "already read, listed late: stays archived");
-        assert!(received(&st, &out(sms("5", false), Folder::Sent, false)).is_none());
-        let both = ConvFlags { muted: true, archived: true };
-        st.apply(Out::Conv { key: key.clone(), flags: both });
-        assert_eq!(received(&st, &out(sms("6", false), Folder::Inbox, false)), Some((key, both, false, true)), "muted: out of the summary");
+        assert!(received(&state, &out(sms("5", false), Folder::Sent, false)).is_none());
+        let both = ConversationFlags { muted: true, archived: true };
+        state.apply(Out::Conversation { key: key.clone(), flags: both });
+        assert_eq!(received(&state, &out(sms("6", false), Folder::Inbox, false)), Some((key, both, false, true)), "muted: out of the summary");
     }
 
     #[test]
@@ -194,7 +194,7 @@ mod tests {
             (call.phase, call.number) = (Phase::Incoming, number.map(Into::into));
             match for_notify(Effect::Call(call), settings, fr) {
                 Some(Effect::Ring(_, device)) => device,
-                fx => panic!("{fx:?}"),
+                effects => panic!("{effects:?}"),
             }
         };
         assert_eq!(ring(Some("+33 6 12 34 56 78"), &settings).as_deref(), Some("+33612345678"), "mobile");

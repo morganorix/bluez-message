@@ -30,23 +30,23 @@ pub struct Composer {
 }
 
 impl Composer {
-    pub fn show(&mut self, ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis) -> Option<ComposerAction> {
+    pub fn show(&mut self, ui: &mut egui::Ui, palette: &Palette, emojis: &mut Emojis) -> Option<ComposerAction> {
         ui.spacing_mut().interact_size.y = size::FIELD_H;
         ui.horizontal(|ui| {
-            let mut act = None;
+            let mut action = None;
             let w_field = ui.available_width() - size::BUTTON_W - 40.0 - 2.0 * ui.spacing().item_spacing.x;
             let response = emojis.field(ui, &mut self.draft, t!("Message, then Enter  (Esc: list)"), w_field.max(100.0));
             if std::mem::take(&mut self.focus) {
                 response.request_focus();
             }
             if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
-                act = Some(ComposerAction::Leave);
+                action = Some(ComposerAction::Leave);
             }
-            let pick = widget::icon_button(ui, pal, Icon::Emoji).on_hover_text(t!("Emoji"));
+            let pick = widget::icon_button(ui, palette, Icon::Emoji).on_hover_text(t!("Emoji"));
             egui::Popup::from_toggle_button_response(&pick).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 egui::Grid::new("emojis").spacing(egui::vec2(2.0, 2.0)).show(ui, |ui| {
                     for (i, emoji) in EMOJIS.iter().enumerate() {
-                        if ui.add(emojis.button(ui.ctx(), emoji, 22.0, pal.fg).frame(false).min_size(egui::vec2(30.0, 30.0))).clicked() {
+                        if ui.add(emojis.button(ui.ctx(), emoji, 22.0, palette.foreground).frame(false).min_size(egui::vec2(30.0, 30.0))).clicked() {
                             self.draft.push_str(emoji);
                             self.focus = true;
                         }
@@ -57,11 +57,11 @@ impl Composer {
                 });
             });
             let enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            if widget::button(ui, pal, t!("SEND"), widget::Tone::Accent).clicked() || enter {
-                act = Some(ComposerAction::Send);
+            if widget::button(ui, palette, t!("SEND"), widget::Tone::Accent).clicked() || enter {
+                action = Some(ComposerAction::Send);
                 response.request_focus();
             }
-            act
+            action
         })
         .inner
     }

@@ -8,10 +8,10 @@ use crate::core::error::{Error, Result};
 pub const SUBJECT_CAP: usize = 128;
 /// Shortest cut preview (bytes): the iPhone cuts at [`SUBJECT_CAP`] on a character boundary (up to
 /// 3 bytes less), and [`crate::model::phone::clean`] may drop a few invisible characters. Shorter, a text is whole.
-pub const CUT_MIN: usize = SUBJECT_CAP - 8;
+pub const CUT_MINIMUM: usize = SUBJECT_CAP - 8;
 
 /// A send from the app that already came back through the `sent` folder (phone clock) within this gap is not recorded again.
-pub const SENT_ECHO_SECS: i64 = 30;
+pub const SENT_ECHO_SECONDS: i64 = 30;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sms {
@@ -35,7 +35,7 @@ impl Sms {
     /// `true` if `text` is a preview cut by the phone (see [`SUBJECT_CAP`]).
     #[must_use]
     pub fn is_cut(&self) -> bool {
-        (CUT_MIN..=SUBJECT_CAP).contains(&self.text.len()) && self.size > self.text.len() as u64
+        (CUT_MINIMUM..=SUBJECT_CAP).contains(&self.text.len()) && self.size > self.text.len() as u64
     }
 }
 

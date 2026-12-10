@@ -22,7 +22,7 @@ static TABLE: RwLock<Option<&'static Table>> = RwLock::new(None);
 
 /// Language code usable as a file name: letters, digits, `_`, `-` (no traversal).
 #[must_use]
-pub fn valid_lang(code: &str) -> bool {
+pub fn valid_language(code: &str) -> bool {
     !code.is_empty() && code.len() <= 16 && code.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
 }
 
@@ -36,39 +36,40 @@ fn table() -> &'static Table {
         return table;
     }
     // First call: language of the saved setting, otherwise the system's.
-    TABLE.write().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| Box::leak(Box::new(load(stored_lang()))))
+    TABLE.write().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| Box::leak(Box::new(load(stored_language()))))
 }
 
 /// Changes the language (`None`: the system's); `BLUEZ_MESSAGE_LANG` keeps priority.
 /// Each language is loaded (and left in memory) only once.
-pub fn set_lang(lang: Option<&str>) {
+pub fn set_language(language: Option<&str>) {
     static LOADED: std::sync::Mutex<BTreeMap<Option<String>, &'static Table>> = std::sync::Mutex::new(BTreeMap::new());
-    let key = lang.filter(|locale| valid_lang(locale)).map(str::to_owned);
+    let key = language.filter(|locale| valid_language(locale)).map(str::to_owned);
     let table = *LOADED.lock().unwrap_or_else(PoisonError::into_inner).entry(key.clone()).or_insert_with(|| Box::leak(Box::new(load(key))));
     *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(table);
 }
 
 /// Language of the saved setting, read without going through `t!` (called while the table is being initialised).
-fn stored_lang() -> Option<String> {
+fn stored_language() -> Option<String> {
     #[derive(serde::Deserialize)]
     struct Only {
-        lang: Option<String>,
+        #[serde(rename = "lang")]
+        language: Option<String>,
     }
-    let path = crate::core::paths::config_dir()?.join("bluez-message/settings.json");
+    let path = crate::core::paths::config_directory()?.join("bluez-message/settings.json");
     let only: Only = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
-    only.lang.filter(|locale| valid_lang(locale))
+    only.language.filter(|locale| valid_language(locale))
 }
 
 /// Available languages: English, embedded translations and the user's files.
 pub fn available() -> Vec<String> {
     let mut out = BTreeSet::from(["en".to_owned()]);
     out.extend(EMBEDDED.iter().map(|(language, _)| (*language).to_owned()));
-    if let Some(Ok(rd)) = user_dir().map(std::fs::read_dir) {
+    if let Some(Ok(rd)) = user_directory().map(std::fs::read_dir) {
         for entry in rd.flatten() {
             let path = entry.path();
             if path.extension().is_some_and(|extension| extension == "json")
                 && let Some(stem) = path.file_stem().and_then(|text| text.to_str())
-                && valid_lang(stem)
+                && valid_language(stem)
             {
                 out.insert(stem.to_owned());
             }
@@ -100,12 +101,12 @@ pub fn native_name(code: &str) -> &str {
 
 /// Replaces `{0}`, `{1}`… of `pattern` with `args`, in a single pass: an inserted value (SMS
 /// body, name) containing `{1}` is never reinterpreted.
-pub fn fill(pattern: &str, args: &[&dyn std::fmt::Display]) -> String {
+pub fn fill(pattern: &str, arguments: &[&dyn std::fmt::Display]) -> String {
     let mut out = String::with_capacity(pattern.len());
     let mut rest = pattern;
     while let Some((before, after)) = rest.split_once('{') {
         out.push_str(before);
-        if let Some((argument, tail)) = marker(after).and_then(|(index, tail)| args.get(index).map(|argument| (argument, tail))) {
+        if let Some((argument, tail)) = marker(after).and_then(|(index, tail)| arguments.get(index).map(|argument| (argument, tail))) {
             out.push_str(&argument.to_string());
             rest = tail;
         } else {
@@ -152,8 +153,8 @@ pub fn system_locale(category: &str) -> Option<String> {
 
 /// Codes to try, from the most general to the most specific: `pt_BR.UTF-8@euro` → `["pt", "pt_BR"]`.
 /// `BLUEZ_MESSAGE_LANG`, then `pref` (setting), then the system locale.
-fn langs(pref: Option<String>) -> Vec<String> {
-    let raw = env("BLUEZ_MESSAGE_LANG").or(pref).or_else(|| system_locale("LC_MESSAGES")).unwrap_or_default();
+fn langs(preference: Option<String>) -> Vec<String> {
+    let raw = env("BLUEZ_MESSAGE_LANG").or(preference).or_else(|| system_locale("LC_MESSAGES")).unwrap_or_default();
     let code = raw.split(['.', '@']).next().unwrap_or_default();
     // File name: letters, digits, `_` and `-` only (no path traversal).
     if code.is_empty() || code == "C" || code == "POSIX" || !code.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-') {
@@ -163,17 +164,17 @@ fn langs(pref: Option<String>) -> Vec<String> {
     if base == code { vec![base] } else { vec![base, code.to_owned()] }
 }
 
-fn user_dir() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/locales"))
+fn user_directory() -> Option<PathBuf> {
+    crate::core::paths::config_directory().map(|directory| directory.join("bluez-message/locales"))
 }
 
-fn load(pref: Option<String>) -> Table {
+fn load(preference: Option<String>) -> Table {
     let mut table = HashMap::new();
-    for lang in langs(pref) {
-        if let Some((_, json)) = EMBEDDED.iter().find(|(locale, _)| *locale == lang) {
-            merge(&mut table, json, &format!("embedded {lang}"));
+    for language in langs(preference) {
+        if let Some((_, json)) = EMBEDDED.iter().find(|(locale, _)| *locale == language) {
+            merge(&mut table, json, &format!("embedded {language}"));
         }
-        if let Some(path) = user_dir().map(|directory| directory.join(format!("{lang}.json"))) {
+        if let Some(path) = user_directory().map(|directory| directory.join(format!("{language}.json"))) {
             match std::fs::read_to_string(&path) {
                 Ok(json) => merge(&mut table, &json, &path.display().to_string()),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -288,14 +289,14 @@ mod tests {
 
     /// `t!("…")` literals of the source code.
     fn source_keys() -> BTreeSet<String> {
-        fn walk(dir: &std::path::Path, out: &mut BTreeSet<String>) {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        fn walk(directory: &std::path::Path, out: &mut BTreeSet<String>) {
+            for entry in std::fs::read_dir(directory).unwrap().flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     walk(&path, out);
                 } else if path.extension().is_some_and(|extension| extension == "rs") && !path.ends_with("i18n.rs") {
-                    let src = std::fs::read_to_string(&path).unwrap();
-                    let mut rest = src.as_str();
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    let mut rest = source.as_str();
                     while let Some(i) = rest.find("t!(\"") {
                         // `print!(`, `assert!(`… are not `t!(`.
                         let ident = rest[..i].chars().next_back().is_some_and(|character| character.is_alphanumeric() || character == '_');
@@ -321,10 +322,10 @@ mod tests {
 
     #[test]
     fn template_matches_sources() {
-        let src = source_keys();
+        let source = source_keys();
         let tpl = template_keys();
-        let missing: Vec<_> = src.difference(&tpl).collect();
-        let orphan: Vec<_> = tpl.difference(&src).collect();
+        let missing: Vec<_> = source.difference(&tpl).collect();
+        let orphan: Vec<_> = tpl.difference(&source).collect();
         assert!(missing.is_empty() && orphan.is_empty(), "template.json : manquantes {missing:?}, orphelines {orphan:?}");
         let map: BTreeMap<String, String> = serde_json::from_str(TEMPLATE).unwrap();
         assert!(map.values().all(String::is_empty), "template.json : valeurs vides");
@@ -332,9 +333,9 @@ mod tests {
 
     #[test]
     fn embedded_translations_are_complete() {
-        for (lang, json) in EMBEDDED {
+        for (language, json) in EMBEDDED {
             let issues = check(json).unwrap();
-            assert!(issues.is_empty(), "{lang}.json : {issues:?}");
+            assert!(issues.is_empty(), "{language}.json : {issues:?}");
         }
     }
 }

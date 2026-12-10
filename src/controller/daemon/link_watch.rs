@@ -7,13 +7,13 @@ use futures_util::StreamExt;
 use tokio::sync::{Notify, watch};
 
 use crate::controller::engine::Nudge;
-use crate::model::address::BtAddr;
+use crate::model::address::BluetoothAddress;
 use crate::service::bluez;
 
 const WATCH_EVERY: Duration = Duration::from_secs(20);
 
 /// Retry when the BlueZ device is not found at startup.
-const WATCH_INIT_RETRY: Duration = Duration::from_secs(300);
+const WATCH_INITIAL_RETRY: Duration = Duration::from_secs(300);
 
 /// Faulty checks before a restart.
 const WATCH_STRIKES: u32 = 2;
@@ -97,13 +97,13 @@ impl LinkWatch {
 }
 
 /// Device proxy, retried every [`WATCH_INIT_RETRY`] while the system bus refuses it.
-pub(super) async fn phone(addr: &BtAddr) -> bluez::Phone {
+pub(super) async fn phone(address: &BluetoothAddress) -> bluez::Phone {
     loop {
-        match bluez::Phone::new(addr).await {
+        match bluez::Phone::new(address).await {
             Ok(phone) => return phone,
             Err(error) => {
                 tracing::warn!("Bluetooth watch: {error}");
-                tokio::time::sleep(WATCH_INIT_RETRY).await;
+                tokio::time::sleep(WATCH_INITIAL_RETRY).await;
             }
         }
     }
@@ -116,8 +116,8 @@ pub(super) async fn phone(addr: &BtAddr) -> bluez::Phone {
 /// - linked without its profiles (no HFP or MAP, common after a spontaneous reconnection): `Connect`, then
 ///   first after [`WATCH_GRACE`], then on strikes, rebuilt link (`Disconnect` + `Connect`) if the profiles
 ///   still do not come back. Nothing during a call.
-pub(super) async fn link_watch(addr: BtAddr, mut links: watch::Receiver<Links>, nudge: Nudge, reconnected: Arc<Notify>) {
-    let phone = phone(&addr).await;
+pub(super) async fn link_watch(address: BluetoothAddress, mut links: watch::Receiver<Links>, nudge: Nudge, reconnected: Arc<Notify>) {
+    let phone = phone(&address).await;
     let mut changes = match phone.link_changes().await {
         Ok(changes) => Some(changes),
         Err(error) => {
@@ -145,8 +145,8 @@ pub(super) async fn link_watch(addr: BtAddr, mut links: watch::Receiver<Links>, 
         if seen != Some((link, current.hfp)) {
             seen = Some((link, current.hfp));
             since = if link.connected { since.or_else(|| Some(Instant::now())) } else { None };
-            let ms = since.map(|since| since.elapsed().as_millis());
-            tracing::debug!(connected = link.connected, resolved = link.resolved, hfp = current.hfp, ms, "iPhone link state");
+            let milliseconds = since.map(|start| start.elapsed().as_millis());
+            tracing::debug!(connected = link.connected, resolved = link.resolved, hfp = current.hfp, milliseconds, "iPhone link state");
         }
         let now_up = link.connected && link.resolved;
         if now_up && up == Some(false) {
@@ -157,7 +157,7 @@ pub(super) async fn link_watch(addr: BtAddr, mut links: watch::Receiver<Links>, 
         up = Some(now_up);
         if !link.connected {
             watch.healthy();
-            if current.auto_connect && !current.call && last_connect.is_none_or(|since| since.elapsed() >= WATCH_CONNECT_EVERY) {
+            if current.auto_connect && !current.call && last_connect.is_none_or(|connected_at| connected_at.elapsed() >= WATCH_CONNECT_EVERY) {
                 last_connect = Some(Instant::now());
                 match tokio::time::timeout(WATCH_TIMEOUT, phone.connect()).await {
                     Ok(Ok(())) => tracing::info!("iPhone connected automatically"),
@@ -175,8 +175,8 @@ pub(super) async fn link_watch(addr: BtAddr, mut links: watch::Receiver<Links>, 
         } else if tick {
             // Only periodic checks count: a signal often precedes the profiles by a little.
             let retry = watch.strike();
-            let ms = since.map(|since| since.elapsed().as_millis());
-            tracing::debug!(strikes = watch.strikes, tries = watch.tries, retry, ms, "iPhone link incomplete at check");
+            let milliseconds = since.map(|start| start.elapsed().as_millis());
+            tracing::debug!(strikes = watch.strikes, tries = watch.tries, retry, milliseconds, "iPhone link incomplete at check");
             if retry {
                 retry_link(&phone, &mut watch, link, current).await;
             }
@@ -193,7 +193,7 @@ async fn wait_link(
 ) -> bool {
     let signal = async {
         match changes.as_mut() {
-            Some(changes) => changes.next().await.is_some(),
+            Some(stream) => stream.next().await.is_some(),
             None => std::future::pending().await,
         }
     };

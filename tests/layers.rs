@@ -29,12 +29,12 @@ const ROOT_ENTRIES: [&str; 3] = ["bin", "lib.rs", "main.rs"];
 const OUTSIDE_STD: [&str; 5] = ["env", "fs", "net", "os", "process"];
 const OUTSIDE_CRATES: [&str; 9] = ["dirs", "eframe", "libc", "rusqlite", "tempfile", "tokio", "ureq", "winit", "zbus"];
 
-fn src() -> PathBuf {
+fn source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap().flatten() {
+fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory).unwrap().flatten() {
         let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
@@ -137,7 +137,7 @@ fn layer_files() -> Vec<(&'static str, PathBuf, String)> {
     let mut all = Vec::new();
     for (layer, _) in LAYERS {
         let mut files = Vec::new();
-        rust_files(&src().join(layer), &mut files);
+        rust_files(&source().join(layer), &mut files);
         assert!(!files.is_empty(), "no file in src/{layer}");
         for file in files {
             let text = fs::read_to_string(&file).unwrap();
@@ -148,13 +148,13 @@ fn layer_files() -> Vec<(&'static str, PathBuf, String)> {
 }
 
 fn shown(file: &Path) -> String {
-    file.strip_prefix(src()).unwrap_or(file).display().to_string()
+    file.strip_prefix(source()).unwrap_or(file).display().to_string()
 }
 
 #[test]
-fn src_holds_only_the_layers() {
+fn source_holds_only_the_layers() {
     let layers: BTreeSet<&str> = LAYERS.iter().map(|&(name, _)| name).collect();
-    let stray: Vec<String> = fs::read_dir(src())
+    let stray: Vec<String> = fs::read_dir(source())
         .unwrap()
         .flatten()
         .map(|extension| extension.file_name().to_string_lossy().into_owned())

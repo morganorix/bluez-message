@@ -22,7 +22,7 @@ pub enum Job {
     Search { query: String, before: Option<Cursor> },
     Older { key: String, before: Cursor, limit: usize },
     /// Into `dir`, chosen by the daemon (never a path from the IPC), headed by the `device` name.
-    Export { key: Option<String>, dir: PathBuf, device: Option<String> },
+    Export { key: Option<String>, directory: PathBuf, device: Option<String> },
 }
 
 /// Queue of the read task.
@@ -79,14 +79,14 @@ fn run(reader: &Reader, job: Job) -> Out {
             Ok((items, next)) => Out::Older { key, items, next },
             Err(error) => failed("older", &error),
         },
-        Job::Export { key, dir, device } => match reader.export_to(&dir, key.as_deref(), device.as_deref()) {
+        Job::Export { key, directory, device } => match reader.export_to(&directory, key.as_deref(), device.as_deref()) {
             Ok(path) => {
                 tracing::info!("history exported");
                 Out::Exported { path: path.display().to_string() }
             }
             Err(error) => {
                 tracing::warn!("history (export): {error}");
-                Out::ExportFailed { msg: t!("cannot export the history").to_owned() }
+                Out::ExportFailed { message: t!("cannot export the history").to_owned() }
             }
         },
     }
@@ -94,24 +94,24 @@ fn run(reader: &Reader, job: Job) -> Out {
 
 fn failed(what: &str, error: &rusqlite::Error) -> Out {
     tracing::warn!("history ({what}): {error}");
-    Out::Error { msg: t!("cannot read the history").to_owned() }
+    Out::Error { message: t!("cannot read the history").to_owned() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::address::BtAddr;
+    use crate::model::address::BluetoothAddress;
     use crate::model::sms::Sms;
     use crate::service::history::History;
 
     fn history() -> History {
-        let history = History::memory(&"00:11:22:33:44:55".parse::<BtAddr>().unwrap()).unwrap();
+        let history = History::memory(&"00:11:22:33:44:55".parse::<BluetoothAddress>().unwrap()).unwrap();
         history.add_sms(&sms("20261015T100000", "été"), false).unwrap();
         history
     }
 
-    fn sms(ts: &str, text: &str) -> Sms {
-        Sms { handle: ts.into(), address: "+33600000001".into(), timestamp: ts.into(), text: text.into(), ..Default::default() }
+    fn sms(timestamp: &str, text: &str) -> Sms {
+        Sms { handle: timestamp.into(), address: "+33600000001".into(), timestamp: timestamp.into(), text: text.into(), ..Default::default() }
     }
 
     fn search(query: &str) -> Job {
@@ -148,7 +148,7 @@ mod tests {
         let history = history();
         let reads = Reads::spawn(history.reader().unwrap());
         let (tx, mut rx) = mpsc::channel(1);
-        reads.submit(Job::Export { key: None, dir: "/nonexistent/bluez-message".into(), device: None }, tx).unwrap();
+        reads.submit(Job::Export { key: None, directory: "/nonexistent/bluez-message".into(), device: None }, tx).unwrap();
         assert!(matches!(rx.recv().await, Some(Out::ExportFailed { .. })));
     }
 }

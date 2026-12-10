@@ -6,7 +6,7 @@ use crate::model::numbering::{self, Id};
 use crate::model::protocol::{CallKind, Item};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Msg {
+pub struct Message {
     pub text: String,
     /// MAP timestamp `YYYYMMDDTHHMMSS` (sortable as is).
     pub timestamp: String,
@@ -24,7 +24,7 @@ pub struct Msg {
 }
 
 /// A bubble left pending beyond that (command refused, link lost) turns into a failure.
-pub const PENDING_MAX: std::time::Duration = std::time::Duration::from_secs(120);
+pub const PENDING_MAXIMUM: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Tracking of a send made from the app.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -37,7 +37,7 @@ pub enum Delivery {
     Failed,
 }
 
-impl Msg {
+impl Message {
     /// Designation of the item for a deletion.
     #[must_use]
     pub fn item(&self) -> Item {
@@ -50,31 +50,31 @@ impl Msg {
 }
 
 #[derive(Debug, Clone)]
-pub struct Conv {
+pub struct Conversation {
     /// Grouping key (see [`numbering::key`]).
     pub key: String,
     pub number: String,
     pub name: String,
-    pub msgs: Vec<Msg>,
+    pub messages: Vec<Message>,
     pub unread: usize,
 }
 
-impl Conv {
+impl Conversation {
     #[must_use]
     pub fn last_stamp(&self) -> &str {
-        self.msgs.last().map_or("", |message| message.timestamp.as_str())
+        self.messages.last().map_or("", |message| message.timestamp.as_str())
     }
 
     /// Last call, if any.
     #[must_use]
-    pub fn last_call(&self) -> Option<&Msg> {
-        self.msgs.iter().rev().find(|message| message.call.is_some())
+    pub fn last_call(&self) -> Option<&Message> {
+        self.messages.iter().rev().find(|message| message.call.is_some())
     }
 
     /// Belongs in the SMS list: at least one SMS, or a number able to receive one (not a sure
     /// landline of the `home` country, see [`numbering::is_landline`]).
     #[must_use]
     pub fn textable(&self, home: Option<Id>) -> bool {
-        self.msgs.iter().any(|message| message.call.is_none()) || !numbering::is_landline(&self.number, home)
+        self.messages.iter().any(|message| message.call.is_none()) || !numbering::is_landline(&self.number, home)
     }
 }

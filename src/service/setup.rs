@@ -11,9 +11,9 @@ use tokio::time::Instant;
 use zbus::{Connection, ObjectPath, Variant, interface, proxy};
 
 use crate::core::error::{Error, Queue, Result};
-use crate::model::address::{ADAPTER, BtAddr};
-use crate::model::protocol::{Cmd, Nearby, Out};
-use crate::service::bluez::{self, bounded, is_phone, prop_bool};
+use crate::model::address::{ADAPTER, BluetoothAddress};
+use crate::model::protocol::{Command, Nearby, Out};
+use crate::service::bluez::{self, bounded, is_phone, property_bool};
 use crate::service::ipc::Clients;
 
 /// Agent object exported on the system bus.
@@ -55,7 +55,7 @@ trait AgentManager {
 /// Pairing in progress: its device and, while a passkey waits, the channel of the answer.
 #[derive(Default)]
 struct Pairing {
-    target: Option<BtAddr>,
+    target: Option<BluetoothAddress>,
     answer: Option<oneshot::Sender<bool>>,
 }
 
@@ -67,7 +67,7 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Pairing> {
 
 /// Pairing actor: commands in, events out (published by the daemon).
 pub struct Setup {
-    tx: mpsc::Sender<(Cmd, Option<mpsc::Sender<Out>>)>,
+    tx: mpsc::Sender<(Command, Option<mpsc::Sender<Out>>)>,
     task: JoinHandle<()>,
 }
 
@@ -77,12 +77,12 @@ impl Setup {
     ///
     /// # Errors
     /// Agent path refused by the object server.
-    pub async fn start(conn: Connection, out: mpsc::UnboundedSender<Out>, clients: Clients) -> Result<Self> {
+    pub async fn start(connection: Connection, out: mpsc::UnboundedSender<Out>, clients: Clients) -> Result<Self> {
         let pairing = Shared::default();
-        conn.object_server().at(AGENT_PATH, Agent { pairing: pairing.clone(), out: out.clone(), rt: tokio::runtime::Handle::current() }).await?;
-        let adapter = AdapterProxy::builder(&conn).path(ADAPTER).cache_properties(zbus::proxy::CacheProperties::No).build().await?;
+        connection.object_server().at(AGENT_PATH, Agent { pairing: pairing.clone(), out: out.clone(), rt: tokio::runtime::Handle::current() }).await?;
+        let adapter = AdapterProxy::builder(&connection).path(ADAPTER).cache_properties(zbus::proxy::CacheProperties::No).build().await?;
         let (tx, rx) = mpsc::channel(QUEUE);
-        let actor = Actor { conn, adapter, out, clients, pairing, agent: false, search: None, adapter_state: None, found: None };
+        let actor = Actor { connection, adapter, out, clients, pairing, agent: false, search: None, adapter_state: None, found: None };
         Ok(Self { tx, task: tokio::spawn(actor.run(rx)) })
     }
 
@@ -90,8 +90,8 @@ impl Setup {
     ///
     /// # Errors
     /// [`Error::Busy`]: queue full or actor stopped.
-    pub fn submit(&self, cmd: Cmd, reply: Option<mpsc::Sender<Out>>) -> Result<()> {
-        self.tx.try_send((cmd, reply)).map_err(|_| Error::Busy(Queue::Setup))
+    pub fn submit(&self, command: Command, reply: Option<mpsc::Sender<Out>>) -> Result<()> {
+        self.tx.try_send((command, reply)).map_err(|_| Error::Busy(Queue::Setup))
     }
 
     /// Stops the search started here, cancels the pairing, unregisters the agent (5 s at most).
@@ -105,7 +105,7 @@ impl Setup {
 }
 
 struct Actor {
-    conn: Connection,
+    connection: Connection,
     adapter: AdapterProxy<'static>,
     out: mpsc::UnboundedSender<Out>,
     clients: Clients,
@@ -120,7 +120,7 @@ struct Actor {
 }
 
 impl Actor {
-    async fn run(mut self, mut rx: mpsc::Receiver<(Cmd, Option<mpsc::Sender<Out>>)>) {
+    async fn run(mut self, mut rx: mpsc::Receiver<(Command, Option<mpsc::Sender<Out>>)>) {
         let mut tasks = JoinSet::new();
         let mut tick = tokio::time::interval(Duration::from_secs(1));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -129,11 +129,11 @@ impl Actor {
         loop {
             tokio::select! {
                 received = rx.recv() => {
-                    let Some((cmd, reply)) = received else { break };
-                    if let Err(error) = self.handle(cmd, reply.as_ref(), &mut tasks).await
+                    let Some((command, reply)) = received else { break };
+                    if let Err(error) = self.handle(command, reply.as_ref(), &mut tasks).await
                         && let Some(reply) = reply
                     {
-                        let _ = reply.try_send(Out::Error { msg: error.to_string() });
+                        let _ = reply.try_send(Out::Error { message: error.to_string() });
                     }
                     self.refresh().await;
                 }
@@ -158,10 +158,10 @@ impl Actor {
         self.close().await;
     }
 
-    async fn handle(&mut self, cmd: Cmd, reply: Option<&mpsc::Sender<Out>>, tasks: &mut JoinSet<()>) -> Result<()> {
-        match cmd {
-            Cmd::Powered { on } => bounded(CALL, self.adapter.set_powered(on)).await?,
-            Cmd::Discover { on: true } => {
+    async fn handle(&mut self, command: Command, reply: Option<&mpsc::Sender<Out>>, tasks: &mut JoinSet<()>) -> Result<()> {
+        match command {
+            Command::Powered { on } => bounded(CALL, self.adapter.set_powered(on)).await?,
+            Command::Discover { on: true } => {
                 // Classic Bluetooth only: phones (HFP, MAP) are BR/EDR. Filter refused: unfiltered search.
                 let filter = HashMap::from([("Transport", Variant::from("bredr"))]);
                 let _ = bounded(CALL, self.adapter.set_discovery_filter(filter)).await;
@@ -173,14 +173,14 @@ impl Actor {
                 self.found = None;
                 self.scan().await;
             }
-            Cmd::Discover { on: false } => self.stop().await,
-            Cmd::Pair { addr } => {
+            Command::Discover { on: false } => self.stop().await,
+            Command::Pair { address } => {
                 {
                     let mut pairing = lock(&self.pairing);
                     if pairing.target.is_some() {
                         return Err(Error::PairingBusy);
                     }
-                    pairing.target = Some(addr.clone());
+                    pairing.target = Some(address.clone());
                 }
                 if let Err(error) = self.register().await {
                     *lock(&self.pairing) = Pairing::default();
@@ -188,19 +188,19 @@ impl Actor {
                 }
                 // The search slows down pairing.
                 self.stop().await;
-                tasks.spawn(pair(self.conn.clone(), addr, self.pairing.clone(), self.out.clone()));
+                tasks.spawn(pair(self.connection.clone(), address, self.pairing.clone(), self.out.clone()));
             }
-            Cmd::Confirm { ok } => {
+            Command::Confirm { ok } => {
                 let answer = lock(&self.pairing).answer.take().ok_or(Error::NoConfirmation)?;
                 let _ = answer.send(ok);
             }
-            Cmd::Connect { addr } => {
-                let (conn, reply) = (self.conn.clone(), reply.cloned());
+            Command::Connect { address } => {
+                let (connection, reply) = (self.connection.clone(), reply.cloned());
                 tasks.spawn(async move {
-                    if let Err(error) = connect(&conn, &addr).await
+                    if let Err(error) = connect(&connection, &address).await
                         && let Some(reply) = reply
                     {
-                        let _ = reply.send(Out::Error { msg: error.to_string() }).await;
+                        let _ = reply.send(Out::Error { message: error.to_string() }).await;
                     }
                 });
             }
@@ -211,7 +211,7 @@ impl Actor {
 
     /// Registers the agent (already registered: success).
     async fn register(&mut self) -> Result<()> {
-        let am = AgentManagerProxy::new(&self.conn).await?;
+        let am = AgentManagerProxy::new(&self.connection).await?;
         let path = ObjectPath::from_static_str_unchecked(AGENT_PATH);
         match bounded(CALL, am.register_agent(&path, "DisplayYesNo")).await {
             Err(error) if !bluez::is_error(&error, "org.bluez.Error.AlreadyExists") => return Err(error),
@@ -232,7 +232,7 @@ impl Actor {
 
     /// Devices seen, phones first then by name; published if the list changed.
     async fn scan(&mut self) {
-        let objs = match bounded(CALL, bluez::managed(&self.conn)).await {
+        let objs = match bounded(CALL, bluez::managed(&self.connection)).await {
             Ok(objects) => objects,
             Err(error) => {
                 tracing::debug!("search: {error}");
@@ -240,9 +240,9 @@ impl Actor {
             }
         };
         let mut found: Vec<Nearby> = bluez::devices(&objs)
-            .map(|(addr, device)| {
-                let name = bluez::name(device, &addr);
-                Nearby::new(addr, &name, prop_bool(device, "Paired"), prop_bool(device, "Connected"), is_phone(device))
+            .map(|(address, device)| {
+                let name = bluez::name(device, &address);
+                Nearby::new(address, &name, property_bool(device, "Paired"), property_bool(device, "Connected"), is_phone(device))
             })
             .collect();
         found.sort_by_cached_key(|device| (!device.phone, device.name.to_lowercase()));
@@ -271,58 +271,58 @@ impl Actor {
 
     async fn close(&mut self) {
         let target = std::mem::take(&mut *lock(&self.pairing)).target;
-        if let Some(addr) = target
-            && let Ok(dev) = bluez::device(&self.conn, &addr).await
+        if let Some(address) = target
+            && let Ok(device) = bluez::device(&self.connection, &address).await
         {
-            let _ = bounded(CALL, dev.cancel_pairing()).await;
+            let _ = bounded(CALL, device.cancel_pairing()).await;
         }
         self.stop().await;
         let path = ObjectPath::from_static_str_unchecked(AGENT_PATH);
         if self.agent
-            && let Ok(am) = AgentManagerProxy::new(&self.conn).await
+            && let Ok(am) = AgentManagerProxy::new(&self.connection).await
         {
             let _ = bounded(CALL, am.unregister_agent(&path)).await;
         }
-        let _ = self.conn.object_server().remove::<Agent, _>(&path).await;
+        let _ = self.connection.object_server().remove::<Agent, _>(&path).await;
     }
 }
 
 /// `Pair` (already paired: success), `Trusted`, then `Out::Paired` and best-effort profile connection.
-async fn pair(conn: Connection, addr: BtAddr, pairing: Shared, out: mpsc::UnboundedSender<Out>) {
+async fn pair(connection: Connection, address: BluetoothAddress, pairing: Shared, out: mpsc::UnboundedSender<Out>) {
     // Target released whatever ends the task: error, panic, or abort at shutdown.
-    let release = Release(pairing, addr.clone());
+    let release = Release(pairing, address.clone());
     let outcome = async {
-        let dev = bluez::device(&conn, &addr).await?;
-        match bounded(PAIR, dev.pair()).await {
+        let device = bluez::device(&connection, &address).await?;
+        match bounded(PAIR, device.pair()).await {
             Err(error) if !bluez::is_error(&error, "org.bluez.Error.AlreadyExists") => {
                 // Timeout or failure: BlueZ may still hold the attempt (harmless error otherwise).
-                let _ = bounded(CALL, dev.cancel_pairing()).await;
+                let _ = bounded(CALL, device.cancel_pairing()).await;
                 return Err(error);
             }
             _ => {}
         }
         // Trusted: the phone reconnects its profiles without authorization.
-        bounded(CALL, dev.set_trusted(true)).await?;
-        Ok(dev)
+        bounded(CALL, device.set_trusted(true)).await?;
+        Ok(device)
     }
     .await;
     drop(release);
     match outcome {
-        Ok(dev) => {
-            let _ = out.send(Out::Paired { addr, ok: true, error: None });
-            if let Err(error) = bounded(CONNECT, dev.connect()).await {
+        Ok(device) => {
+            let _ = out.send(Out::Paired { address, ok: true, error: None });
+            if let Err(error) = bounded(CONNECT, device.connect()).await {
                 tracing::debug!("connection after pairing: {error}");
             }
         }
         Err(error) => {
             tracing::info!("pairing failed: {error}");
-            let _ = out.send(Out::Paired { addr, ok: false, error: Some(error.to_string()) });
+            let _ = out.send(Out::Paired { address, ok: false, error: Some(error.to_string()) });
         }
     }
 }
 
 /// Resets the pairing in progress when dropped, unless a cancel already released it for a newer attempt.
-struct Release(Shared, BtAddr);
+struct Release(Shared, BluetoothAddress);
 
 impl Drop for Release {
     fn drop(&mut self) {
@@ -333,9 +333,9 @@ impl Drop for Release {
     }
 }
 
-async fn connect(conn: &Connection, addr: &BtAddr) -> Result<()> {
-    let dev = bluez::device(conn, addr).await?;
-    bounded(CONNECT, dev.connect()).await
+async fn connect(connection: &Connection, address: &BluetoothAddress) -> Result<()> {
+    let device = bluez::device(connection, address).await?;
+    bounded(CONNECT, device.connect()).await
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -420,11 +420,11 @@ impl Agent {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arc, BtAddr, Mutex, Pairing, Release, lock};
+    use super::{Arc, BluetoothAddress, Mutex, Pairing, Release, lock};
 
     #[test]
     fn late_release_keeps_newer_target() {
-        let (old, new): (BtAddr, BtAddr) = ("00:11:22:33:44:55".parse().unwrap(), "66:77:88:99:AA:BB".parse().unwrap());
+        let (old, new): (BluetoothAddress, BluetoothAddress) = ("00:11:22:33:44:55".parse().unwrap(), "66:77:88:99:AA:BB".parse().unwrap());
         let shared = Arc::new(Mutex::new(Pairing { target: Some(new.clone()), answer: None }));
         drop(Release(shared.clone(), old));
         assert_eq!(lock(&shared).target.as_ref(), Some(&new), "cancelled attempt ending late");

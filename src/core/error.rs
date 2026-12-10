@@ -14,10 +14,10 @@ pub enum Error {
     Dbus(#[from] zbus::Error),
     Fdo(#[from] zbus::fdo::Error),
     Io(#[from] std::io::Error),
-    Db(#[from] rusqlite::Error),
+    Database(#[from] rusqlite::Error),
     Hfp(String),
     /// `user_version` of a history written by a newer version (or corrupted).
-    DbVersion(i64),
+    DatabaseVersion(i64),
     /// A pairing is already running (one at a time).
     PairingBusy,
     /// `Confirm` received while no passkey is waiting.
@@ -29,7 +29,7 @@ pub enum Error {
     /// Settings edited from an older revision: applying them would undo a change made elsewhere.
     StaleSettings,
     /// `XDG_RUNTIME_DIR` missing or relative: no socket path.
-    NoRuntimeDir,
+    NoRuntimeDirectory,
     /// A bounded queue is full: the command is dropped, not delayed.
     Busy(Queue),
     /// Command only the `bluez-messaged` daemon handles, sent to an engine.
@@ -37,9 +37,9 @@ pub enum Error {
     /// Operation bounded in time that did not finish.
     Timeout,
     /// Microphone mute requested outside a call.
-    MicNoCall,
+    MicrophoneNoCall,
     /// `wpctl` did not report a usable default source.
-    MicNoSource,
+    MicrophoneNoSource,
     /// Command needing an iPhone while the daemon runs in setup mode.
     NoDevice,
     /// Command refused by the daemon in its current state.
@@ -76,7 +76,7 @@ pub enum Refusal {
 /// Data named by [`Error::NotSaved`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Store {
-    ConvState,
+    ConversationState,
     Delete,
     Settings,
     Purge,
@@ -126,7 +126,7 @@ pub enum Refused {
 impl Refused {
     /// Message for the requester.
     #[must_use]
-    pub fn msg(&self) -> String {
+    pub fn message(&self) -> String {
         match self {
             Self::Busy => t!("history busy, try again").to_owned(),
             Self::Stopped => t!("cannot read the history").to_owned(),
@@ -147,12 +147,12 @@ impl fmt::Display for Error {
             Self::Dbus(error) => format!("D-Bus: {error}"),
             Self::Fdo(error) => format!("D-Bus: {error}"),
             Self::Io(error) => t!("I/O: {0}", error),
-            Self::Db(error) => format!("SQLite: {error}"),
+            Self::Database(error) => format!("SQLite: {error}"),
             Self::Hfp(error) => format!("HFP: {error}"),
-            Self::DbVersion(version) => t!("history database version {0} is not supported", version),
+            Self::DatabaseVersion(version) => t!("history database version {0} is not supported", version),
             Self::PairingBusy => t!("pairing already in progress").to_owned(),
             Self::NoConfirmation => t!("no pairing waiting for confirmation").to_owned(),
-            Self::Invalid(Field::Text(max)) => t!("empty text or longer than {0} characters", max),
+            Self::Invalid(Field::Text(maximum)) => t!("empty text or longer than {0} characters", maximum),
             Self::Invalid(Field::ReadMarker) => t!("invalid read marker").to_owned(),
             Self::Invalid(Field::Search) => t!("invalid search").to_owned(),
             Self::Invalid(Field::HistoryRequest) => t!("invalid history request").to_owned(),
@@ -165,14 +165,14 @@ impl fmt::Display for Error {
             // Kind and position only: serde quotes the offending value (number, address).
             Self::BadCommand(error) => t!("unreadable command: {0}", format!("{:?} {}:{}", error.classify(), error.line(), error.column())),
             Self::StaleSettings => t!("settings changed elsewhere, try again").to_owned(),
-            Self::NoRuntimeDir => t!("XDG_RUNTIME_DIR missing or relative").to_owned(),
+            Self::NoRuntimeDirectory => t!("XDG_RUNTIME_DIR missing or relative").to_owned(),
             Self::Busy(Queue::Send) => t!("send queue full").to_owned(),
             Self::Busy(Queue::Hfp) => t!("HFP busy").to_owned(),
             Self::Busy(Queue::Setup) => t!("setup queue full").to_owned(),
             Self::DaemonOnly => t!("command handled by the bluez-messaged daemon").to_owned(),
             Self::Timeout => t!("timed out").to_owned(),
-            Self::MicNoCall => t!("microphone: no call in progress").to_owned(),
-            Self::MicNoSource => t!("microphone: default source not found").to_owned(),
+            Self::MicrophoneNoCall => t!("microphone: no call in progress").to_owned(),
+            Self::MicrophoneNoSource => t!("microphone: default source not found").to_owned(),
             Self::NoDevice => t!("no device configured").to_owned(),
             Self::Refused(Refusal::ReadMark) => t!("mark as read: unknown conversation or future date").to_owned(),
             Self::Refused(Refusal::CallUnavailable) => t!("cannot call: phone not linked or a call is already in progress").to_owned(),
@@ -181,14 +181,14 @@ impl fmt::Display for Error {
             Self::Refused(Refusal::AddressFromCli) => t!("address set on the command line").to_owned(),
             Self::Refused(Refusal::UnknownDevice) => t!("unknown device (not paired)").to_owned(),
             Self::Refused(Refusal::DeviceInUse) => t!("device in use: choose another one first").to_owned(),
-            Self::NotSaved(Store::ConvState) => t!("cannot save the conversation state (history)").to_owned(),
+            Self::NotSaved(Store::ConversationState) => t!("cannot save the conversation state (history)").to_owned(),
             Self::NotSaved(Store::Delete) => t!("cannot delete (history)").to_owned(),
             Self::NotSaved(Store::Settings) => t!("cannot save settings").to_owned(),
             Self::NotSaved(Store::Purge) => t!("cannot purge the history").to_owned(),
             Self::NotSaved(Store::Clear) => t!("cannot clear the history").to_owned(),
             Self::History(error) => t!("history: {0}", error),
             Self::DeviceNotSaved(error) => t!("cannot save the device: {0}", error),
-            Self::Reads(error) => error.msg(),
+            Self::Reads(error) => error.message(),
             Self::Stopped(Channel::Engine) => t!("engine stopped").to_owned(),
             Self::Stopped(Channel::Commands) => t!("command channel closed").to_owned(),
         };

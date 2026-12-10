@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum HfEvent {
+pub enum HandsFreeEvent {
     Connected,
     Disconnected,
-    SlcReady,
+    #[serde(rename = "slc_ready")]
+    ServiceLevelConnectionReady,
     Ring,
     Clip { number: String },
     Indicator { name: Indicator, value: u8 },
@@ -90,7 +91,7 @@ mod tests {
             assert_eq!(serde_json::to_string(&indicator).unwrap(), format!("\"{name}\""));
         }
         assert_eq!(Indicator::from("callheld"), Indicator::CallHeld);
-        let ev: HfEvent = serde_json::from_str(r#"{"type":"indicator","name":"call","value":1}"#).unwrap();
-        assert_eq!(ev, HfEvent::Indicator { name: Indicator::Call, value: 1 });
+        let event: HandsFreeEvent = serde_json::from_str(r#"{"type":"indicator","name":"call","value":1}"#).unwrap();
+        assert_eq!(event, HandsFreeEvent::Indicator { name: Indicator::Call, value: 1 });
     }
 }

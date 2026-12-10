@@ -22,15 +22,15 @@ impl History {
     /// SQLite error or copy failure (nothing is changed).
     pub fn rekey(&mut self, home: Option<Id>) -> crate::core::error::Result<bool> {
         let tag = format!("{KEY_FORMAT}:{}", home.map(numbering::code).unwrap_or_default());
-        let done: Option<String> = self.db.query_row("SELECT v FROM meta WHERE k = 'key_home'", [], |row| row.get(0)).optional()?;
+        let done: Option<String> = self.database.query_row("SELECT v FROM meta WHERE k = 'key_home'", [], |row| row.get(0)).optional()?;
         if done.as_deref() == Some(tag.as_str()) {
             self.home = home;
             return Ok(false);
         }
         if done.is_none() {
-            backup(&self.db, self.path.as_deref(), KEYS_BAK)?;
+            backup(&self.database, self.path.as_deref(), KEYS_BAK)?;
         }
-        let tx = self.db.transaction()?;
+        let tx = self.database.transaction()?;
         // (device, old key) → new keys (a key made of the last 9 digits may split).
         let mut moved: HashMap<(String, String), Vec<String>> = HashMap::new();
         for table in ["messages", "calls", "contacts"] {
@@ -51,9 +51,9 @@ impl History {
                 .collect();
             // Two passes through a key unique to each row: a row moved later cannot collide with one
             // moved earlier. A row then equal to a kept one (same SMS, same contact) is a duplicate.
-            let mut tmp = tx.prepare(&format!("UPDATE {table} SET key = '~' || rowid WHERE rowid = ?1"))?;
+            let mut temporary = tx.prepare(&format!("UPDATE {table} SET key = '~' || rowid WHERE rowid = ?1"))?;
             for (id, _) in &changed {
-                tmp.execute([id])?;
+                temporary.execute([id])?;
             }
             let mut set = tx.prepare(&format!("UPDATE OR IGNORE {table} SET key = ?2 WHERE rowid = ?1"))?;
             let mut drop = tx.prepare(&format!("DELETE FROM {table} WHERE rowid = ?1"))?;
@@ -88,7 +88,7 @@ impl History {
                 }
             }
         }
-        let convs: Vec<(String, String, bool, bool)> = tx
+        let conversations: Vec<(String, String, bool, bool)> = tx
             .prepare("SELECT device, key, muted, archived FROM convs")?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
@@ -99,7 +99,7 @@ impl History {
                  ON CONFLICT (device, key) DO UPDATE SET muted = max(muted, excluded.muted), archived = min(archived, excluded.archived)",
             )?;
             // Merged conversations: muted if either was, archived only if both were.
-            for (device, old, muted, archived) in convs {
+            for (device, old, muted, archived) in conversations {
                 for new in moved.get(&(device.clone(), old)).into_iter().flatten() {
                     ins.execute(params![device, new, muted, archived])?;
                 }
@@ -126,22 +126,22 @@ mod tests {
     use crate::model::numbering::Id;
     use crate::model::protocol::CallKind;
     use crate::service::history::History;
-    use crate::service::history::test_support::{DEV, dev, sms, tmp};
+    use crate::service::history::test_support::{DEVICE, device, sms, temporary};
 
     #[test]
     fn rekey_merges_and_is_idempotent() {
-        let mut history = History::memory(&dev()).unwrap();
+        let mut history = History::memory(&device()).unwrap();
         history.set_since("20261001T000000");
         // Old keys (9 digits): written as such before the country was known.
         history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "a"), false).unwrap();
         // Same SMS under another key (written by an older version), with its own read mark.
-        history.db.execute("INSERT INTO messages (device, key, number, ts, text, outgoing) VALUES (?1, 'legacy', '+33 6 00 00 00 01', '20261015T100000', 'a', 0)", [DEV]).unwrap();
+        history.database.execute("INSERT INTO messages (device, key, number, ts, text, outgoing) VALUES (?1, 'legacy', '+33 6 00 00 00 01', '20261015T100000', 'a', 0)", [DEVICE]).unwrap();
         history.add_call("03 89 00 00 00", "20261015T110000", CallKind::Missed, 0).unwrap();
         history.replace_contacts(&[("03 89 00 00 00".into(), "Shop".into())]).unwrap();
         history.mark_read("600000001", "20261015T090000").unwrap();
         history.mark_read("legacy", "20261015T100000").unwrap();
         history.mark_read("999999999", "20261015T100000").unwrap();
-        history.db.execute_batch(
+        history.database.execute_batch(
             "INSERT INTO convs (device, key, muted, archived) VALUES
              ('00:11:22:33:44:55', '600000001', 1, 1), ('00:11:22:33:44:55', 'legacy', 0, 0), ('00:11:22:33:44:55', '999999999', 1, 1);",
         )
@@ -149,16 +149,16 @@ mod tests {
         assert!(history.rekey(Some(Id::FR)).unwrap());
         assert!(!history.rekey(Some(Id::FR)).unwrap(), "already done");
         let keys = |history: &History, table: &str| -> Vec<String> {
-            history.db.prepare(&format!("SELECT key FROM {table} ORDER BY key")).unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
+            history.database.prepare(&format!("SELECT key FROM {table} ORDER BY key")).unwrap().query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
         };
         assert_eq!(keys(&history, "messages"), ["+33600000001"], "same SMS under two writings: merged");
         assert_eq!(keys(&history, "calls"), ["+33389000000"]);
         assert_eq!(keys(&history, "contacts"), ["+33389000000"]);
-        let reads: Vec<(String, String)> = history.db.prepare("SELECT key, until FROM reads").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect();
+        let reads: Vec<(String, String)> = history.database.prepare("SELECT key, until FROM reads").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(reads, [("+33600000001".to_owned(), "20261015T100000".to_owned())], "latest mark kept, orphan dropped");
-        let convs: Vec<(String, bool, bool)> =
-            history.db.prepare("SELECT key, muted, archived FROM convs").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap().map(Result::unwrap).collect();
-        assert_eq!(convs, [("+33600000001".to_owned(), true, false)], "muted if either, archived if both, orphan dropped");
+        let conversations: Vec<(String, bool, bool)> =
+            history.database.prepare("SELECT key, muted, archived FROM convs").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(conversations, [("+33600000001".to_owned(), true, false)], "muted if either, archived if both, orphan dropped");
         // New SMS after the migration: same key.
         assert!(!history.add_sms(&sms("0600000001", "20261015T100000", "a"), false).unwrap());
         // Other country: national numbers read differently.
@@ -169,28 +169,28 @@ mod tests {
 
     #[test]
     fn rekey_keeps_deletion_of_merged_duplicate() {
-        let mut history = History::memory(&dev()).unwrap();
+        let mut history = History::memory(&device()).unwrap();
         history.set_since("20261001T000000");
-        history.db.execute("INSERT INTO messages (device, key, number, ts, text, outgoing, hidden) VALUES (?1, 'a', '06 00 00 00 01', '20261015T100000', 'x', 0, 0)", [DEV]).unwrap();
-        history.db.execute("INSERT INTO messages (device, key, number, ts, text, outgoing, hidden) VALUES (?1, 'b', '+33 6 00 00 00 01', '20261015T100000', 'x', 0, 1)", [DEV]).unwrap();
+        history.database.execute("INSERT INTO messages (device, key, number, ts, text, outgoing, hidden) VALUES (?1, 'a', '06 00 00 00 01', '20261015T100000', 'x', 0, 0)", [DEVICE]).unwrap();
+        history.database.execute("INSERT INTO messages (device, key, number, ts, text, outgoing, hidden) VALUES (?1, 'b', '+33 6 00 00 00 01', '20261015T100000', 'x', 0, 1)", [DEVICE]).unwrap();
         assert!(history.rekey(Some(Id::FR)).unwrap());
         let rows: Vec<(String, bool)> =
-            history.db.prepare("SELECT key, hidden FROM messages").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect();
+            history.database.prepare("SELECT key, hidden FROM messages").unwrap().query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().map(Result::unwrap).collect();
         assert_eq!(rows, [("+33600000001".to_owned(), true)], "deleted in either copy: stays deleted");
     }
 
     #[test]
     fn backup_before_first_rekey() {
-        let dir = tmp("rekey");
-        let db = dir.join("history.db");
-        let mut history = History::open(&db, &dev()).unwrap();
+        let directory = temporary("rekey");
+        let database = directory.join("history.db");
+        let mut history = History::open(&database, &device()).unwrap();
         history.set_since("20261001T000000");
         history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "a"), false).unwrap();
         assert!(history.rekey(Some(Id::FR)).unwrap());
-        let bak = dir.join("history.db.bak");
+        let bak = directory.join("history.db.bak");
         assert_eq!(std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777, 0o600);
         let old: String = Connection::open(&bak).unwrap().query_row("SELECT key FROM messages", [], |row| row.get(0)).unwrap();
         assert_eq!(old, "600000001", "copy taken before the migration");
-        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 }

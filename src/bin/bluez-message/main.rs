@@ -11,7 +11,7 @@ use eframe::egui;
 
 #[derive(Parser)]
 #[command(about = "iPhone SMS and calls: client window of the bluez-messaged daemon")]
-struct Args {
+struct Arguments {
     /// Shows the SMS conversation with this number (passed on to the window already open).
     #[arg(long, value_name = "NUMBER", value_parser = open_number)]
     open: Option<String>,
@@ -36,15 +36,15 @@ fn open_number(raw: &str) -> Result<String, String> {
 }
 
 fn main() -> ExitCode {
-    bluez_message::core::log::init();
-    let mut args = Args::parse();
-    args.open = args.open.or_else(env_open);
+    bluez_message::core::log::initialize();
+    let mut arguments = Arguments::parse();
+    arguments.open = arguments.open.or_else(env_open);
     // Single window: a second launch brings the first forward and exits.
     let _lock = match instance_lock() {
         Ok(file) => file,
         Err(TryLockError::WouldBlock) => {
             // The open window comes forward (on `--open` if given); without the daemon, it stays as it is.
-            return match (forward_open(args.open.clone()), args.open) {
+            return match (forward_open(arguments.open.clone()), arguments.open) {
                 (Ok(()), _) => ExitCode::SUCCESS,
                 (Err(error), Some(_)) => {
                     eprintln!("bluez-message: {error}");
@@ -67,7 +67,7 @@ fn main() -> ExitCode {
         .with_inner_size([900.0, 640.0])
         .with_min_inner_size([640.0, 420.0])
         .with_active(true);
-    view::run("bluez-message", viewport, true, move |context| view::layout::App::new(context.palette, context.tx, context.events, args.open))
+    view::run("bluez-message", viewport, true, move |context| view::layout::App::new(context.palette, context.tx, context.events, arguments.open))
 }
 
 /// Instance lock `bluez-message-gui.lock` next to the daemon socket, released by the system on exit (even
@@ -87,6 +87,6 @@ mod tests {
     fn open_number_normalises_and_rejects() {
         assert_eq!(open_number("+33 6 00-00-00-00").unwrap(), "+33600000000");
         assert!(open_number("abc").is_err());
-        assert!(Args::try_parse_from(["bluez-message", "--open", "12"]).is_err());
+        assert!(Arguments::try_parse_from(["bluez-message", "--open", "12"]).is_err());
     }
 }

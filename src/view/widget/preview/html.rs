@@ -6,8 +6,8 @@ use crate::model::phone;
 
 use super::https;
 
-pub(super) const TITLE_MAX: usize = 200;
-pub(super) const DESCRIPTION_MAX: usize = 300;
+pub(super) const TITLE_MAXIMUM: usize = 200;
+pub(super) const DESCRIPTION_MAXIMUM: usize = 300;
 
 /// What a page says about itself.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -26,9 +26,9 @@ pub(super) fn parse(head: &str) -> Meta {
     let tags = || dom.nodes().iter().filter_map(tl::Node::as_tag);
     let named = |tag: &tl::HTMLTag, name: &str| tag.name().as_bytes().eq_ignore_ascii_case(name.as_bytes());
     for tag in tags().filter(|tag| named(tag, "meta")) {
-        let attr = |key: &str| tag.attributes().get(key).flatten().map(|fallback| fallback.as_utf8_str().into_owned());
-        let Some(content) = attr("content") else { continue };
-        match attr("property").or_else(|| attr("name")).map(|key| key.to_ascii_lowercase()).as_deref() {
+        let attribute = |key: &str| tag.attributes().get(key).flatten().map(|fallback| fallback.as_utf8_str().into_owned());
+        let Some(content) = attribute("content") else { continue };
+        match attribute("property").or_else(|| attribute("name")).map(|key| key.to_ascii_lowercase()).as_deref() {
             Some("og:title") => og.title = content,
             Some("og:description") => og.description = content,
             Some("og:image") => og.image = Some(content),
@@ -41,8 +41,8 @@ pub(super) fn parse(head: &str) -> Meta {
     }
     let pick = |preferred: String, fallback: String| if preferred.trim().is_empty() { fallback } else { preferred };
     Meta {
-        title: tidy(&pick(og.title, plain.title), TITLE_MAX),
-        description: tidy(&pick(og.description, plain.description), DESCRIPTION_MAX),
+        title: tidy(&pick(og.title, plain.title), TITLE_MAXIMUM),
+        description: tidy(&pick(og.description, plain.description), DESCRIPTION_MAXIMUM),
         image: og.image.map(|address| unescape(address.trim())),
     }
 }
@@ -52,9 +52,9 @@ pub(super) fn parse(head: &str) -> Meta {
 fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
     let mut out = String::new();
     // Children pushed in reverse order so that they pop in document order.
-    let push = |stack: &mut Vec<tl::NodeHandle>, tag: &tl::HTMLTag| {
+    let push = |stack: &mut Vec<tl::NodeHandle>, parent: &tl::HTMLTag| {
         let start = stack.len();
-        stack.extend(tag.children().top().iter().copied());
+        stack.extend(parent.children().top().iter().copied());
         if let Some(pushed) = stack.get_mut(start..) {
             pushed.reverse();
         }
@@ -64,10 +64,10 @@ fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
     while let Some(node) = stack.pop().and_then(|handle| handle.get(parser)) {
         match node {
             tl::Node::Raw(raw) => out.push_str(&raw.as_utf8_str()),
-            tl::Node::Tag(tag) => push(&mut stack, tag),
+            tl::Node::Tag(child) => push(&mut stack, child),
             tl::Node::Comment(_) => {}
         }
-        if out.len() > 4 * TITLE_MAX {
+        if out.len() > 4 * TITLE_MAXIMUM {
             break;
         }
     }
@@ -75,13 +75,13 @@ fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
 }
 
 /// Entities decoded, invisible characters removed, spaces collapsed, at most `max` characters.
-pub(super) fn tidy(text: &str, max: usize) -> String {
+pub(super) fn tidy(text: &str, maximum: usize) -> String {
     let text = phone::clean(&unescape(text), false);
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= max {
+    if text.chars().count() <= maximum {
         return text;
     }
-    let mut cut: String = text.chars().take(max - 1).collect();
+    let mut cut: String = text.chars().take(maximum - 1).collect();
     cut.push('…');
     cut
 }
@@ -141,7 +141,7 @@ pub(super) fn absolute(base: &Uri, image: &str) -> Option<String> {
 mod tests {
     use ureq::http::Uri;
 
-    use crate::view::widget::preview::fetch::HTML_MAX;
+    use crate::view::widget::preview::fetch::HTML_MAXIMUM;
 
     use super::*;
 
@@ -175,11 +175,11 @@ mod tests {
 
     #[test]
     fn bounds_the_texts() {
-        let long = "é".repeat(TITLE_MAX + 50);
-        let title = tidy(&long, TITLE_MAX);
-        assert_eq!(title.chars().count(), TITLE_MAX);
+        let long = "é".repeat(TITLE_MAXIMUM + 50);
+        let title = tidy(&long, TITLE_MAXIMUM);
+        assert_eq!(title.chars().count(), TITLE_MAXIMUM);
         assert!(title.ends_with('…'));
-        assert_eq!(tidy("short", TITLE_MAX), "short");
+        assert_eq!(tidy("short", TITLE_MAXIMUM), "short");
         assert_eq!(unescape("a & b &unknown; &#0; &#xZZ; &amp"), "a & b &unknown; \0 &#xZZ; &amp");
     }
 
@@ -189,7 +189,7 @@ mod tests {
         // Deeper than a recursive walk survives on a 2 MiB thread stack, within HTML_MAX.
         let length = 70_000;
         let deep = format!("<head><title>x{}y{}</title></head>", "<b>".repeat(length), "</b>".repeat(length));
-        assert!(deep.len() < HTML_MAX as usize);
+        assert!(deep.len() < HTML_MAXIMUM as usize);
         assert_eq!(parse(&deep).title, "xy");
     }
 

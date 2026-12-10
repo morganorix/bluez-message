@@ -54,8 +54,8 @@ pub struct Palette {
     pub accent: Color32,
     pub on_accent: Color32,
     pub accent2: Color32,
-    pub fg: Color32,
-    pub bg: Color32,
+    pub foreground: Color32,
+    pub background: Color32,
     pub danger: Color32,
 }
 
@@ -65,8 +65,8 @@ impl Default for Palette {
             accent: Color32::from_rgb(0xb0, 0xd1, 0x8b),
             on_accent: Color32::from_rgb(0x1e, 0x37, 0x02),
             accent2: Color32::from_rgb(0xbf, 0xcb, 0xad),
-            fg: Color32::from_rgb(0xe2, 0xe3, 0xd8),
-            bg: Color32::from_rgb(0x12, 0x14, 0x0e),
+            foreground: Color32::from_rgb(0xe2, 0xe3, 0xd8),
+            background: Color32::from_rgb(0x12, 0x14, 0x0e),
             danger: Color32::from_rgb(0xff, 0xb4, 0xab),
         }
     }
@@ -84,18 +84,18 @@ fn hex(text: &str) -> Option<Color32> {
 impl Palette {
     /// `let name = #rrggbb` lines; unknown names or invalid values keep the default.
     #[must_use]
-    pub fn parse(src: &str) -> Self {
+    pub fn parse(source: &str) -> Self {
         let mut palette = Self::default();
-        for line in src.lines() {
+        for line in source.lines() {
             let Some(rest) = line.trim().strip_prefix("let ") else { continue };
-            let Some((name, val)) = rest.split_once('=') else { continue };
-            let Some(color) = hex(val.trim()) else { continue };
+            let Some((name, value)) = rest.split_once('=') else { continue };
+            let Some(color) = hex(value.trim()) else { continue };
             match name.trim() {
                 "accent" => palette.accent = color,
                 "on_accent" => palette.on_accent = color,
                 "accent2" => palette.accent2 = color,
-                "fg" => palette.fg = color,
-                "bg" => palette.bg = color,
+                "fg" => palette.foreground = color,
+                "bg" => palette.background = color,
                 "danger" => palette.danger = color,
                 _ => {}
             }
@@ -107,10 +107,10 @@ impl Palette {
     pub fn load(path: &Path) -> Self {
         use std::io::Read;
         /// A palette is a few hundred bytes: anything larger is not one.
-        const MAX: u64 = 64 * 1024;
+        const MAXIMUM: u64 = 64 * 1024;
         let mut text = String::new();
-        match std::fs::File::open(path).and_then(|file| file.take(MAX + 1).read_to_string(&mut text)) {
-            Ok(count) if count as u64 <= MAX => Self::parse(&text),
+        match std::fs::File::open(path).and_then(|file| file.take(MAXIMUM + 1).read_to_string(&mut text)) {
+            Ok(count) if count as u64 <= MAXIMUM => Self::parse(&text),
             _ => Self::default(),
         }
     }
@@ -118,13 +118,13 @@ impl Palette {
     /// `fg` laid over `bg` at `t` (opaque).
     #[must_use]
     pub fn surface(&self, amount: f32) -> Color32 {
-        self.bg.lerp_to_gamma(self.fg, amount)
+        self.background.lerp_to_gamma(self.foreground, amount)
     }
 
     /// `fg` at opacity `a`: secondary texts, card backgrounds.
     #[must_use]
     pub fn dim(&self, alpha: f32) -> Color32 {
-        self.fg.gamma_multiply(alpha)
+        self.foreground.gamma_multiply(alpha)
     }
 
     /// Secondary text: `fg` at 40 % (sub-lines, hints).
@@ -136,15 +136,15 @@ impl Palette {
     /// Border of the bar's menus: `mix(bg, accent, 0.2)`.
     #[must_use]
     pub fn line(&self) -> Color32 {
-        self.bg.lerp_to_gamma(self.accent, 0.2)
+        self.background.lerp_to_gamma(self.accent, 0.2)
     }
 
     #[must_use]
     pub fn visuals(&self) -> Visuals {
         let mut visuals = Visuals::dark();
-        visuals.override_text_color = Some(self.fg);
-        visuals.panel_fill = self.bg;
-        visuals.window_fill = self.bg;
+        visuals.override_text_color = Some(self.foreground);
+        visuals.panel_fill = self.background;
+        visuals.window_fill = self.background;
         // Input fields: `fg` at 10 % like the wifi password.
         visuals.extreme_bg_color = self.surface(0.10);
         visuals.faint_bg_color = self.surface(0.03);
@@ -207,7 +207,7 @@ fn style(style: &mut egui::Style) {
 /// Live colour palette, matugen-friendly: `~/.config/bluez-message/colors.plm`.
 #[must_use]
 pub fn colors_path() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/colors.plm"))
+    crate::core::paths::config_directory().map(|directory| directory.join("bluez-message/colors.plm"))
 }
 
 /// Watches `colors.plm`: when matugen regenerates it (new wallpaper, new scheme), the colours
@@ -275,8 +275,8 @@ mod tests {
     fn parses_plm() {
         let palette = Palette::parse("library Colors {\n    let accent    = #102030\n    let bg = #zzzzzz\n    let other = #ffffff\n    let fg = #+12345\n}");
         assert_eq!(palette.accent, Color32::from_rgb(0x10, 0x20, 0x30));
-        assert_eq!(palette.bg, Palette::default().bg);
-        assert_eq!(palette.fg, Palette::default().fg);
+        assert_eq!(palette.background, Palette::default().background);
+        assert_eq!(palette.foreground, Palette::default().foreground);
     }
 
     #[test]

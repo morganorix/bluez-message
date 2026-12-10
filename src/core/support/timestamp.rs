@@ -8,13 +8,13 @@ pub fn now() -> String {
 
 /// Local time `secs` seconds ago, in MAP format.
 #[must_use]
-pub fn ago(secs: u64) -> String {
+pub fn ago(seconds: u64) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs());
-    let seconds = libc::time_t::try_from(now.saturating_sub(secs)).unwrap_or(libc::time_t::MAX);
+    let at = libc::time_t::try_from(now.saturating_sub(seconds)).unwrap_or(libc::time_t::MAX);
     // SAFETY: `tm` is a local zero-initialised buffer; localtime_r is reentrant and only writes into `tm`.
     let (tm, ok) = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
-        let ok = !libc::localtime_r(&raw const seconds, &raw mut tm).is_null();
+        let ok = !libc::localtime_r(&raw const at, &raw mut tm).is_null();
         (tm, ok)
     };
     // Out-of-range time (never in practice): the epoch, still a valid stamp.
@@ -36,7 +36,7 @@ pub fn is_valid(timestamp: &str) -> bool {
 
 /// MAP timestamp `YYYYMMDDTHHMMSS` (optional suffix ignored) → seconds since 1970 (civil calendar, no time zone).
 #[must_use]
-pub fn secs(timestamp: &str) -> Option<i64> {
+pub fn seconds(timestamp: &str) -> Option<i64> {
     let bytes = timestamp.as_bytes();
     if bytes.len() < 15 || bytes.get(8) != Some(&b'T') {
         return None;
@@ -72,13 +72,13 @@ mod tests {
 
     #[test]
     fn stamp_seconds() {
-        assert_eq!(secs("19700101T000000"), Some(0));
-        assert_eq!(secs("20261015T152754"), Some(1_792_078_074));
-        assert_eq!(secs("20240301T000000").zip(secs("20240229T235959")).map(|(later, earlier)| later - earlier), Some(1));
-        assert_eq!(secs("2026101515:2754"), None);
-        assert_eq!(secs("é"), None);
+        assert_eq!(seconds("19700101T000000"), Some(0));
+        assert_eq!(seconds("20261015T152754"), Some(1_792_078_074));
+        assert_eq!(seconds("20240301T000000").zip(seconds("20240229T235959")).map(|(later, earlier)| later - earlier), Some(1));
+        assert_eq!(seconds("2026101515:2754"), None);
+        assert_eq!(seconds("é"), None);
         for bad in ["20261315T000000", "20261000T000000", "20261032T000000", "20261015T240000", "20261015T236000", "20261015T235961"] {
-            assert_eq!(secs(bad), None, "{bad}");
+            assert_eq!(seconds(bad), None, "{bad}");
         }
     }
 }

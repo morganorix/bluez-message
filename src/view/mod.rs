@@ -13,7 +13,7 @@ use std::time::Duration;
 use eframe::egui;
 use tokio::sync::mpsc as tokio_mpsc;
 
-use crate::model::protocol::Cmd;
+use crate::model::protocol::Command;
 use crate::{core::config, service::ipc};
 
 use theme::Palette;
@@ -21,7 +21,7 @@ use theme::Palette;
 /// What the window receives: initial palette, commands to the daemon, daemon events.
 pub struct Client {
     pub palette: Palette,
-    pub tx: tokio_mpsc::UnboundedSender<Cmd>,
+    pub tx: tokio_mpsc::UnboundedSender<Command>,
     pub events: mpsc::Receiver<ipc::Link>,
 }
 
@@ -67,7 +67,7 @@ where
         }
     };
     let handle = rt.handle().clone();
-    let palette = theme::colors_path().map_or_else(Palette::default, |path| Palette::load(&path));
+    let palette = theme::colors_path().map_or_else(Palette::default, |colors| Palette::load(&colors));
     let app_name = viewport.app_id.clone().unwrap_or_else(|| bin.to_owned());
     let mut opts = eframe::NativeOptions { viewport, ..Default::default() };
     opts.wgpu_options.wgpu_setup = wgpu_setup(&rt);
@@ -77,16 +77,16 @@ where
         Box::new(move |cc| {
             let ctx = cc.egui_ctx.clone();
             theme::apply(&ctx, &palette);
-            let (ev_tx, ev_rx) = mpsc::channel();
-            let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
+            let (event_tx, event_rx) = mpsc::channel();
+            let (command_tx, command_rx) = tokio_mpsc::unbounded_channel();
             if connect {
-                handle.spawn(ipc::client(path, cmd_rx, move |link| {
-                    if ev_tx.send(link).is_ok() {
+                handle.spawn(ipc::client(path, command_rx, move |link| {
+                    if event_tx.send(link).is_ok() {
                         ctx.request_repaint();
                     }
                 }));
             }
-            Ok(Box::new(make(Client { palette, tx: cmd_tx, events: ev_rx })))
+            Ok(Box::new(make(Client { palette, tx: command_tx, events: event_rx })))
         }),
     );
     rt.shutdown_timeout(Duration::from_secs(1));

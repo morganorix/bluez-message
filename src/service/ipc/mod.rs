@@ -18,4 +18,4 @@ pub use snapshot::Snapshot;
 pub use windows::{OPEN_ENV, Windows, gui_open};
 
 /// Maximum length of a client line (bytes); beyond it the connection is closed.
-pub const MAX_LINE: usize = 16 * 1024;
+pub const MAXIMUM_LINE: usize = 16 * 1024;

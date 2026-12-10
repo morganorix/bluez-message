@@ -95,7 +95,7 @@ impl Previews {
                 title: found.meta.title,
                 description: found.meta.description,
                 domain: found.domain,
-                image: found.image.map(|img| ctx.load_texture("link-preview", img, egui::TextureOptions::LINEAR)),
+                image: found.image.map(|image| ctx.load_texture("link-preview", image, egui::TextureOptions::LINEAR)),
             });
             self.insert(url, Entry::Ready(card));
         }

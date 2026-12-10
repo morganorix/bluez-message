@@ -3,19 +3,19 @@
 
 use crate::core::config::write_private;
 use crate::core::error::Error;
-use crate::core::paths::config_dir;
-use crate::model::address::BtAddr;
+use crate::core::paths::config_directory;
+use crate::model::address::BluetoothAddress;
 
 /// Address given as argument, otherwise read from `~/.config/bluez-message/device`; validated.
 /// `None`: no device configured yet (missing file).
 ///
 /// # Errors
 /// `HOME` missing, unreadable file or invalid address.
-pub fn resolve_addr(arg: Option<BtAddr>) -> crate::core::error::Result<Option<BtAddr>> {
-    if arg.is_some() {
-        return Ok(arg);
+pub fn resolve_address(argument: Option<BluetoothAddress>) -> crate::core::error::Result<Option<BluetoothAddress>> {
+    if argument.is_some() {
+        return Ok(argument);
     }
-    let path = config_dir().ok_or(Error::NoHome)?.join("bluez-message/device");
+    let path = config_directory().ok_or(Error::NoHome)?.join("bluez-message/device");
     match std::fs::read_to_string(&path) {
         Ok(raw) => raw.trim().parse().map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -27,7 +27,7 @@ pub fn resolve_addr(arg: Option<BtAddr>) -> crate::core::error::Result<Option<Bt
 ///
 /// # Errors
 /// `HOME` missing or write impossible.
-pub fn write_device(addr: &BtAddr) -> std::io::Result<()> {
-    let dir = config_dir().ok_or_else(|| std::io::Error::other("HOME not set"))?.join("bluez-message");
-    write_private(&dir.join("device"), format!("{addr}\n").as_bytes())
+pub fn write_device(address: &BluetoothAddress) -> std::io::Result<()> {
+    let directory = config_directory().ok_or_else(|| std::io::Error::other("HOME not set"))?.join("bluez-message");
+    write_private(&directory.join("device"), format!("{address}\n").as_bytes())
 }

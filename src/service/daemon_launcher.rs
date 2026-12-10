@@ -37,13 +37,13 @@ impl Starter {
 
     /// Service manager command; `None` for the direct launch.
     fn command(&self) -> Option<(&'static str, Vec<OsString>)> {
-        let args = |list: &[&str]| list.iter().map(OsString::from).collect();
+        let arguments = |list: &[&str]| list.iter().map(OsString::from).collect();
         match self {
-            Self::Systemd => Some(("systemctl", args(&["--user", "start", "--no-block", "bluez-messaged.service"]))),
+            Self::Systemd => Some(("systemctl", arguments(&["--user", "start", "--no-block", "bluez-messaged.service"]))),
             // Run by a user, `dinitctl` addresses the user instance. Waits for the start (bounded by
             // [`STEP_TIMEOUT`]): a service that fails to start lets the next step run.
-            Self::Dinit => Some(("dinitctl", args(&["start", SERVICE]))),
-            Self::Runit(dir) => Some(("sv", vec![OsString::from("up"), dir.clone().into_os_string()])),
+            Self::Dinit => Some(("dinitctl", arguments(&["start", SERVICE]))),
+            Self::Runit(directory) => Some(("sv", vec![OsString::from("up"), directory.clone().into_os_string()])),
             Self::Direct => None,
         }
     }
@@ -58,15 +58,15 @@ fn steps(runit: Option<PathBuf>) -> Vec<Starter> {
 }
 
 /// First `<dir>/bluez-messaged` holding `supervise/ok`, see [`Starter::Runit`].
-fn runit_service(dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter().map(|directory| directory.join(SERVICE)).find(|service| service.join("supervise").join("ok").exists())
+fn runit_service(directories: &[PathBuf]) -> Option<PathBuf> {
+    directories.iter().map(|directory| directory.join(SERVICE)).find(|service| service.join("supervise").join("ok").exists())
 }
 
 /// User service directories: `$SVDIR`, `~/.config/service` (turnstile), `~/service` (Void handbook).
-fn runit_dirs() -> Vec<PathBuf> {
+fn runit_directories() -> Vec<PathBuf> {
     let absolute = |path: PathBuf| path.is_absolute().then_some(path);
     let mut list: Vec<PathBuf> = std::env::var_os("SVDIR").map(PathBuf::from).and_then(absolute).into_iter().collect();
-    list.extend(crate::core::paths::config_dir().map(|directory| directory.join("service")));
+    list.extend(crate::core::paths::config_directory().map(|directory| directory.join("service")));
     list.extend(std::env::var_os("HOME").map(PathBuf::from).and_then(absolute).map(|home| home.join("service")));
     list
 }
@@ -88,13 +88,13 @@ async fn first_success(steps: Vec<Starter>, mut run: impl AsyncFnMut(&Starter) -
 
 /// Starts the daemon without waiting for it: the client's periodic reconnection will find it.
 pub async fn start_daemon() {
-    first_success(steps(runit_service(&runit_dirs())), run).await;
+    first_success(steps(runit_service(&runit_directories())), run).await;
 }
 
 async fn run(step: &Starter) -> Result<(), String> {
-    let Some((program, args)) = step.command() else { return spawn_direct() };
+    let Some((program, arguments)) = step.command() else { return spawn_direct() };
     let status = tokio::process::Command::new(program)
-        .args(args)
+        .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -102,8 +102,8 @@ async fn run(step: &Starter) -> Result<(), String> {
         .status();
     match tokio::time::timeout(STEP_TIMEOUT, status).await {
         Err(_) => Err("timed out".into()),
-        Ok(Ok(st)) if st.success() => Ok(()),
-        Ok(Ok(st)) => Err(st.to_string()),
+        Ok(Ok(state)) if state.success() => Ok(()),
+        Ok(Ok(state)) => Err(state.to_string()),
         Ok(Err(error)) => Err(format!("{program}: {error}")),
     }
 }
@@ -124,22 +124,22 @@ fn spawn_direct() -> Result<(), String> {
         }
         None => (Stdio::null(), Stdio::null()),
     };
-    let mut cmd = tokio::process::Command::new(&exe);
+    let mut command = tokio::process::Command::new(&exe);
     // Working directory `/`: the daemon does not hold the window's directory (removable media).
-    cmd.current_dir("/").stdin(Stdio::null()).stdout(out).stderr(err).env_remove(crate::service::ipc::OPEN_ENV);
+    command.current_dir("/").stdin(Stdio::null()).stdout(out).stderr(err).env_remove(crate::service::ipc::OPEN_ENV);
     // SAFETY: `setsid` is async-signal-safe and touches no memory of the parent; it is the only call between
     // `fork` and `exec`.
     unsafe {
-        cmd.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
+        command.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
     }
-    cmd.spawn().map(drop).map_err(|error| format!("{}: {error}", exe.display()))
+    command.spawn().map(drop).map_err(|error| format!("{}: {error}", exe.display()))
 }
 
 /// Log file opened for appending, created 0600 (its directory too if missing); a symbolic link is refused.
 fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    if let Some(directory) = path.parent() {
+        std::fs::create_dir_all(directory)?;
     }
     std::fs::File::options().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)
 }
@@ -168,10 +168,10 @@ mod tests {
 
     #[test]
     fn runit_after_systemd_and_dinit() {
-        let dir = PathBuf::from("/x/bluez-messaged");
-        let (tried, won) = try_steps(steps(Some(dir.clone())), Some(&Starter::Runit(dir.clone())));
+        let directory = PathBuf::from("/x/bluez-messaged");
+        let (tried, won) = try_steps(steps(Some(directory.clone())), Some(&Starter::Runit(directory.clone())));
         assert_eq!(tried, ["systemd", "dinit", "runit"]);
-        assert_eq!(won, Some(Starter::Runit(dir)));
+        assert_eq!(won, Some(Starter::Runit(directory)));
     }
 
     #[test]
@@ -200,7 +200,7 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
         assert_eq!(none, None);
         assert_eq!(found, Some(supervised.join(SERVICE)));
-        let (_, cmd) = Starter::Runit(supervised.join(SERVICE)).command().unwrap();
-        assert_eq!(cmd, [OsString::from("up"), supervised.join(SERVICE).into_os_string()]);
+        let (_, command) = Starter::Runit(supervised.join(SERVICE)).command().unwrap();
+        assert_eq!(command, [OsString::from("up"), supervised.join(SERVICE).into_os_string()]);
     }
 }

@@ -36,11 +36,11 @@ pub fn excerpt(text: &str, query: &str, around: usize) -> (String, Option<Range<
     let chars: Vec<char> = text.chars().map(|character| if character.is_control() { ' ' } else { character }).collect();
     // Folded characters, each with the index of the character it comes from.
     let folded: Vec<(char, usize)> = chars.iter().enumerate().flat_map(|(i, character)| fold_char(*character).map(move |folded_character| (folded_character, i))).collect();
-    let query: Vec<char> = fold(query.trim()).chars().collect();
-    let hit = (!query.is_empty())
-        .then(|| folded.windows(query.len()).position(|window| window.iter().map(|(character, _)| character).eq(query.iter())))
+    let needle: Vec<char> = fold(query.trim()).chars().collect();
+    let hit = (!needle.is_empty())
+        .then(|| folded.windows(needle.len()).position(|window| window.iter().map(|(character, _)| character).eq(needle.iter())))
         .flatten()
-        .and_then(|i| Some((folded.get(i)?.1, folded.get(i + query.len() - 1)?.1 + 1)));
+        .and_then(|i| Some((folded.get(i)?.1, folded.get(i + needle.len() - 1)?.1 + 1)));
     let (from, to) = hit.unwrap_or((0, 0));
     let start = from.saturating_sub(around);
     let end = (to + around).max(start + 2 * around).min(chars.len());

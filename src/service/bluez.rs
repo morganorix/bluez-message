@@ -10,16 +10,16 @@ use zbus::fdo::ManagedObjects;
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, proxy};
 
 use crate::core::error::{Error, Result};
-use crate::model::address::{ADAPTER, BtAddr};
+use crate::model::address::{ADAPTER, BluetoothAddress};
 use crate::model::protocol::Device;
 
 /// Textual D-Bus property of an `a{sv}` dictionary.
-pub(crate) fn prop_str<'a>(properties: &'a HashMap<String, OwnedVariant>, key: &str) -> Option<&'a str> {
+pub(crate) fn property_string<'a>(properties: &'a HashMap<String, OwnedVariant>, key: &str) -> Option<&'a str> {
     properties.get(key).and_then(|value| <&str>::try_from(value).ok())
 }
 
 /// Boolean D-Bus property; absent: false.
-pub(crate) fn prop_bool(properties: &HashMap<String, OwnedVariant>, key: &str) -> bool {
+pub(crate) fn property_bool(properties: &HashMap<String, OwnedVariant>, key: &str) -> bool {
     properties.get(key).and_then(|value| bool::try_from(value).ok()).unwrap_or(false)
 }
 
@@ -64,9 +64,9 @@ trait AdapterRemove {
 ///
 /// # Errors
 /// D-Bus path refused, call failed or timeout exceeded.
-pub async fn remove_device(conn: &Connection, addr: &BtAddr) -> Result<()> {
-    let path = OwnedObjectPath::try_from(addr.path())?;
-    let adapter = AdapterRemoveProxy::new(conn).await?;
+pub async fn remove_device(connection: &Connection, address: &BluetoothAddress) -> Result<()> {
+    let path = OwnedObjectPath::try_from(address.path())?;
+    let adapter = AdapterRemoveProxy::new(connection).await?;
     bounded(Duration::from_secs(5), adapter.remove_device(&path)).await
 }
 
@@ -74,9 +74,9 @@ pub async fn remove_device(conn: &Connection, addr: &BtAddr) -> Result<()> {
 ///
 /// # Errors
 /// D-Bus path refused.
-pub(crate) async fn device(conn: &Connection, addr: &BtAddr) -> Result<DeviceProxy<'static>> {
-    let path = OwnedObjectPath::try_from(addr.path())?;
-    Ok(DeviceProxy::builder(conn).path(path).cache_properties(zbus::proxy::CacheProperties::No).build().await?)
+pub(crate) async fn device(connection: &Connection, address: &BluetoothAddress) -> Result<DeviceProxy<'static>> {
+    let path = OwnedObjectPath::try_from(address.path())?;
+    Ok(DeviceProxy::builder(connection).path(path).cache_properties(zbus::proxy::CacheProperties::No).build().await?)
 }
 
 #[proxy(interface = "org.bluez.Battery1", default_service = "org.bluez")]
@@ -89,7 +89,7 @@ trait Battery {
 const BATTERY_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Timeout of a property read, a proxy setup or a signal subscription (local to BlueZ, no radio).
-const PROP_TIMEOUT: Duration = Duration::from_secs(5);
+const PROPERTY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Device link as seen by BlueZ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,11 +102,11 @@ pub struct Link {
 type Watched = (&'static str, &'static [&'static str]);
 
 /// Link properties of the device.
-const LINK_PROPS: Watched = ("org.bluez.Device1", &["Connected", "ServicesResolved"]);
+const LINK_PROPERTIES: Watched = ("org.bluez.Device1", &["Connected", "ServicesResolved"]);
 
 /// BlueZ device of address `addr`, on the `hci0` adapter.
 pub struct Phone {
-    dev: DeviceProxy<'static>,
+    device: DeviceProxy<'static>,
     battery: BatteryProxy<'static>,
 }
 
@@ -115,16 +115,16 @@ impl Phone {
     ///
     /// # Errors
     /// System bus unreachable, D-Bus path refused or timeout exceeded.
-    pub async fn new(addr: &BtAddr) -> Result<Self> {
-        bounded(PROP_TIMEOUT, async {
-            let conn = Connection::system().await?;
-            let dev = device(&conn, addr).await?;
-            let battery = BatteryProxy::builder(&conn)
-                .path(dev.inner().path().clone())
+    pub async fn new(address: &BluetoothAddress) -> Result<Self> {
+        bounded(PROPERTY_TIMEOUT, async {
+            let connection = Connection::system().await?;
+            let device = device(&connection, address).await?;
+            let battery = BatteryProxy::builder(&connection)
+                .path(device.inner().path().clone())
                 .cache_properties(zbus::proxy::CacheProperties::No)
                 .build()
                 .await?;
-            Ok::<_, Error>(Self { dev, battery })
+            Ok::<_, Error>(Self { device, battery })
         })
         .await
     }
@@ -134,8 +134,8 @@ impl Phone {
     /// # Errors
     /// D-Bus properties cannot be read, or timeout exceeded.
     pub async fn link(&self) -> Result<Link> {
-        bounded(PROP_TIMEOUT, async {
-            Ok::<_, Error>(Link { connected: self.dev.connected().await?, resolved: self.dev.services_resolved().await? })
+        bounded(PROPERTY_TIMEOUT, async {
+            Ok::<_, Error>(Link { connected: self.device.connected().await?, resolved: self.device.services_resolved().await? })
         })
         .await
     }
@@ -146,7 +146,7 @@ impl Phone {
     /// # Errors
     /// Refusal or failure from BlueZ.
     pub async fn connect(&self) -> Result<()> {
-        Ok(self.dev.connect().await?)
+        Ok(self.device.connect().await?)
     }
 
     /// Battery level reported by the phone (0..=100); `None` if BlueZ does not expose it
@@ -167,7 +167,7 @@ impl Phone {
     /// # Errors
     /// Signal subscription refused.
     pub async fn link_changes(&self) -> Result<impl futures_util::Stream<Item = ()> + Unpin + use<>> {
-        self.changes(&[LINK_PROPS]).await
+        self.changes(&[LINK_PROPERTIES]).await
     }
 
     /// Changes of the battery level, or of the link (which makes `Battery1` appear or disappear).
@@ -175,26 +175,26 @@ impl Phone {
     /// # Errors
     /// Signal subscription refused.
     pub async fn battery_changes(&self) -> Result<impl futures_util::Stream<Item = ()> + Unpin + use<>> {
-        self.changes(&[LINK_PROPS, ("org.bluez.Battery1", &["Percentage"])]).await
+        self.changes(&[LINK_PROPERTIES, ("org.bluez.Battery1", &["Percentage"])]).await
     }
 
     /// `PropertiesChanged` signals of the device touching one of the `watched` (interface, properties).
     async fn changes(&self, watched: &'static [Watched]) -> Result<impl futures_util::Stream<Item = ()> + Unpin + use<>> {
-        let changes = bounded(PROP_TIMEOUT, async {
-            let props = zbus::fdo::PropertiesProxy::builder(self.dev.inner().connection())
+        let changes = bounded(PROPERTY_TIMEOUT, async {
+            let properties = zbus::fdo::PropertiesProxy::builder(self.device.inner().connection())
                 .destination("org.bluez")
-                .path(self.dev.inner().path().clone())
+                .path(self.device.inner().path().clone())
                 .cache_properties(zbus::proxy::CacheProperties::No)
                 .build()
                 .await?;
-            Ok::<_, Error>(props.receive_properties_changed().await?)
+            Ok::<_, Error>(properties.receive_properties_changed().await?)
         })
         .await?;
-        Ok(futures_util::StreamExt::filter_map(changes, move |sig| {
-            let hit = sig.args().is_ok_and(|arguments| {
+        Ok(futures_util::StreamExt::filter_map(changes, move |signal| {
+            let hit = signal.args().is_ok_and(|arguments| {
                 watched
                     .iter()
-                    .any(|(iface, keys)| arguments.interface_name() == *iface && keys.iter().any(|key| arguments.changed_properties().contains_key(key)))
+                    .any(|(interface, keys)| arguments.interface_name() == *interface && keys.iter().any(|key| arguments.changed_properties().contains_key(key)))
             });
             std::future::ready(hit.then_some(()))
         }))
@@ -205,7 +205,7 @@ impl Phone {
     /// # Errors
     /// Refusal or failure from BlueZ.
     pub async fn disconnect(&self) -> Result<()> {
-        Ok(self.dev.disconnect().await?)
+        Ok(self.device.disconnect().await?)
     }
 }
 
@@ -230,14 +230,14 @@ impl Phone {
 }
 
 /// Longest device name kept by [`alias`] (BlueZ allows 248 bytes).
-const ALIAS_MAX: usize = 64;
+const ALIAS_MAXIMUM: usize = 64;
 
 /// Name of device `addr` (`Alias`, filled by BlueZ from `Name`), at most [`ALIAS_MAX`] characters;
 /// `None` if unreadable within 3 s or if it is only the address (no name known).
-pub async fn alias(addr: &BtAddr) -> Option<String> {
+pub async fn alias(address: &BluetoothAddress) -> Option<String> {
     let read = async {
-        let conn = Connection::system().await?;
-        Ok::<_, Error>(device(&conn, addr).await?.alias().await?)
+        let connection = Connection::system().await?;
+        Ok::<_, Error>(device(&connection, address).await?.alias().await?)
     };
     // The error may name the device path: not logged.
     bounded(Duration::from_secs(3), read).await.ok().and_then(|alias_value| named(&alias_value))
@@ -246,7 +246,7 @@ pub async fn alias(addr: &BtAddr) -> Option<String> {
 /// `alias` trimmed and bounded, unless empty or an address (BlueZ falls back to `XX-XX-…`).
 fn named(alias: &str) -> Option<String> {
     let trimmed = alias.trim();
-    (!trimmed.is_empty() && trimmed.replace('-', ":").parse::<BtAddr>().is_err()).then(|| trimmed.chars().take(ALIAS_MAX).collect())
+    (!trimmed.is_empty() && trimmed.replace('-', ":").parse::<BluetoothAddress>().is_err()).then(|| trimmed.chars().take(ALIAS_MAXIMUM).collect())
 }
 
 /// HFP Audio Gateway, MAP Message Server.
@@ -264,12 +264,12 @@ pub async fn paired() -> Result<Vec<Device>> {
 }
 
 async fn list_paired() -> Result<Vec<Device>> {
-    let conn = Connection::system().await?;
-    let objs = managed(&conn).await?;
+    let connection = Connection::system().await?;
+    let objs = managed(&connection).await?;
     let mut out: Vec<Device> = devices(&objs)
         // Phones only: hands-free gateway (HFP AG) or message server (MAP MSE).
-        .filter(|(_, device)| prop_bool(device, "Paired") && phone_profiles(device))
-        .map(|(addr, device)| Device { name: name(device, &addr), connected: prop_bool(device, "Connected"), addr })
+        .filter(|(_, device)| property_bool(device, "Paired") && phone_profiles(device))
+        .map(|(address, device)| Device { name: name(device, &address), connected: property_bool(device, "Connected"), address })
         .collect();
     out.sort_by_key(|device| device.name.to_lowercase());
     Ok(out)
@@ -279,29 +279,29 @@ async fn list_paired() -> Result<Vec<Device>> {
 ///
 /// # Errors
 /// BlueZ unreachable.
-pub(crate) async fn managed(conn: &Connection) -> Result<ManagedObjects> {
-    let om = zbus::fdo::ObjectManagerProxy::builder(conn).destination("org.bluez").path("/").build().await?;
+pub(crate) async fn managed(connection: &Connection) -> Result<ManagedObjects> {
+    let om = zbus::fdo::ObjectManagerProxy::builder(connection).destination("org.bluez").path("/").build().await?;
     Ok(om.get_managed_objects().await?)
 }
 
 /// `Device1` properties of the devices of `hci0` whose address is valid.
-pub(crate) fn devices(objs: &ManagedObjects) -> impl Iterator<Item = (BtAddr, &HashMap<String, OwnedVariant>)> {
+pub(crate) fn devices(objs: &ManagedObjects) -> impl Iterator<Item = (BluetoothAddress, &HashMap<String, OwnedVariant>)> {
     objs.iter()
         .filter(|(path, _)| path.as_str().strip_prefix(ADAPTER).is_some_and(|rest| rest.starts_with("/dev_")))
         .filter_map(|(_, ifs)| {
             let device = ifs.get("org.bluez.Device1")?;
-            let raw = prop_str(device, "Address")?;
-            let Ok(addr) = raw.parse::<BtAddr>() else {
+            let raw = property_string(device, "Address")?;
+            let Ok(address) = raw.parse::<BluetoothAddress>() else {
                 tracing::debug!("device ignored: unreadable address");
                 return None;
             };
-            Some((addr, device))
+            Some((address, device))
         })
 }
 
 /// Name shown for a device: `Alias`, otherwise `Name`, otherwise the address.
-pub(crate) fn name(device: &HashMap<String, OwnedVariant>, addr: &BtAddr) -> String {
-    prop_str(device, "Alias").or_else(|| prop_str(device, "Name")).map_or_else(|| addr.to_string(), str::to_owned)
+pub(crate) fn name(device: &HashMap<String, OwnedVariant>, address: &BluetoothAddress) -> String {
+    property_string(device, "Alias").or_else(|| property_string(device, "Name")).map_or_else(|| address.to_string(), str::to_owned)
 }
 
 /// Device announcing the phone profiles (HFP AG or MAP MSE).
@@ -313,7 +313,7 @@ fn phone_profiles(device: &HashMap<String, OwnedVariant>) -> bool {
 /// Phone by its profiles, its class or its icon (not yet paired: profiles often unknown).
 pub(crate) fn is_phone(device: &HashMap<String, OwnedVariant>) -> bool {
     let class = device.get("Class").and_then(|value| u32::try_from(value).ok()).is_some_and(|class| class & 0x1F00 == CLASS_PHONE);
-    class || prop_str(device, "Icon").is_some_and(|icon| icon.starts_with("phone")) || phone_profiles(device)
+    class || property_string(device, "Icon").is_some_and(|icon| icon.starts_with("phone")) || phone_profiles(device)
 }
 
 #[cfg(test)]
@@ -321,24 +321,24 @@ mod tests {
     use super::*;
     use zbus::Variant;
 
-    fn props(kv: &[(&str, Variant<'_>)]) -> HashMap<String, OwnedVariant> {
+    fn properties(kv: &[(&str, Variant<'_>)]) -> HashMap<String, OwnedVariant> {
         kv.iter().map(|(key, value)| ((*key).to_owned(), OwnedVariant::try_from(value.try_clone().unwrap()).unwrap())).collect()
     }
 
     #[test]
     fn phone_detection() {
-        assert!(is_phone(&props(&[("Class", Variant::U32(0x5a_020c))])));
-        assert!(is_phone(&props(&[("Icon", Variant::from("phone"))])));
-        assert!(!is_phone(&props(&[("Class", Variant::U32(0x24_0404)), ("Icon", Variant::from("audio-headset"))])));
-        assert!(!is_phone(&props(&[])));
+        assert!(is_phone(&properties(&[("Class", Variant::U32(0x5a_020c))])));
+        assert!(is_phone(&properties(&[("Icon", Variant::from("phone"))])));
+        assert!(!is_phone(&properties(&[("Class", Variant::U32(0x24_0404)), ("Icon", Variant::from("audio-headset"))])));
+        assert!(!is_phone(&properties(&[])));
     }
 
     #[test]
     fn display_name() {
-        let addr: BtAddr = "00:11:22:33:44:55".parse().unwrap();
-        assert_eq!(name(&props(&[("Alias", Variant::from("A")), ("Name", Variant::from("N"))]), &addr), "A");
-        assert_eq!(name(&props(&[("Name", Variant::from("N"))]), &addr), "N");
-        assert_eq!(name(&props(&[]), &addr), addr.to_string());
+        let address: BluetoothAddress = "00:11:22:33:44:55".parse().unwrap();
+        assert_eq!(name(&properties(&[("Alias", Variant::from("A")), ("Name", Variant::from("N"))]), &address), "A");
+        assert_eq!(name(&properties(&[("Name", Variant::from("N"))]), &address), "N");
+        assert_eq!(name(&properties(&[]), &address), address.to_string());
     }
 
     #[test]
@@ -347,6 +347,6 @@ mod tests {
         assert_eq!(named("00-11-22-AA-BB-CC"), None);
         assert_eq!(named("00:11:22:aa:bb:cc"), None);
         assert_eq!(named(""), None);
-        assert_eq!(named(&"é".repeat(100)).unwrap().chars().count(), ALIAS_MAX);
+        assert_eq!(named(&"é".repeat(100)).unwrap().chars().count(), ALIAS_MAXIMUM);
     }
 }

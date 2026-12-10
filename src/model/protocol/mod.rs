@@ -8,15 +8,16 @@ mod command;
 mod event;
 mod validate;
 
-pub use command::Cmd;
-pub use event::{Device, MAX_FOUND, MAX_NAME, MAX_PASSKEY, Nearby, Out, Profile};
-pub use validate::{MAX_OLDER, MAX_QUERY, MAX_TEXT, dial_number, parse_cmd, validate_send};
+pub use command::Command;
+pub use event::{Device, MAXIMUM_FOUND, MAXIMUM_NAME, MAXIMUM_PASSKEY, Nearby, Out, Profile};
+pub use validate::{MAXIMUM_OLDER, MAXIMUM_QUERY, MAXIMUM_TEXT, dial_number, parse_command, validate_send};
 
 /// Position in the history, newest first: the following page starts strictly before it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Cursor {
     /// MAP timestamp.
-    pub ts: String,
+    #[serde(rename = "ts")]
+    pub timestamp: String,
     /// Row identifier, breaks ties between items with the same timestamp.
     pub id: i64,
 }
@@ -24,18 +25,18 @@ pub struct Cursor {
 impl Cursor {
     /// Just after everything dated `ts`: a page from it includes the items with that timestamp.
     #[must_use]
-    pub fn after(ts: &str) -> Self {
-        Self { ts: ts.to_owned(), id: i64::MAX }
+    pub fn after(timestamp: &str) -> Self {
+        Self { timestamp: timestamp.to_owned(), id: i64::MAX }
     }
 
     fn is_valid(&self) -> bool {
-        crate::core::support::timestamp::is_valid(&self.ts) && self.id >= 0
+        crate::core::support::timestamp::is_valid(&self.timestamp) && self.id >= 0
     }
 }
 
 /// Per-conversation flags; both off: nothing is recorded.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConvFlags {
+pub struct ConversationFlags {
     /// No notification for its SMS (calls still ring).
     #[serde(default)]
     pub muted: bool,
@@ -61,7 +62,7 @@ impl Hit {
     /// Where the page after this item starts.
     #[must_use]
     pub fn cursor(&self) -> Cursor {
-        Cursor { ts: self.timestamp.clone(), id: self.id }
+        Cursor { timestamp: self.timestamp.clone(), id: self.id }
     }
 }
 
@@ -111,84 +112,84 @@ impl CallKind {
 
 #[cfg(test)]
 mod tests {
-    use crate::model::address::BtAddr;
-    use crate::model::call::HfEvent;
-    use crate::model::protocol::command::Cmd;
+    use crate::model::address::BluetoothAddress;
+    use crate::model::call::HandsFreeEvent;
+    use crate::model::protocol::command::Command;
     use crate::model::protocol::event::{Device, Nearby, Out, Profile};
-    use crate::model::protocol::validate::parse_cmd;
+    use crate::model::protocol::validate::parse_command;
     use crate::model::settings::Settings;
     use crate::model::sms::{Folder, Sms};
 
     use super::*;
 
     #[test]
-    fn conv_flags_round_trip() {
-        let command = parse_cmd(r#"{"cmd":"conv_flags","key":"600000001","muted":true}"#).ok();
-        assert_eq!(command, Some(Cmd::ConvFlags { key: "600000001".into(), flags: ConvFlags { muted: true, archived: false } }));
-        assert!(parse_cmd(r#"{"cmd":"conv_flags","key":"","archived":true}"#).is_err());
-        assert!(parse_cmd(&format!(r#"{{"cmd":"conv_flags","key":"{}"}}"#, "1".repeat(65))).is_err());
-        let event = Out::Conv { key: "600000001".into(), flags: ConvFlags { muted: false, archived: true } };
+    fn conversation_flags_round_trip() {
+        let command = parse_command(r#"{"cmd":"conv_flags","key":"600000001","muted":true}"#).ok();
+        assert_eq!(command, Some(Command::ConversationFlags { key: "600000001".into(), flags: ConversationFlags { muted: true, archived: false } }));
+        assert!(parse_command(r#"{"cmd":"conv_flags","key":"","archived":true}"#).is_err());
+        assert!(parse_command(&format!(r#"{{"cmd":"conv_flags","key":"{}"}}"#, "1".repeat(65))).is_err());
+        let event = Out::Conversation { key: "600000001".into(), flags: ConversationFlags { muted: false, archived: true } };
         let back: Out = serde_json::from_str(&serde_json::to_string(&event).unwrap()).unwrap();
-        assert!(matches!(back, Out::Conv { flags: ConvFlags { archived: true, muted: false }, .. }));
+        assert!(matches!(back, Out::Conversation { flags: ConversationFlags { archived: true, muted: false }, .. }));
     }
 
     /// One value of every command and published event, with its exact JSON: the wire format between
     /// the daemon and its clients must not change when these types move.
-    fn wire_samples() -> (Vec<Cmd>, Vec<Out>) {
+    fn wire_samples() -> (Vec<Command>, Vec<Out>) {
         use crate::model::call::Indicator;
-        let addr: BtAddr = "AA:BB:CC:DD:EE:FF".parse().unwrap();
+        let address: BluetoothAddress = "AA:BB:CC:DD:EE:FF".parse().unwrap();
         let settings = Settings { quick_replies: vec!["r".into()], ..Settings::default() };
-        let cursor = Cursor { ts: "20261015T100000".into(), id: 7 };
+        let cursor = Cursor { timestamp: "20261015T100000".into(), id: 7 };
         let item = Item { timestamp: "20261015T100000".into(), text: "t".into(), outgoing: true, call: false };
-        let flags = ConvFlags { muted: true, archived: false };
+        let flags = ConversationFlags { muted: true, archived: false };
         let hit = Hit { id: 7, key: "612345678".into(), number: "+33612345678".into(), timestamp: "20261015T100000".into(), text: "t".into(), outgoing: false };
         let sms = Sms { handle: "h".into(), sender: "s".into(), address: "+331".into(), timestamp: "20261015T100000".into(), read: true, text: "t".into(), kind: "sms-gsm".into(), recipient: "r".into(), recipient_address: "+332".into(), size: 9 };
-        let cmds = vec![
-            Cmd::Send { to: "+331".into(), text: "t".into() },
-            Cmd::Answer,
-            Cmd::Hangup,
-            Cmd::Reject,
-            Cmd::HoldAnswer,
-            Cmd::Swap,
-            Cmd::Dial { number: "+331".into() },
-            Cmd::Mute,
-            Cmd::MarkRead { key: "k".into(), until: "20261015T100000".into() },
-            Cmd::Delete { key: "k".into(), item: Some(item.clone()) },
-            Cmd::Delete { key: "k".into(), item: None },
-            Cmd::Settings { settings: settings.clone() },
-            Cmd::Reconnect,
-            Cmd::SetDevice { addr: addr.clone() },
-            Cmd::PurgeHidden,
-            Cmd::ClearHistory,
-            Cmd::Open { number: Some("+331".into()) },
-            Cmd::Window,
-            Cmd::Powered { on: true },
-            Cmd::Discover { on: false },
-            Cmd::Pair { addr: addr.clone() },
-            Cmd::Confirm { ok: true },
-            Cmd::Connect { addr: addr.clone() },
-            Cmd::Forget { addr: addr.clone() },
-            Cmd::Search { query: "q".into(), before: Some(cursor.clone()) },
-            Cmd::Older { key: "k".into(), before: cursor.clone(), limit: 5 },
-            Cmd::ConvFlags { key: "k".into(), flags },
-            Cmd::Export { key: Some("k".into()) },
-            Cmd::Quit,
+        let commands = vec![
+            Command::Send { to: "+331".into(), text: "t".into() },
+            Command::Answer,
+            Command::Hangup,
+            Command::Reject,
+            Command::HoldAnswer,
+            Command::Swap,
+            Command::Dial { number: "+331".into() },
+            Command::Mute,
+            Command::MarkRead { key: "k".into(), until: "20261015T100000".into() },
+            Command::Delete { key: "k".into(), item: Some(item.clone()) },
+            Command::Delete { key: "k".into(), item: None },
+            Command::Settings { settings: settings.clone() },
+            Command::Reconnect,
+            Command::SetDevice { address: address.clone() },
+            Command::PurgeHidden,
+            Command::ClearHistory,
+            Command::Open { number: Some("+331".into()) },
+            Command::Window,
+            Command::Powered { on: true },
+            Command::Discover { on: false },
+            Command::Pair { address: address.clone() },
+            Command::Confirm { ok: true },
+            Command::Connect { address: address.clone() },
+            Command::Forget { address: address.clone() },
+            Command::Search { query: "q".into(), before: Some(cursor.clone()) },
+            Command::Older { key: "k".into(), before: cursor.clone(), limit: 5 },
+            Command::ConversationFlags { key: "k".into(), flags },
+            Command::Export { key: Some("k".into()) },
+            Command::Quit,
         ];
         let outs = vec![
             Out::Sms { sms, folder: Folder::Inbox, new: true },
             Out::Sent { to: "+331".into(), text: "t".into(), ok: false, error: Some("e".into()), timestamp: "20261015T100000".into() },
             Out::Sent { to: "+331".into(), text: "t".into(), ok: true, error: None, timestamp: "20261015T100000".into() },
-            Out::Call(HfEvent::Connected),
-            Out::Call(HfEvent::Disconnected),
-            Out::Call(HfEvent::SlcReady),
-            Out::Call(HfEvent::Ring),
-            Out::Call(HfEvent::Clip { number: "+331".into() }),
-            Out::Call(HfEvent::Indicator { name: Indicator::CallSetup, value: 1 }),
-            Out::Call(HfEvent::Indicator { name: Indicator::Other("x".into()), value: 2 }),
-            Out::Call(HfEvent::IncomingCall),
-            Out::Call(HfEvent::Lines { hold: true, held: Some("+331".into()), waiting: None }),
-            Out::Call(HfEvent::Error),
-            Out::CallLog { number: "+331".into(), timestamp: "20261015T100000".into(), kind: CallKind::Missed, secs: 3, read: true },
+            Out::Call(HandsFreeEvent::Connected),
+            Out::Call(HandsFreeEvent::Disconnected),
+            Out::Call(HandsFreeEvent::ServiceLevelConnectionReady),
+            Out::Call(HandsFreeEvent::Ring),
+            Out::Call(HandsFreeEvent::Clip { number: "+331".into() }),
+            Out::Call(HandsFreeEvent::Indicator { name: Indicator::CallSetup, value: 1 }),
+            Out::Call(HandsFreeEvent::Indicator { name: Indicator::Other("x".into()), value: 2 }),
+            Out::Call(HandsFreeEvent::IncomingCall),
+            Out::Call(HandsFreeEvent::Lines { hold: true, held: Some("+331".into()), waiting: None }),
+            Out::Call(HandsFreeEvent::Error),
+            Out::CallLog { number: "+331".into(), timestamp: "20261015T100000".into(), kind: CallKind::Missed, seconds: 3, read: true },
             Out::Contacts { names: vec![("+331".into(), "Bob".into())] },
             Out::Muted { on: true },
             Out::Read { key: "k".into(), until: "20261015T100000".into() },
@@ -196,33 +197,33 @@ mod tests {
             Out::Status { link: Profile::Pbap, up: false },
             Out::Battery { percent: Some(80) },
             Out::Open { number: None },
-            Out::Settings { settings, langs: vec!["fr".into()], devices: vec![Device { addr: addr.clone(), name: "n".into(), connected: true }], device: Some(addr.clone()), home: Some("fr".into()), auto: None },
+            Out::Settings { settings, langs: vec!["fr".into()], devices: vec![Device { address: address.clone(), name: "n".into(), connected: true }], device: Some(address.clone()), home: Some("fr".into()), auto: None },
             Out::Cleared,
-            Out::Info { msg: "i".into() },
-            Out::Error { msg: "e".into() },
+            Out::Info { message: "i".into() },
+            Out::Error { message: "e".into() },
             Out::Adapter { present: true, powered: false, discovering: true },
-            Out::Found { devices: vec![Nearby { addr: addr.clone(), name: "n".into(), paired: false, connected: false, phone: true }] },
-            Out::Confirm { addr: addr.clone(), passkey: 123_456 },
-            Out::Paired { addr, ok: true, error: None },
+            Out::Found { devices: vec![Nearby { address: address.clone(), name: "n".into(), paired: false, connected: false, phone: true }] },
+            Out::Confirm { address: address.clone(), passkey: 123_456 },
+            Out::Paired { address, ok: true, error: None },
             Out::Hits { query: "q".into(), items: vec![hit.clone()], next: Some(cursor) },
             Out::Older { key: "k".into(), items: vec![hit], next: None },
-            Out::Conv { key: "k".into(), flags },
+            Out::Conversation { key: "k".into(), flags },
             Out::Exported { path: "/tmp/x.json".into() },
-            Out::ExportFailed { msg: "x".into() },
+            Out::ExportFailed { message: "x".into() },
         ];
-        (cmds, outs)
+        (commands, outs)
     }
 
     #[test]
     fn wire_format() {
-        let (cmds, outs) = wire_samples();
-        let got: Vec<String> = cmds.iter().map(|command| serde_json::to_string(command).unwrap()).chain(outs.iter().map(|event| serde_json::to_string(event).unwrap())).collect();
+        let (commands, outs) = wire_samples();
+        let got: Vec<String> = commands.iter().map(|command| serde_json::to_string(command).unwrap()).chain(outs.iter().map(|event| serde_json::to_string(event).unwrap())).collect();
         assert_eq!(got, WIRE);
         // Decoding gives the value back (`size` is never sent: it comes back at 0).
-        for (command, line) in cmds.iter().zip(WIRE) {
-            assert_eq!(&serde_json::from_str::<Cmd>(line).unwrap(), command, "{line}");
+        for (command, line) in commands.iter().zip(WIRE) {
+            assert_eq!(&serde_json::from_str::<Command>(line).unwrap(), command, "{line}");
         }
-        for (event, line) in outs.iter().zip(WIRE.iter().skip(cmds.len())) {
+        for (event, line) in outs.iter().zip(WIRE.iter().skip(commands.len())) {
             let mut event = event.clone();
             if let Out::Sms { sms, .. } = &mut event {
                 sms.size = 0;
