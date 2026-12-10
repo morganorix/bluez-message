@@ -18,8 +18,8 @@ impl Resolver for SafeResolver {
             return Err(ureq::Error::HostNotFound);
         }
         let mut out = self.empty();
-        for a in self.0.resolve(uri, config, timeout)?.iter().filter(|a| public(a.ip())) {
-            out.push(*a);
+        for address in self.0.resolve(uri, config, timeout)?.iter().filter(|address| public(address.ip())) {
+            out.push(*address);
         }
         if out.is_empty() { Err(ureq::Error::HostNotFound) } else { Ok(out) }
     }
@@ -33,16 +33,16 @@ fn public(ip: IpAddr) -> bool {
             if let Some(v4) = v6.to_ipv4_mapped() {
                 return public_v4(v4);
             }
-            let s = v6.segments();
+            let segments = v6.segments();
             // 2000::/3 only, without documentation, 6to4 and Teredo.
-            s[0] & 0xe000 == 0x2000 && !(s[0] == 0x2001 && (s[1] == 0x0db8 || s[1] == 0)) && s[0] != 0x2002
+            segments[0] & 0xe000 == 0x2000 && !(segments[0] == 0x2001 && (segments[1] == 0x0db8 || segments[1] == 0)) && segments[0] != 0x2002
         }
     }
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    let reserved = a == 0 || a >= 240 || (a == 100 && b & 0xc0 == 64) || (a == 192 && b == 0 && c == 0) || (a == 198 && b & 0xfe == 18);
+    let [first, second, third, _] = ip.octets();
+    let reserved = first == 0 || first >= 240 || (first == 100 && second & 0xc0 == 64) || (first == 192 && second == 0 && third == 0) || (first == 198 && second & 0xfe == 18);
     !(reserved || ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_broadcast() || ip.is_documentation() || ip.is_multicast())
 }
 
@@ -73,11 +73,11 @@ mod tests {
     #[test]
     fn literal_ip_hosts_refused() {
         let agent = agent();
-        let r = SafeResolver::default();
+        let resolver = SafeResolver::default();
         let never = NextTimeout { after: ureq::unversioned::transport::time::Duration::NotHappening, reason: ureq::Timeout::Global };
         for url in ["https://127.0.0.1/", "https://[::1]:8443/", "https://93.184.215.14/"] {
             let uri: Uri = url.parse().unwrap();
-            assert!(matches!(r.resolve(&uri, agent.config(), never), Err(ureq::Error::HostNotFound)), "{url}");
+            assert!(matches!(resolver.resolve(&uri, agent.config(), never), Err(ureq::Error::HostNotFound)), "{url}");
         }
     }
 }

@@ -43,23 +43,23 @@ pub fn bold_font(size: f32) -> FontId {
 }
 
 /// Text of size `size`, colour `c`.
-pub fn text(s: impl Into<String>, size: f32, c: Color32) -> RichText {
-    RichText::new(s).size(size).color(c)
+pub fn text(text: impl Into<String>, size: f32, color: Color32) -> RichText {
+    RichText::new(text).size(size).color(color)
 }
 
 /// `icon` of side `size` centred on `center`, tinted `c`.
-pub fn paint_icon(ui: &Ui, icon: Icon, center: Pos2, size: f32, c: Color32) {
-    icon.image().tint(c).paint_at(ui, Rect::from_center_size(center, Vec2::splat(size)));
+pub fn paint_icon(ui: &Ui, icon: Icon, center: Pos2, size: f32, color: Color32) {
+    icon.image().tint(color).paint_at(ui, Rect::from_center_size(center, Vec2::splat(size)));
 }
 
 /// `icon` of side `size` tinted `c`, placed in the layout.
-pub fn icon(ui: &mut Ui, icon: Icon, size: f32, c: Color32) -> Response {
-    ui.add(icon.image().tint(c).fit_to_exact_size(Vec2::splat(size)))
+pub fn icon(ui: &mut Ui, icon: Icon, size: f32, color: Color32) -> Response {
+    ui.add(icon.image().tint(color).fit_to_exact_size(Vec2::splat(size)))
 }
 
 /// Icon of a button or menu entry with text: 14, tinted `c`.
-pub fn small_icon(icon: Icon, c: Color32) -> Image<'static> {
-    icon.image().tint(c).fit_to_exact_size(Vec2::splat(14.0))
+pub fn small_icon(icon: Icon, color: Color32) -> Image<'static> {
+    icon.image().tint(color).fit_to_exact_size(Vec2::splat(14.0))
 }
 
 /// Menu entry: icon then `label`, both in the text colour.
@@ -68,24 +68,24 @@ pub fn menu_item(ui: &mut Ui, icon: Icon, label: &str) -> Response {
 }
 
 /// A line truncated with "…" at `max_w`.
-fn line(ui: &Ui, s: &str, font: FontId, c: Color32, max_w: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::single_section(s.to_owned(), TextFormat::simple(font, c));
+fn line(ui: &Ui, text: &str, font: FontId, color: Color32, max_w: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(text.to_owned(), TextFormat::simple(font, color));
     job.wrap = TextWrapping::truncate_at_width(max_w.max(0.0));
     ui.painter().layout_job(job)
 }
 
 /// Places `g` anchored left (or right) and vertically centred on `p`.
-fn put(ui: &Ui, g: Arc<Galley>, p: Pos2, right: bool, c: Color32) -> f32 {
-    let w = g.size().x;
-    let x = if right { p.x - w } else { p.x };
-    ui.painter().galley(Pos2::new(x, p.y - g.size().y / 2.0), g, c);
-    w
+fn put(ui: &Ui, galley: Arc<Galley>, position: Pos2, right: bool, color: Color32) -> f32 {
+    let width = galley.size().x;
+    let x = if right { position.x - width } else { position.x };
+    ui.painter().galley(Pos2::new(x, position.y - galley.size().y / 2.0), galley, color);
+    width
 }
 
 /// Rule: `fg` at 10 %, 1 px, full width.
 pub fn rule(ui: &mut Ui, pal: &Palette) {
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(r, 0, pal.dim(0.10));
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().rect_filled(rect, 0, pal.dim(0.10));
 }
 
 /// `MenuHeader` / `ViewHeader` (44 high): icon 16 at 22 (50 %), title 15 bold at 44.
@@ -98,8 +98,8 @@ pub fn header_with(ui: &mut Ui, pal: &Palette, icon: Icon, title: &str, reserve:
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::HEADER_H), Sense::hover());
     let y = rect.center().y;
     paint_icon(ui, icon, Pos2::new(rect.left() + ICON_X, y), font::ICON, pal.dim(0.5));
-    let g = line(ui, title, bold_font(font::TITLE), pal.fg, rect.width() - TEXT_X - reserve);
-    put(ui, g, Pos2::new(rect.left() + TEXT_X, y), false, pal.fg);
+    let galley = line(ui, title, bold_font(font::TITLE), pal.fg, rect.width() - TEXT_X - reserve);
+    put(ui, galley, Pos2::new(rect.left() + TEXT_X, y), false, pal.fg);
     rect
 }
 
@@ -113,16 +113,16 @@ pub fn header_button(ui: &mut Ui, pal: &Palette, header: Rect, icon: Icon) -> Re
 /// rule at 36.
 pub fn section_action(ui: &mut Ui, pal: &Palette, label: &str, icon: Icon) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
-    let g = line(ui, label, regular(font::LABEL), pal.dim(0.5), rect.width() - 40.0);
-    put(ui, g, Pos2::new(rect.left(), rect.top() + 22.0), false, pal.dim(0.5));
-    let l = Rect::from_min_size(Pos2::new(rect.left(), rect.top() + 36.0), vec2(rect.width(), 1.0));
-    ui.painter().rect_filled(l, 0, pal.dim(0.10));
+    let galley = line(ui, label, regular(font::LABEL), pal.dim(0.5), rect.width() - 40.0);
+    put(ui, galley, Pos2::new(rect.left(), rect.top() + 22.0), false, pal.dim(0.5));
+    let line = Rect::from_min_size(Pos2::new(rect.left(), rect.top() + 36.0), vec2(rect.width(), 1.0));
+    ui.painter().rect_filled(line, 0, pal.dim(0.10));
     let zone = Rect::from_min_size(Pos2::new(rect.right() - 34.0, rect.top() + 8.0), vec2(30.0, 28.0));
-    let r = ui.interact(zone, ui.id().with(label), Sense::click());
-    let a = if r.hovered() { 1.0 } else { 0.6 };
-    paint_icon(ui, icon, zone.center(), font::ICON, pal.dim(a));
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
-    r.on_hover_cursor(CursorIcon::PointingHand)
+    let response = ui.interact(zone, ui.id().with(label), Sense::click());
+    let alpha = if response.hovered() { 1.0 } else { 0.6 };
+    paint_icon(ui, icon, zone.center(), font::ICON, pal.dim(alpha));
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// `Hint` (16 high): text 12 at 40 %.
@@ -147,57 +147,57 @@ pub struct Row<'a> {
 
 /// `Row` of ui/menu.plm: accent background 15 % if chosen or hovered, icon 15 at 22 (60 → 100 %, turns accent),
 /// label 13 at 44 (70 → 100 %), hint 11 at 40 % on the right (w − 14).
-pub fn row(ui: &mut Ui, pal: &Palette, r: &Row) -> Response {
-    row_with(ui, pal, r, None)
+pub fn row(ui: &mut Ui, pal: &Palette, row: &Row) -> Response {
+    row_with(ui, pal, row, None)
 }
 
 /// [`row`] whose sub-line shows its emojis in colour.
-pub fn row_with(ui: &mut Ui, pal: &Palette, r: &Row, emojis: Option<&mut Emojis>) -> Response {
-    paint_row(ui, pal, r, emojis, None)
+pub fn row_with(ui: &mut Ui, pal: &Palette, row: &Row, emojis: Option<&mut Emojis>) -> Response {
+    paint_row(ui, pal, row, emojis, None)
 }
 
 /// [`row_with`] whose sub-line shows `mark` (byte range of the sub-line, a search match) in bold.
-pub fn hit_row(ui: &mut Ui, pal: &Palette, r: &Row, mark: Option<Range<usize>>, emojis: &mut Emojis) -> Response {
-    paint_row(ui, pal, r, Some(emojis), mark)
+pub fn hit_row(ui: &mut Ui, pal: &Palette, row: &Row, mark: Option<Range<usize>>, emojis: &mut Emojis) -> Response {
+    paint_row(ui, pal, row, Some(emojis), mark)
 }
 
-fn paint_row(ui: &mut Ui, pal: &Palette, r: &Row, emojis: Option<&mut Emojis>, mark: Option<Range<usize>>) -> Response {
-    let h = if r.sub.is_some() { size::CARD_H } else { size::ROW_H };
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::click());
-    resp.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), r.selected, r.label));
+fn paint_row(ui: &mut Ui, pal: &Palette, row: &Row, emojis: Option<&mut Emojis>, mark: Option<Range<usize>>) -> Response {
+    let height = if row.sub.is_some() { size::CARD_H } else { size::ROW_H };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), row.selected, row.label));
     if ui.is_rect_visible(rect) {
-        let on = if r.selected || resp.hovered() { 1.0 } else { 0.0 };
+        let on = if row.selected || resp.hovered() { 1.0 } else { 0.0 };
         if on > 0.0 {
             ui.painter().rect_filled(rect, CORNER, pal.accent.gamma_multiply(0.15));
         }
-        let (x, w) = (rect.left(), rect.width());
+        let (x, width) = (rect.left(), rect.width());
         let ink = pal.fg.lerp_to_gamma(pal.accent, on);
         let icon_c = ink.gamma_multiply(0.6 + 0.4 * on);
-        if let Some(icon) = r.icon {
+        if let Some(icon) = row.icon {
             paint_icon(ui, icon, Pos2::new(x + ICON_X, rect.center().y), font::TITLE, icon_c);
         }
-        let (y1, y2) = if r.sub.is_some() { (rect.top() + 16.0, rect.top() + 33.0) } else { (rect.center().y, 0.0) };
-        let hint_w = put(ui, line(ui, r.hint, regular(font::SMALL), pal.muted(), 120.0), Pos2::new(x + w - size::EDGE, y1), true, pal.muted());
+        let (y1, y2) = if row.sub.is_some() { (rect.top() + 16.0, rect.top() + 33.0) } else { (rect.center().y, 0.0) };
+        let hint_w = put(ui, line(ui, row.hint, regular(font::SMALL), pal.muted(), 120.0), Pos2::new(x + width - size::EDGE, y1), true, pal.muted());
         let lc = pal.fg.gamma_multiply(0.7 + 0.3 * on);
-        let lf = if r.strong { bold_font(font::LABEL) } else { regular(font::LABEL) };
-        put(ui, line(ui, r.label, lf, lc, w - TEXT_X - size::EDGE - hint_w - 12.0), Pos2::new(x + TEXT_X, y1), false, lc);
-        if let Some(sub) = r.sub {
-            let badge_w = if r.badge > 0 { badge_at(ui, pal, &r.badge.to_string(), Pos2::new(x + w - size::EDGE, y2)) + 8.0 } else { 0.0 };
-            let sc = pal.dim(if r.strong { 0.6 } else { 0.4 });
-            let (p, max_w) = (Pos2::new(x + TEXT_X, y2), w - TEXT_X - size::EDGE - badge_w);
-            let mark = mark.filter(|m| sub.get(m.clone()).is_some());
+        let lf = if row.strong { bold_font(font::LABEL) } else { regular(font::LABEL) };
+        put(ui, line(ui, row.label, lf, lc, width - TEXT_X - size::EDGE - hint_w - 12.0), Pos2::new(x + TEXT_X, y1), false, lc);
+        if let Some(sub) = row.sub {
+            let badge_w = if row.badge > 0 { badge_at(ui, pal, &row.badge.to_string(), Pos2::new(x + width - size::EDGE, y2)) + 8.0 } else { 0.0 };
+            let sc = pal.dim(if row.strong { 0.6 } else { 0.4 });
+            let (position, max_w) = (Pos2::new(x + TEXT_X, y2), width - TEXT_X - size::EDGE - badge_w);
+            let mark = mark.filter(|mark| sub.get(mark.clone()).is_some());
             let bold = bold_font(font::SMALL);
             // Without emojis (or without `Emojis`), plain text layout.
-            if emojis.is_some_and(|e| e.paint_marked(ui, sub, p, (&regular(font::SMALL), sc), max_w, mark.clone().map(|m| (m, &bold, pal.fg)).as_ref())) {
-            } else if let Some((before, marked, after)) = mark.and_then(|m| Some((sub.get(..m.start)?, sub.get(m.clone())?, sub.get(m.end..)?))) {
+            if emojis.is_some_and(|emojis| emojis.paint_marked(ui, sub, position, (&regular(font::SMALL), sc), max_w, mark.clone().map(|mark| (mark, &bold, pal.fg)).as_ref())) {
+            } else if let Some((before, marked, after)) = mark.and_then(|mark| Some((sub.get(..mark.start)?, sub.get(mark.clone())?, sub.get(mark.end..)?))) {
                 let mut job = LayoutJob::default();
                 job.append(before, 0.0, TextFormat::simple(regular(font::SMALL), sc));
                 job.append(marked, 0.0, TextFormat::simple(bold_font(font::SMALL), pal.fg));
                 job.append(after, 0.0, TextFormat::simple(regular(font::SMALL), sc));
                 job.wrap = TextWrapping::truncate_at_width(max_w.max(0.0));
-                put(ui, ui.painter().layout_job(job), p, false, sc);
+                put(ui, ui.painter().layout_job(job), position, false, sc);
             } else {
-                put(ui, line(ui, sub, regular(font::SMALL), sc, max_w), p, false, sc);
+                put(ui, line(ui, sub, regular(font::SMALL), sc, max_w), position, false, sc);
             }
         }
     }
@@ -205,18 +205,18 @@ fn paint_row(ui: &mut Ui, pal: &Palette, r: &Row, emojis: Option<&mut Emojis>, m
 }
 
 /// Badge (`KnownCard` badge): 18 high, radius 4, accent 15 %, text 10 bold; anchored right on `p`.
-fn badge_at(ui: &Ui, pal: &Palette, label: &str, p: Pos2) -> f32 {
-    let g = ui.painter().layout_no_wrap(label.to_owned(), bold_font(font::TINY), pal.accent);
-    let w = g.size().x + 12.0;
-    let rect = Rect::from_min_size(Pos2::new(p.x - w, p.y - 9.0), vec2(w, 18.0));
+fn badge_at(ui: &Ui, pal: &Palette, label: &str, position: Pos2) -> f32 {
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), bold_font(font::TINY), pal.accent);
+    let width = galley.size().x + 12.0;
+    let rect = Rect::from_min_size(Pos2::new(position.x - width, position.y - 9.0), vec2(width, 18.0));
     ui.painter().rect_filled(rect, CORNER, pal.accent.gamma_multiply(0.15));
-    ui.painter().galley(rect.center() - g.size() / 2.0, g, pal.accent);
-    w
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, pal.accent);
+    width
 }
 
 /// Input field like the wifi password: text 12 at 10 from the edge (height: `interact_size.y`).
-pub fn field<'t>(t: &'t mut String, hint: &str) -> TextEdit<'t> {
-    TextEdit::singleline(t).hint_text(hint).font(regular(font::BODY)).margin(Margin::symmetric(10, 10))
+pub fn field<'t>(text: &'t mut String, hint: &str) -> TextEdit<'t> {
+    TextEdit::singleline(text).hint_text(hint).font(regular(font::BODY)).margin(Margin::symmetric(10, 10))
 }
 
 /// Content right-aligned in `rect`, vertically centred.
@@ -228,12 +228,12 @@ pub fn right_of<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R
 /// title 13 `fg` at 34, sub-line 11 in `sub_c`. Returns the card so buttons can be placed on it.
 pub fn call_card(ui: &mut Ui, pal: &Palette, icon: Icon, tint: Color32, title: &str, sub: &str, sub_c: Color32) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), size::CARD_H), Sense::hover());
-    let p = ui.painter();
-    p.rect_filled(rect, CORNER, pal.accent.gamma_multiply(0.07));
+    let painter = ui.painter();
+    painter.rect_filled(rect, CORNER, pal.accent.gamma_multiply(0.07));
     let at = |x: f32, y: f32| rect.left_top() + vec2(x, y);
     paint_icon(ui, icon, at(18.0, size::CARD_H / 2.0), font::ICON, tint);
-    p.text(at(34.0, 16.0), Align2::LEFT_CENTER, title, regular(font::LABEL), pal.fg);
-    p.text(at(34.0, 33.0), Align2::LEFT_CENTER, sub, regular(font::SMALL), sub_c);
+    painter.text(at(34.0, 16.0), Align2::LEFT_CENTER, title, regular(font::LABEL), pal.fg);
+    painter.text(at(34.0, 33.0), Align2::LEFT_CENTER, sub, regular(font::SMALL), sub_c);
     rect
 }
 
@@ -270,27 +270,27 @@ pub fn button(ui: &mut Ui, pal: &Palette, label: &str, tone: Tone) -> Response {
         Tone::Accent => (pal.accent, pal.accent, 0.10, 0.15),
         Tone::Danger => (pal.danger, pal.fg, 0.30, 0.20),
     };
-    let g = ui.painter().layout_no_wrap(label.to_owned(), regular(font::SMALL), ink);
-    let dim = vec2((g.size().x + 24.0).max(size::BUTTON_W), ui.spacing().interact_size.y);
-    let (rect, r) = ui.allocate_exact_size(dim, Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), regular(font::SMALL), ink);
+    let dim = vec2((galley.size().x + 24.0).max(size::BUTTON_W), ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(dim, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
     if ui.is_rect_visible(rect) {
-        let a = base + if r.hovered() { hover } else { 0.0 };
-        ui.painter().rect_filled(rect, CORNER, tint.gamma_multiply(a));
-        ui.painter().galley(rect.center() - g.size() / 2.0, g, ink);
+        let alpha = base + if response.hovered() { hover } else { 0.0 };
+        ui.painter().rect_filled(rect, CORNER, tint.gamma_multiply(alpha));
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
     }
-    r.on_hover_cursor(CursorIcon::PointingHand)
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// Square `PowerBar` button: 40 × 32, `fg` 6 % (+12 % on hover), icon 16 at 55 → 100 %.
 pub fn icon_button(ui: &mut Ui, pal: &Palette, icon: Icon) -> Response {
-    let (rect, r) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(40.0, 32.0), Sense::click());
     if ui.is_rect_visible(rect) {
-        let h = if r.hovered() { 1.0 } else { 0.0 };
-        ui.painter().rect_filled(rect, CORNER, pal.dim(0.06 + 0.12 * h));
-        paint_icon(ui, icon, rect.center(), font::ICON, pal.dim(0.55 + 0.45 * h));
+        let hover = if response.hovered() { 1.0 } else { 0.0 };
+        ui.painter().rect_filled(rect, CORNER, pal.dim(0.06 + 0.12 * hover));
+        paint_icon(ui, icon, rect.center(), font::ICON, pal.dim(0.55 + 0.45 * hover));
     }
-    r.on_hover_cursor(CursorIcon::PointingHand)
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// `HeadSwitch` of ui/menuview.plm, painted on the right of a row (w − 14): 50 × 30, background `mix(mix(bg, fg, 0.2),
@@ -302,8 +302,8 @@ pub fn switch(ui: &mut Ui, pal: &Palette, row: &Response, on: bool) {
     let rect = Rect::from_min_size(Pos2::new(row.right() - size::EDGE - 50.0, row.center().y - 15.0), vec2(50.0, 30.0));
     let off = pal.bg.lerp_to_gamma(pal.fg, 0.2);
     ui.painter().rect_filled(rect, CORNER, off.lerp_to_gamma(pal.accent, pw));
-    let c = Pos2::new(rect.left() + 15.0 + 20.0 * pw, rect.center().y);
-    ui.painter().circle_filled(c, 9.0, pal.fg.gamma_multiply(0.4 + 0.6 * pw));
+    let center = Pos2::new(rect.left() + 15.0 + 20.0 * pw, rect.center().y);
+    ui.painter().circle_filled(center, 9.0, pal.fg.gamma_multiply(0.4 + 0.6 * pw));
 }
 
 /// Segmented choice on its own row (34 high), aligned to the left edge of the row icons: 26 pills
@@ -316,18 +316,18 @@ pub fn segments(ui: &mut Ui, pal: &Palette, labels: &[&str], on: usize) -> Optio
     for (i, label) in labels.iter().enumerate() {
         let sel = i == on;
         let ink = if sel { pal.bg } else { pal.fg.gamma_multiply(0.8) };
-        let g = ui.painter().layout_no_wrap((*label).to_owned(), regular(font::SMALL), ink);
-        let rect = Rect::from_min_max(Pos2::new(x, y - 13.0), Pos2::new(x + g.size().x + 20.0, y + 13.0));
+        let galley = ui.painter().layout_no_wrap((*label).to_owned(), regular(font::SMALL), ink);
+        let rect = Rect::from_min_max(Pos2::new(x, y - 13.0), Pos2::new(x + galley.size().x + 20.0, y + 13.0));
         x = rect.right() + 4.0;
-        let r = ui.interact(rect, resp.id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let fill = match (sel, r.hovered()) {
+        let response = ui.interact(rect, resp.id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let fill = match (sel, response.hovered()) {
             (true, _) => pal.accent,
             (false, true) => pal.accent.gamma_multiply(0.25),
             (false, false) => pal.bg.lerp_to_gamma(pal.fg, 0.1),
         };
         ui.painter().rect_filled(rect, CORNER, fill);
-        ui.painter().galley(rect.center() - g.size() / 2.0, g, ink);
-        if r.clicked() {
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+        if response.clicked() {
             hit = Some(i);
         }
     }
@@ -338,24 +338,24 @@ pub fn segments(ui: &mut Ui, pal: &Palette, labels: &[&str], on: usize) -> Optio
 /// clicked tab.
 pub fn tabs(ui: &mut Ui, pal: &Palette, labels: &[&str], on: usize) -> Option<usize> {
     let (line, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-    let n = labels.len().max(1) as f32;
-    let w = (line.width() - 4.0 * (n - 1.0)) / n;
+    let count = labels.len().max(1) as f32;
+    let width = (line.width() - 4.0 * (count - 1.0)) / count;
     let mut hit = None;
     for (i, label) in labels.iter().enumerate() {
         let sel = i == on;
         let ink = if sel { pal.bg } else { pal.fg.gamma_multiply(0.8) };
-        let left = line.left() + i as f32 * (w + 4.0);
-        let rect = Rect::from_min_size(Pos2::new(left, line.top()), vec2(w, line.height()));
-        let r = ui.interact(rect, resp.id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        let fill = match (sel, r.hovered()) {
+        let left = line.left() + i as f32 * (width + 4.0);
+        let rect = Rect::from_min_size(Pos2::new(left, line.top()), vec2(width, line.height()));
+        let response = ui.interact(rect, resp.id.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let fill = match (sel, response.hovered()) {
             (true, _) => pal.accent,
             (false, true) => pal.accent.gamma_multiply(0.25),
             (false, false) => pal.bg.lerp_to_gamma(pal.fg, 0.1),
         };
         ui.painter().rect_filled(rect, CORNER, fill);
-        let g = ui.painter().layout_no_wrap((*label).to_owned(), regular(font::SMALL), ink);
-        ui.painter().galley(rect.center() - g.size() / 2.0, g, ink);
-        if r.clicked() {
+        let galley = ui.painter().layout_no_wrap((*label).to_owned(), regular(font::SMALL), ink);
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, ink);
+        if response.clicked() {
             hit = Some(i);
         }
     }
@@ -374,12 +374,12 @@ const BATTERY_LOW: u8 = 20;
 
 /// Phone battery: tiered icon followed by the percentage, `danger` under [`BATTERY_LOW`].
 pub fn battery(ui: &mut Ui, pal: &Palette, percent: u8) -> Response {
-    let c = if percent < BATTERY_LOW { pal.danger } else { pal.muted() };
-    let text = ui.painter().layout_no_wrap(format!("{percent}%"), regular(font::BODY), c);
+    let color = if percent < BATTERY_LOW { pal.danger } else { pal.muted() };
+    let text = ui.painter().layout_no_wrap(format!("{percent}%"), regular(font::BODY), color);
     let (rect, resp) = ui.allocate_exact_size(vec2(font::ICON + 4.0 + text.size().x, 30.0), Sense::hover());
     let y = rect.center().y;
-    paint_icon(ui, Icon::battery(percent), Pos2::new(rect.left() + font::ICON / 2.0, y), font::ICON, c);
-    ui.painter().galley(Pos2::new(rect.left() + font::ICON + 4.0, y - text.size().y / 2.0), text, c);
+    paint_icon(ui, Icon::battery(percent), Pos2::new(rect.left() + font::ICON / 2.0, y), font::ICON, color);
+    ui.painter().galley(Pos2::new(rect.left() + font::ICON + 4.0, y - text.size().y / 2.0), text, color);
     resp
 }
 
@@ -389,15 +389,15 @@ pub fn status_dot(ui: &mut Ui, pal: &Palette, icon: Icon, state: Link) -> Respon
     let (rect, resp) = ui.allocate_exact_size(vec2(font::ICON + 8.0 + 16.0, 30.0), Sense::hover());
     let y = rect.center().y;
     paint_icon(ui, icon, Pos2::new(rect.left() + font::ICON / 2.0, y), font::ICON, pal.muted());
-    let c = Pos2::new(rect.right() - 8.0, y);
+    let center = Pos2::new(rect.right() - 8.0, y);
     let dot = match state {
         Link::Off => pal.dim(0.25),
         Link::Pending => pal.accent2,
         Link::On => pal.accent,
     };
     if state == Link::On {
-        ui.painter().circle_filled(c, 8.0, pal.accent.gamma_multiply(0.22));
+        ui.painter().circle_filled(center, 8.0, pal.accent.gamma_multiply(0.22));
     }
-    ui.painter().circle_filled(c, 4.5, dot);
+    ui.painter().circle_filled(center, 4.5, dot);
     resp
 }

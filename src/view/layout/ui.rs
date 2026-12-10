@@ -22,30 +22,30 @@ use crate::view::theme::icons::Icon;
 use crate::view::theme::{self, Palette, size};
 use crate::view::widget::emoji::Emojis;
 use crate::view::widget::preview::Previews;
-use crate::view::widget::{self as w, right_of};
+use crate::view::widget::{self, right_of};
 
 use super::hyprland::raise_hyprland;
 
 /// Link status dots (HFP calls, MAP messages, PBAP contacts), shared by the header and the wizard.
 pub(crate) struct LinkDots {
-    pub(crate) hfp: w::Link,
-    pub(crate) map: w::Link,
-    pub(crate) pbap: w::Link,
+    pub(crate) hfp: widget::Link,
+    pub(crate) map: widget::Link,
+    pub(crate) pbap: widget::Link,
 }
 
 impl LinkDots {
     pub(crate) fn of(st: &State) -> Self {
         let hfp = match (st.hfp_up, st.slc) {
-            (true, true) => w::Link::On,
-            (true, false) => w::Link::Pending,
-            _ => w::Link::Off,
+            (true, true) => widget::Link::On,
+            (true, false) => widget::Link::Pending,
+            _ => widget::Link::Off,
         };
-        let map = if st.map_up { w::Link::On } else { w::Link::Off };
+        let map = if st.map_up { widget::Link::On } else { widget::Link::Off };
         // A failed sync (refused on the iPhone) is off even if older contacts remain shown.
         let pbap = match st.pbap {
-            Some(true) if st.map_up || st.hfp_up => w::Link::On,
-            None if st.map_up => w::Link::Pending,
-            _ => w::Link::Off,
+            Some(true) if st.map_up || st.hfp_up => widget::Link::On,
+            None if st.map_up => widget::Link::Pending,
+            _ => widget::Link::Off,
         };
         Self { hfp, map, pbap }
     }
@@ -62,7 +62,7 @@ enum Lang {
 
 impl Lang {
     fn is(&self, code: Option<&str>) -> bool {
-        matches!(self, Lang::Set(l) if l.as_deref() == code)
+        matches!(self, Lang::Set(language) if language.as_deref() == code)
     }
 }
 
@@ -116,9 +116,9 @@ impl App {
     /// Local validation (immediate feedback), then sent to the daemon which revalidates.
     fn submit(&mut self, cmd: Cmd) -> bool {
         if let Cmd::Send { to, text } = &cmd
-            && let Err(e) = validate_send(to, text)
+            && let Err(error) = validate_send(to, text)
         {
-            self.state.error = Some(e.to_string());
+            self.state.error = Some(error.to_string());
             return false;
         }
         match &self.tx {
@@ -130,8 +130,8 @@ impl App {
         }
     }
 
-    fn on_link(&mut self, l: Link) {
-        match l {
+    fn on_link(&mut self, link: Link) {
+        match link {
             // The daemon snapshot follows: start again from an empty state.
             Link::Up => {
                 self.state = State::default();
@@ -149,29 +149,29 @@ impl App {
                 self.exporting = None;
             }
             // Notifications are the daemon's business: effects ignored (export aside, below).
-            Link::Event(o) if matches!(*o, Out::Open { .. }) => {
-                if let Out::Open { number } = *o {
-                    if let Some(n) = number {
-                        self.open_number(n);
+            Link::Event(event) if matches!(*event, Out::Open { .. }) => {
+                if let Out::Open { number } = *event {
+                    if let Some(number) = number {
+                        self.open_number(number);
                     }
                     self.raise = true;
                 }
             }
-            Link::Event(o) => {
+            Link::Event(event) => {
                 // Except the export result, asked by this window: notified from here, off the UI thread.
-                for fx in self.state.apply(*o) {
-                    if let Effect::Exported(r) = fx {
+                for fx in self.state.apply(*event) {
+                    if let Effect::Exported(result) = fx {
                         self.exporting = None;
-                        std::thread::spawn(move || notify::exported(&r));
+                        std::thread::spawn(move || notify::exported(&result));
                     }
                 }
                 self.follow_device();
                 // Language changed by the daemon: GUI texts reloaded immediately.
-                if let Some(p) = &self.state.settings
-                    && !self.lang.is(p.settings.lang.as_deref())
+                if let Some(settings) = &self.state.settings
+                    && !self.lang.is(settings.settings.lang.as_deref())
                 {
-                    crate::core::i18n::set_lang(p.settings.lang.as_deref());
-                    self.lang = Lang::Set(p.settings.lang.clone());
+                    crate::core::i18n::set_lang(settings.settings.lang.as_deref());
+                    self.lang = Lang::Set(settings.settings.lang.clone());
                 }
             }
         }
@@ -179,8 +179,8 @@ impl App {
 
     fn send_draft(&mut self) {
         let to = match &self.target {
-            Target::Conv(k) => match self.state.conv(k) {
-                Some(c) => c.number.clone(),
+            Target::Conv(key) => match self.state.conv(key) {
+                Some(conversation) => conversation.number.clone(),
                 None => return,
             },
             // Contact number ("+33 6 12…"): separators removed for sending.
@@ -211,51 +211,51 @@ impl App {
     fn header(&mut self, ui: &mut egui::Ui) {
         let pal = self.pal;
         let LinkDots { hfp, map, pbap } = LinkDots::of(&self.state);
-        let rect = w::header(ui, &pal, Icon::Message, "MESSAGES");
+        let rect = widget::header(ui, &pal, Icon::Message, "MESSAGES");
         right_of(ui, rect.shrink2(egui::vec2(size::EDGE, 0.0)), |ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
             // Right to left: battery in the corner, set apart from the link dots.
-            if let Some(p) = self.state.battery {
-                w::battery(ui, &pal, p).on_hover_text(t!("iPhone battery"));
+            if let Some(percent) = self.state.battery {
+                widget::battery(ui, &pal, percent).on_hover_text(t!("iPhone battery"));
                 ui.add_space(24.0);
             }
-            w::status_dot(ui, &pal, Icon::Phone, hfp)
+            widget::status_dot(ui, &pal, Icon::Phone, hfp)
                 .on_hover_text(t!("HFP (Hands-Free Profile): calls and call audio. Lit with a halo: ready; lit without a halo: connecting; dim: not connected."));
-            w::status_dot(ui, &pal, Icon::MessageText, map)
+            widget::status_dot(ui, &pal, Icon::MessageText, map)
                 .on_hover_text(t!("MAP (Message Access Profile): reading and sending texts. Lit with a halo: connected; dim: not connected."));
             let pbap_tip = t!("PBAP (Phone Book Access Profile): contact names, synced every hour, on reconnection and when the number of contacts changes. Lit with a halo: last sync succeeded; lit without a halo: last sync failed (allow Sync Contacts on the iPhone); dim: not synced yet.");
-            w::status_dot(ui, &pal, Icon::Contacts, pbap).on_hover_text(pbap_tip);
+            widget::status_dot(ui, &pal, Icon::Contacts, pbap).on_hover_text(pbap_tip);
         });
     }
 
     /// Device switched (daemon restarted on another one): open thread and list reset. Without a
     /// device, the wizard opens; it cannot be closed until one is configured.
     fn follow_device(&mut self) {
-        let Some(p) = &self.state.settings else { return };
-        if p.device.is_none() && self.setup.is_none() {
+        let Some(settings) = &self.state.settings else { return };
+        if settings.device.is_none() && self.setup.is_none() {
             self.prefs = None;
             self.setup = Some(Wizard::default());
         }
-        if self.device != p.device {
-            self.device.clone_from(&p.device);
+        if self.device != settings.device {
+            self.device.clone_from(&settings.device);
             self.target = Target::None;
             self.list = ConvList::default();
             self.composer = Composer::default();
         }
         if self.device.is_some()
-            && let Some(n) = self.pending_open.take()
+            && let Some(number) = self.pending_open.take()
         {
-            self.open_number(n);
+            self.open_number(number);
         }
     }
 
     /// Closes the wizard, unless no device is configured; `true` if it is closed.
     fn close_setup(&mut self) -> bool {
         if self.device.is_some()
-            && let Some(s) = self.setup.take()
+            && let Some(setup) = self.setup.take()
         {
-            for c in s.leave(&self.state) {
-                self.submit(c);
+            for command in setup.leave(&self.state) {
+                self.submit(command);
             }
         }
         self.setup.is_none()
@@ -263,9 +263,9 @@ impl App {
 
     /// No field keeps focus (arrows for the side view).
     fn release_focus(ctx: &egui::Context) {
-        ctx.memory_mut(|m| {
-            if let Some(id) = m.focused() {
-                m.surrender_focus(id);
+        ctx.memory_mut(|message| {
+            if let Some(id) = message.focused() {
+                message.surrender_focus(id);
             }
         });
     }
@@ -278,21 +278,21 @@ impl App {
     /// Left column: conversations, and Settings at the bottom (rule then row).
     fn side(&mut self, ui: &mut egui::Ui) {
         let full = ui.max_rect();
-        let foot_h = 1.0 + w::GAP * 2.0 + size::ROW_H;
+        let foot_h = 1.0 + widget::GAP * 2.0 + size::ROW_H;
         let (top, foot) = full.split_top_bottom_at_y(full.bottom() - foot_h);
         let pal = self.pal;
         let keys = !self.side_view();
         let acts = ui.scope_builder(egui::UiBuilder::new().max_rect(top), |ui| self.list.show(ui, &pal, &mut self.emojis, &self.state, &self.target, keys)).inner;
-        for a in acts {
-            match a {
+        for action in acts {
+            match action {
                 ListAction::Delete(key) => self.delete_conv(key),
                 ListAction::DeleteCalls(key) => self.delete_calls(&key),
                 // Shown once the daemon has recorded it (`Out::Conv`).
                 ListAction::Flags(key, flags) => {
                     self.submit(Cmd::ConvFlags { key, flags });
                 }
-                ListAction::Open(t) => self.open(t),
-                ListAction::Search(q) => self.state.search_all(&q),
+                ListAction::Open(target) => self.open(target),
+                ListAction::Search(query) => self.state.search_all(&query),
                 ListAction::More => self.state.more_hits(),
                 ListAction::Jump(hit) => {
                     self.open(Target::Conv(hit.key.clone()));
@@ -303,10 +303,10 @@ impl App {
         let open = self.prefs.is_some();
         let clicked = ui
             .scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| {
-                w::rule(ui, &pal);
-                ui.add_space(w::GAP * 2.0);
-                let r = w::Row { icon: Some(Icon::Cog), label: t!("Settings"), sub: None, hint: "Ctrl+,", badge: 0, selected: open, strong: open };
-                w::row(ui, &pal, &r).clicked()
+                widget::rule(ui, &pal);
+                ui.add_space(widget::GAP * 2.0);
+                let row = widget::Row { icon: Some(Icon::Cog), label: t!("Settings"), sub: None, hint: "Ctrl+,", badge: 0, selected: open, strong: open };
+                widget::row(ui, &pal, &row).clicked()
             })
             .inner;
         if clicked {
@@ -335,8 +335,8 @@ impl App {
 
     /// Daemon information (reconnection, purge): text in `fg`, like the error banner.
     fn info_banner(&mut self, ui: &mut egui::Ui) {
-        if let Some(m) = &self.state.info
-            && w::banner(ui, &self.pal, Icon::Info, m, self.pal.fg)
+        if let Some(message) = &self.state.info
+            && widget::banner(ui, &self.pal, Icon::Info, message, self.pal.fg)
         {
             self.state.info = None;
         }
@@ -344,8 +344,8 @@ impl App {
 
     /// Error (daemon stopped, link, send refused): text in danger, like `wifi_error`, and its cross.
     fn error_banner(&mut self, ui: &mut egui::Ui) {
-        if let Some(e) = &self.state.error
-            && w::banner(ui, &self.pal, Icon::Alert, e, self.pal.danger)
+        if let Some(error) = &self.state.error
+            && widget::banner(ui, &self.pal, Icon::Alert, error, self.pal.danger)
         {
             self.state.error = None;
         }
@@ -353,27 +353,27 @@ impl App {
 
     /// Call banner: call card, buttons 120 × 26 at 10 from the edge.
     fn call_banner(&mut self, ui: &mut egui::Ui) {
-        let c = &self.state.call;
-        let what = match c.phase {
+        let call = &self.state.call;
+        let what = match call.phase {
             Phase::Incoming => t!("Incoming call"),
             Phase::Outgoing => t!("Outgoing call"),
             Phase::Active => t!("In call"),
             Phase::Idle => return,
         };
-        let who = c.caller("  ·  ");
-        let incoming = c.phase == Phase::Incoming;
+        let who = call.caller("  ·  ");
+        let incoming = call.phase == Phase::Incoming;
         // Mobile caller: "Quick reply" declines and opens the conversation with its chips.
-        let sms_to = if incoming { c.sms_number(self.state.home()) } else { None };
+        let sms_to = if incoming { call.sms_number(self.state.home()) } else { None };
         let pal = self.pal;
-        let rect = w::call_card(ui, &pal, Icon::Phone, pal.accent, &who, what, pal.muted());
+        let rect = widget::call_card(ui, &pal, Icon::Phone, pal.accent, &who, what, pal.muted());
         let (mut answer, mut hangup, mut quick) = (false, false, false);
         right_of(ui, rect.shrink2(egui::vec2(10.0, 0.0)), |ui| {
-            hangup = w::button(ui, &pal, t!("HANG UP"), w::Tone::Danger).clicked();
+            hangup = widget::button(ui, &pal, t!("HANG UP"), widget::Tone::Danger).clicked();
             if sms_to.is_some() {
-                quick = w::button(ui, &pal, t!("QUICK REPLY"), w::Tone::Neutral).clicked();
+                quick = widget::button(ui, &pal, t!("QUICK REPLY"), widget::Tone::Neutral).clicked();
             }
             if incoming {
-                answer = w::button(ui, &pal, t!("ANSWER"), w::Tone::Accent).clicked();
+                answer = widget::button(ui, &pal, t!("ANSWER"), widget::Tone::Accent).clicked();
             }
         });
         if hangup {
@@ -390,7 +390,7 @@ impl App {
 
     /// Deletes a conversation (locally then on the daemon side); if open, the thread empties.
     fn delete_conv(&mut self, key: String) {
-        if matches!(&self.target, Target::Conv(k) if *k == key) {
+        if matches!(&self.target, Target::Conv(target_key) if *target_key == key) {
             self.target = Target::None;
         }
         self.state.delete(&key, None);
@@ -400,56 +400,56 @@ impl App {
     /// Deletes the calls of a conversation one by one (the protocol deletes an item or everything);
     /// the conversation goes if it had no SMS.
     fn delete_calls(&mut self, key: &str) {
-        let items: Vec<_> = self.state.conv(key).map(|c| c.msgs.iter().filter(|m| m.call.is_some()).map(Msg::item).collect()).unwrap_or_default();
+        let items: Vec<_> = self.state.conv(key).map(|conversation| conversation.msgs.iter().filter(|message| message.call.is_some()).map(Msg::item).collect()).unwrap_or_default();
         for item in items {
             self.state.delete(key, Some(&item));
             self.submit(Cmd::Delete { key: key.to_owned(), item: Some(item) });
         }
-        if self.state.conv(key).is_none_or(|c| c.last_call().is_none()) && matches!(&self.target, Target::Conv(k) if k == key) {
+        if self.state.conv(key).is_none_or(|conversation| conversation.last_call().is_none()) && matches!(&self.target, Target::Conv(target_key) if target_key == key) {
             self.target = Target::None;
         }
     }
 
     /// Opens a target chosen from the list: closes Settings, focus on the input.
-    fn open(&mut self, t: Target) {
+    fn open(&mut self, target: Target) {
         if !self.close_setup() {
             return;
         }
         self.prefs = None;
-        self.list.opened(&t);
+        self.list.opened(&target);
         self.composer.focus = true;
         self.quick = false;
-        self.target = t;
+        self.target = target;
     }
 
     /// SMS conversation with `number` (from the daemon or `--open`): the existing one, otherwise the contact
     /// (switched to the conversation by [`Self::thread`] once the history holds it).
     fn open_number(&mut self, number: String) {
         let key = self.state.key(&number);
-        let t = if self.state.conv(&key).is_some() {
+        let target = if self.state.conv(&key).is_some() {
             Target::Conv(key)
         } else {
             Target::Contact { name: self.state.name_of(&number).unwrap_or_default(), number }
         };
         self.list.tab = Tab::Sms;
-        self.open(t);
+        self.open(target);
         self.quick = true;
     }
 
     fn compose(&mut self, ui: &mut egui::Ui) {
         if self.quick
-            && let Some(p) = &self.state.settings
-            && !p.settings.quick_replies.is_empty()
+            && let Some(settings) = &self.state.settings
+            && !settings.settings.quick_replies.is_empty()
         {
             ui.horizontal_wrapped(|ui| {
-                for r in &p.settings.quick_replies {
+                for reply in &settings.settings.quick_replies {
                     // Fills the input only: the text is read again before Enter. The chips stay until it is sent.
-                    if w::button(ui, &self.pal, &ellipsis(r, CHIP_CHARS), w::Tone::Accent).on_hover_text(r).clicked() {
-                        self.composer.draft.clone_from(r);
+                    if widget::button(ui, &self.pal, &ellipsis(reply, CHIP_CHARS), widget::Tone::Accent).on_hover_text(reply).clicked() {
+                        self.composer.draft.clone_from(reply);
                         self.composer.focus = true;
                     }
                 }
-                if w::icon_button(ui, &self.pal, Icon::Close).on_hover_text(t!("Dismiss")).clicked() {
+                if widget::icon_button(ui, &self.pal, Icon::Close).on_hover_text(t!("Dismiss")).clicked() {
                     (self.composer.focus, self.quick) = (true, false);
                 }
             });
@@ -487,27 +487,27 @@ impl App {
             self.submit(Cmd::MarkRead { key: key.clone(), until });
         }
         // No message yet: a new conversation stays empty until its first one.
-        let Some(c) = self.state.conv(&key) else {
+        let Some(conversation) = self.state.conv(&key) else {
             if self.state.loading(&key) {
-                w::hint(ui, &pal, t!("Loading…"));
+                widget::hint(ui, &pal, t!("Loading…"));
             }
             return;
         };
-        let previews = self.state.settings.as_ref().is_some_and(|p| p.settings.link_previews).then_some(&mut self.previews);
+        let previews = self.state.settings.as_ref().is_some_and(|settings| settings.settings.link_previews).then_some(&mut self.previews);
         let view = thread::View { rev: self.state.rev(), calls_only: calls, older: self.state.has_older(&key), focus: self.state.focus.as_ref() };
-        let acts = thread::conv(ui, &pal, &mut self.emojis, previews, c, &view);
-        let number = c.number.clone();
+        let acts = thread::conv(ui, &pal, &mut self.emojis, previews, conversation, &view);
+        let number = conversation.number.clone();
         self.apply(&key, &number, acts);
     }
 
     /// Actions requested from the bubbles of thread `key` (correspondent `number`).
     fn apply(&mut self, key: &str, number: &str, acts: Vec<ThreadAction>) {
-        for a in acts {
-            match a {
+        for action in acts {
+            match action {
                 ThreadAction::Resend(text) => drop(self.send(number, &text)),
                 ThreadAction::React(emoji, text) => {
-                    if let Some(t) = tapback::format(emoji, &text) {
-                        self.send(number, &t);
+                    if let Some(target) = tapback::format(emoji, &text) {
+                        self.send(number, &target);
                     }
                 }
                 ThreadAction::Delete(item) => {
@@ -525,8 +525,8 @@ impl App {
 
     /// Sends the commands queued by the state (history search, older pages).
     fn flush(&mut self) {
-        for c in self.state.take_cmds() {
-            self.submit(c);
+        for command in self.state.take_cmds() {
+            self.submit(command);
         }
     }
 
@@ -537,10 +537,10 @@ impl App {
         } else if !self.state.call.is_idle() {
             Some(t!("cannot call: a call is already in progress").to_owned())
         } else {
-            dial_number(number).err().map(|e| e.to_string())
+            dial_number(number).err().map(|error| error.to_string())
         };
         match err {
-            Some(e) => self.state.error = Some(e),
+            Some(error) => self.state.error = Some(error),
             None => drop(self.submit(Cmd::Dial { number: number.to_owned() })),
         }
     }
@@ -548,8 +548,8 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        while let Ok(l) = self.events.try_recv() {
-            self.on_link(l);
+        while let Ok(link) = self.events.try_recv() {
+            self.on_link(link);
         }
         if self.state.expire_pending(false) {
             // Send bar animation.
@@ -558,19 +558,19 @@ impl eframe::App for App {
         if let Some(wait) = self.state.expire_reads(std::time::Instant::now()) {
             ctx.request_repaint_after(wait);
         }
-        if let Some(p) = self.colors.poll(ctx) {
-            self.pal = p;
+        if let Some(palette) = self.colors.poll(ctx) {
+            self.pal = palette;
         }
         if std::mem::take(&mut self.raise) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             raise_hyprland();
         }
         // Zoom set on change only: egui's Ctrl+/- stays usable between two settings.
-        if let Some(z) = self.state.settings.as_ref().map(|p| p.settings.text_size)
-            && self.text_size != Some(z)
+        if let Some(size) = self.state.settings.as_ref().map(|settings| settings.settings.text_size)
+            && self.text_size != Some(size)
         {
-            self.text_size = Some(z);
-            ctx.set_zoom_factor(z.zoom());
+            self.text_size = Some(size);
+            ctx.set_zoom_factor(size.zoom());
         }
         self.flush();
     }
@@ -590,41 +590,41 @@ impl eframe::App for App {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma)) {
             self.toggle_prefs(ui.ctx());
         }
-        let side = |l: i8, r: i8, t: i8, b: i8| Frame::new().fill(pal.bg).inner_margin(Margin { left: l, right: r, top: t, bottom: b });
-        let p = w::PAD;
-        Panel::top("head").frame(side(p, p, 2, 2)).show(ui, |ui| self.header(ui));
+        let side = |left: i8, right: i8, top: i8, bottom: i8| Frame::new().fill(pal.bg).inner_margin(Margin { left, right, top, bottom });
+        let padding = widget::PAD;
+        Panel::top("head").frame(side(padding, padding, 2, 2)).show(ui, |ui| self.header(ui));
         if self.state.error.is_some() || self.state.info.is_some() || !self.state.call.is_idle() {
-            Panel::top("alerts").show_separator_line(false).frame(side(p, p, w::TOP, 0)).show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = w::GAP;
+            Panel::top("alerts").show_separator_line(false).frame(side(padding, padding, widget::TOP, 0)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = widget::GAP;
                 self.call_banner(ui);
                 self.error_banner(ui);
                 self.info_banner(ui);
             });
         }
-        Panel::left("convs").resizable(false).exact_size(340.0).frame(side(p, p, w::TOP, w::TOP)).show(ui, |ui| self.side(ui));
+        Panel::left("convs").resizable(false).exact_size(340.0).frame(side(padding, padding, widget::TOP, widget::TOP)).show(ui, |ui| self.side(ui));
         // Calls tab: calling only, from the thread header.
         if self.target != Target::None && !self.side_view() && self.list.tab == Tab::Sms {
-            Panel::bottom("compose").frame(side(p, p, w::TOP, w::TOP)).show(ui, |ui| self.compose(ui));
+            Panel::bottom("compose").frame(side(padding, padding, widget::TOP, widget::TOP)).show(ui, |ui| self.compose(ui));
         }
-        CentralPanel::default_margins().frame(side(p, p, 0, 4)).show(ui, |ui| {
-            if let Some(s) = self.setup.as_mut() {
-                let (cmds, close) = s.show(ui, &pal, &self.state);
-                for c in cmds {
-                    self.state.pairing.sent(&c);
-                    self.submit(c);
+        CentralPanel::default_margins().frame(side(padding, padding, 0, 4)).show(ui, |ui| {
+            if let Some(setup) = self.setup.as_mut() {
+                let (cmds, close) = setup.show(ui, &pal, &self.state);
+                for command in cmds {
+                    self.state.pairing.sent(&command);
+                    self.submit(command);
                 }
                 if close && self.close_setup() {
                     self.focus_target();
                 }
-            } else if let Some(v) = self.prefs.as_mut() {
+            } else if let Some(preferences) = self.prefs.as_mut() {
                 let links = (self.state.map_up, self.state.hfp_up && self.state.slc, self.state.pbap == Some(true));
-                let (cmds, nav) = v.show(ui, &pal, self.state.settings.as_ref(), links);
-                for c in cmds {
-                    let export = matches!(c, Cmd::Export { .. });
-                    if export && self.exporting.is_some_and(|t| t.elapsed() < EXPORT_WAIT) {
+                let (cmds, nav) = preferences.show(ui, &pal, self.state.settings.as_ref(), links);
+                for command in cmds {
+                    let export = matches!(command, Cmd::Export { .. });
+                    if export && self.exporting.is_some_and(|started| started.elapsed() < EXPORT_WAIT) {
                         continue;
                     }
-                    if self.submit(c) && export {
+                    if self.submit(command) && export {
                         self.exporting = Some(std::time::Instant::now());
                     }
                 }
@@ -655,10 +655,10 @@ const EXPORT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// Characters of a quick reply shown on its chip (the full text on hover).
 const CHIP_CHARS: usize = 32;
 
-fn ellipsis(s: &str, max: usize) -> String {
-    match s.char_indices().nth(max) {
-        Some(_) => format!("{}…", s.chars().take(max).collect::<String>().trim_end()),
-        None => s.to_owned(),
+fn ellipsis(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some(_) => format!("{}…", text.chars().take(max).collect::<String>().trim_end()),
+        None => text.to_owned(),
     }
 }
 

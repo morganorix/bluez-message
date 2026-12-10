@@ -8,7 +8,7 @@ use crate::model::state::State;
 use crate::t;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{Palette, font, size};
-use crate::view::widget as w;
+use crate::view::widget;
 use eframe::egui::{self, ScrollArea};
 
 use crate::view::layout::LinkDots;
@@ -32,11 +32,11 @@ pub struct Wizard {
 impl Wizard {
     /// Rendering; returns the commands to send to the daemon and `true` if the wizard must close.
     pub fn show(&mut self, ui: &mut egui::Ui, pal: &Palette, st: &State) -> (Vec<Cmd>, bool) {
-        let device = st.settings.as_ref().and_then(|p| p.device.as_ref());
-        let rect = w::header_with(ui, pal, Icon::Bluetooth, t!("SETUP"), 60.0);
+        let device = st.settings.as_ref().and_then(|settings| settings.device.as_ref());
+        let rect = widget::header_with(ui, pal, Icon::Bluetooth, t!("SETUP"), 60.0);
         // Without a configured device, there is nothing to go back to.
-        let mut close = device.is_some() && w::header_button(ui, pal, rect, Icon::Close).on_hover_text(t!("Close")).clicked();
-        w::rule(ui, pal);
+        let mut close = device.is_some() && widget::header_button(ui, pal, rect, Icon::Close).on_hover_text(t!("Close")).clicked();
+        widget::rule(ui, pal);
         ui.add_space(12.0);
         let mut cmds = vec![];
         let title = match self.step {
@@ -45,36 +45,36 @@ impl Wizard {
             2 => t!("iPhone settings"),
             _ => t!("Done"),
         };
-        ui.label(w::text(format!("{} · {title}", t!("Step {0}/{1}", self.step + 1, STEPS)), font::SMALL, pal.muted()));
-        ui.add_space(w::GAP * 2.0);
-        let nav_h = size::BUTTON_H + w::GAP * 4.0;
+        ui.label(widget::text(format!("{} · {title}", t!("Step {0}/{1}", self.step + 1, STEPS)), font::SMALL, pal.muted()));
+        ui.add_space(widget::GAP * 2.0);
+        let nav_h = size::BUTTON_H + widget::GAP * 4.0;
         let ready = ScrollArea::vertical()
             .auto_shrink([false, false])
             .max_height((ui.available_height() - nav_h).max(0.0))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = w::ROW_GAP;
+                ui.spacing_mut().item_spacing.y = widget::ROW_GAP;
                 match self.step {
                     0 => adapter(ui, pal, st, &mut cmds),
                     1 => self.device(ui, pal, st, device, &mut cmds),
                     2 => iphone(ui, pal, st),
                     // Until the restarted daemon reports the device, closing would be refused.
                     _ if device.is_none() => {
-                        w::hint(ui, pal, t!("Waiting for the daemon…"));
+                        widget::hint(ui, pal, t!("Waiting for the daemon…"));
                         false
                     }
                     _ => {
-                        w::hint(ui, pal, t!("Messages and calls of the iPhone now go through this PC."));
+                        widget::hint(ui, pal, t!("Messages and calls of the iPhone now go through this PC."));
                         true
                     }
                 }
             })
             .inner;
-        ui.add_space(w::GAP * 2.0);
+        ui.add_space(widget::GAP * 2.0);
         let (back, next) = ui
             .horizontal(|ui| {
-                let back = self.step > 0 && w::button(ui, pal, t!("BACK"), w::Tone::Neutral).clicked();
+                let back = self.step > 0 && widget::button(ui, pal, t!("BACK"), widget::Tone::Neutral).clicked();
                 let label = if self.step + 1 == STEPS { t!("FINISH") } else { t!("NEXT") };
-                let next = ui.add_enabled_ui(ready, |ui| w::button(ui, pal, label, w::Tone::Accent)).inner.clicked();
+                let next = ui.add_enabled_ui(ready, |ui| widget::button(ui, pal, label, widget::Tone::Accent)).inner.clicked();
                 (back, next)
             })
             .inner;
@@ -86,12 +86,12 @@ impl Wizard {
             self.step -= 1;
         } else if next {
             if self.step == 1
-                && let Some(a) = &self.chosen
-                && device != Some(a)
+                && let Some(address) = &self.chosen
+                && device != Some(address)
             {
                 // The daemon stores the device and restarts: the wizard waits for it at step 3. The
                 // choice is kept (Back shows it); sending it again for the same device is a no-op.
-                cmds.push(Cmd::SetDevice { addr: a.clone() });
+                cmds.push(Cmd::SetDevice { addr: address.clone() });
             }
             if self.step + 1 == STEPS {
                 close = true;
@@ -118,81 +118,81 @@ impl Wizard {
 
     /// Step 2: paired devices, search and pairing, typed address. Ready once a device is chosen.
     fn device(&mut self, ui: &mut egui::Ui, pal: &Palette, st: &State, device: Option<&BtAddr>, cmds: &mut Vec<Cmd>) -> bool {
-        let p = &st.pairing;
+        let pairing = &st.pairing;
         // Pairing requested from here and successful: that device is chosen.
-        if let (Some(a), Some((b, Ok(())))) = (&self.asked, &p.paired)
-            && a == b
+        if let (Some(address), Some((paired_address, Ok(())))) = (&self.asked, &pairing.paired)
+            && address == paired_address
         {
             self.chosen = self.asked.take();
         }
         let chosen = self.chosen.clone().or_else(|| device.cloned());
         section(ui, pal, t!("Paired devices"));
-        let devices = st.settings.as_ref().map_or(&[][..], |s| &s.devices);
+        let devices = st.settings.as_ref().map_or(&[][..], |settings| &settings.devices);
         // Chosen but in no list yet (just paired, typed by hand): shown so the choice is visible.
-        let listed = |a: &BtAddr| devices.iter().any(|d| d.addr == *a) || p.found.iter().any(|n| n.addr == *a && !n.paired);
-        let extra = chosen.as_ref().filter(|a| !listed(a));
+        let listed = |address: &BtAddr| devices.iter().any(|device| device.addr == *address) || pairing.found.iter().any(|found| found.addr == *address && !found.paired);
+        let extra = chosen.as_ref().filter(|address| !listed(address));
         if devices.is_empty() && extra.is_none() {
-            w::hint(ui, pal, t!("No paired device"));
+            widget::hint(ui, pal, t!("No paired device"));
         }
-        if let Some(a) = extra {
-            let name = p.found.iter().find(|n| n.addr == *a).map_or(a.as_str(), |n| n.name.as_str());
-            w::row(ui, pal, &row(name, "", true));
+        if let Some(address) = extra {
+            let name = pairing.found.iter().find(|found| found.addr == *address).map_or(address.as_str(), |found| found.name.as_str());
+            widget::row(ui, pal, &row(name, "", true));
         }
-        for d in devices {
-            let hint = if d.connected { t!("connected") } else { "" };
-            if w::row(ui, pal, &row(&d.name, hint, chosen.as_ref() == Some(&d.addr))).clicked() {
-                self.chosen = Some(d.addr.clone());
+        for device in devices {
+            let hint = if device.connected { t!("connected") } else { "" };
+            if widget::row(ui, pal, &row(&device.name, hint, chosen.as_ref() == Some(&device.addr))).clicked() {
+                self.chosen = Some(device.addr.clone());
             }
         }
 
         // Removes the pairing from BlueZ too (the phone's own "forget" leaves a stale key on this side).
-        if let Some(a) = chosen.as_ref().filter(|a| device != Some(*a) && devices.iter().any(|d| d.addr == **a))
-            && w::button(ui, pal, t!("UNPAIR"), w::Tone::Danger).clicked()
+        if let Some(address) = chosen.as_ref().filter(|address| device != Some(*address) && devices.iter().any(|device| device.addr == **address))
+            && widget::button(ui, pal, t!("UNPAIR"), widget::Tone::Danger).clicked()
         {
-            cmds.push(Cmd::Forget { addr: a.clone() });
+            cmds.push(Cmd::Forget { addr: address.clone() });
             self.chosen = None;
         }
 
         section(ui, pal, t!("Nearby devices"));
-        let searching = p.adapter.is_some_and(|a| a.discovering);
+        let searching = pairing.adapter.is_some_and(|adapter| adapter.discovering);
         ui.horizontal(|ui| {
             let label = if searching { t!("STOP") } else { t!("SEARCH") };
-            if w::button(ui, pal, label, w::Tone::Accent).clicked() {
+            if widget::button(ui, pal, label, widget::Tone::Accent).clicked() {
                 cmds.push(Cmd::Discover { on: !searching });
             }
             if searching {
-                w::hint(ui, pal, t!("Searching… Make the iPhone visible: Settings > Bluetooth."));
+                widget::hint(ui, pal, t!("Searching… Make the iPhone visible: Settings > Bluetooth."));
             }
         });
-        if let Some((addr, passkey)) = &p.confirm {
-            ui.add_space(w::GAP);
-            let name = p.found.iter().find(|n| n.addr == *addr).map_or(addr.as_str(), |n| n.name.as_str());
-            ui.label(w::text(t!("Does {0} show {1}?", name, format!("{passkey:06}")), font::LABEL, pal.fg));
+        if let Some((addr, passkey)) = &pairing.confirm {
+            ui.add_space(widget::GAP);
+            let name = pairing.found.iter().find(|found| found.addr == *addr).map_or(addr.as_str(), |found| found.name.as_str());
+            ui.label(widget::text(t!("Does {0} show {1}?", name, format!("{passkey:06}")), font::LABEL, pal.fg));
             ui.horizontal(|ui| {
-                if w::button(ui, pal, t!("YES"), w::Tone::Accent).clicked() {
+                if widget::button(ui, pal, t!("YES"), widget::Tone::Accent).clicked() {
                     cmds.push(Cmd::Confirm { ok: true });
                 }
-                if w::button(ui, pal, t!("NO"), w::Tone::Danger).clicked() {
+                if widget::button(ui, pal, t!("NO"), widget::Tone::Danger).clicked() {
                     cmds.push(Cmd::Confirm { ok: false });
                 }
             });
-        } else if let (Some(a), Some((b, Err(e)))) = (&self.asked, &p.paired)
-            && a == b
+        } else if let (Some(address), Some((paired_address, Err(error)))) = (&self.asked, &pairing.paired)
+            && address == paired_address
         {
-            ui.label(w::text(t!("Pairing failed: {0}", e), font::BODY, pal.danger));
+            ui.label(widget::text(t!("Pairing failed: {0}", error), font::BODY, pal.danger));
         }
         // Not paired yet, phones first.
-        let mut near: Vec<_> = p.found.iter().filter(|n| !n.paired).collect();
-        near.sort_by_key(|n| !n.phone);
+        let mut near: Vec<_> = pairing.found.iter().filter(|found| !found.paired).collect();
+        near.sort_by_key(|found| !found.phone);
         if searching && near.is_empty() {
-            w::hint(ui, pal, t!("No device found yet"));
+            widget::hint(ui, pal, t!("No device found yet"));
         }
-        for n in near {
-            let pending = self.asked.as_ref() == Some(&n.addr) && p.paired.as_ref().is_none_or(|(b, _)| *b != n.addr);
+        for found in near {
+            let pending = self.asked.as_ref() == Some(&found.addr) && pairing.paired.as_ref().is_none_or(|(paired_address, _)| *paired_address != found.addr);
             let hint = if pending { t!("pairing…") } else { t!("pair") };
-            if w::row(ui, pal, &row(&n.name, hint, false)).clicked() && !pending {
-                self.asked = Some(n.addr.clone());
-                cmds.push(Cmd::Pair { addr: n.addr.clone() });
+            if widget::row(ui, pal, &row(&found.name, hint, false)).clicked() && !pending {
+                self.asked = Some(found.addr.clone());
+                cmds.push(Cmd::Pair { addr: found.addr.clone() });
             }
         }
 
@@ -200,20 +200,20 @@ impl Wizard {
         ui.spacing_mut().interact_size.y = size::FIELD_H;
         ui.horizontal(|ui| {
             let wid = ui.available_width() - size::BUTTON_W - ui.spacing().item_spacing.x;
-            let r = ui.add(w::field(&mut self.manual, "00:11:22:33:44:55").desired_width(wid.max(100.0)));
-            if r.changed() {
+            let response = ui.add(widget::field(&mut self.manual, "00:11:22:33:44:55").desired_width(wid.max(100.0)));
+            if response.changed() {
                 self.bad = false;
             }
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if w::button(ui, pal, t!("USE"), w::Tone::Neutral).clicked() || enter {
+            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if widget::button(ui, pal, t!("USE"), widget::Tone::Neutral).clicked() || enter {
                 match self.manual.trim().parse::<BtAddr>() {
-                    Ok(a) => self.chosen = Some(a),
+                    Ok(address) => self.chosen = Some(address),
                     Err(_) => self.bad = true,
                 }
             }
         });
         if self.bad {
-            ui.label(w::text(t!("Invalid address"), font::BODY, pal.danger));
+            ui.label(widget::text(t!("Invalid address"), font::BODY, pal.danger));
         }
         self.chosen.is_some() || device.is_some()
     }
@@ -221,29 +221,29 @@ impl Wizard {
 
 /// Step 1: adapter present and powered.
 fn adapter(ui: &mut egui::Ui, pal: &Palette, st: &State, cmds: &mut Vec<Cmd>) -> bool {
-    let Some(a) = st.pairing.adapter else {
-        w::hint(ui, pal, t!("Waiting for the daemon…"));
+    let Some(adapter) = st.pairing.adapter else {
+        widget::hint(ui, pal, t!("Waiting for the daemon…"));
         return false;
     };
-    let (icon, label) = match (a.present, a.powered) {
+    let (icon, label) = match (adapter.present, adapter.powered) {
         (false, _) => (Icon::BluetoothOff, t!("No Bluetooth adapter found")),
         (true, false) => (Icon::BluetoothOff, t!("Adapter off")),
         (true, true) => (Icon::Bluetooth, t!("Adapter on")),
     };
-    w::row(ui, pal, &w::Row { icon: Some(icon), label, sub: None, hint: "", badge: 0, selected: false, strong: a.powered });
-    if a.present && !a.powered {
-        ui.add_space(w::GAP);
-        if w::button(ui, pal, t!("TURN ON"), w::Tone::Accent).clicked() {
+    widget::row(ui, pal, &widget::Row { icon: Some(icon), label, sub: None, hint: "", badge: 0, selected: false, strong: adapter.powered });
+    if adapter.present && !adapter.powered {
+        ui.add_space(widget::GAP);
+        if widget::button(ui, pal, t!("TURN ON"), widget::Tone::Accent).clicked() {
             cmds.push(Cmd::Powered { on: true });
         }
     }
-    a.powered
+    adapter.powered
 }
 
 /// Step 3: what to allow on the iPhone, with the matching links.
 fn iphone(ui: &mut egui::Ui, pal: &Palette, st: &State) -> bool {
-    w::hint(ui, pal, t!("On the iPhone: Settings > Bluetooth > (i) next to this PC, turn on Show Notifications and Sync Contacts."));
-    ui.add_space(w::GAP * 2.0);
+    widget::hint(ui, pal, t!("On the iPhone: Settings > Bluetooth > (i) next to this PC, turn on Show Notifications and Sync Contacts."));
+    ui.add_space(widget::GAP * 2.0);
     let LinkDots { hfp, map, pbap } = LinkDots::of(st);
     let rows = [
         (Icon::Phone, hfp, t!("Calls (HFP)")),
@@ -252,19 +252,19 @@ fn iphone(ui: &mut egui::Ui, pal: &Palette, st: &State) -> bool {
     ];
     for (icon, link, label) in rows {
         ui.horizontal(|ui| {
-            w::status_dot(ui, pal, icon, link);
-            ui.label(w::text(label, font::BODY, pal.fg));
+            widget::status_dot(ui, pal, icon, link);
+            ui.label(widget::text(label, font::BODY, pal.fg));
         });
     }
     true
 }
 
 fn section(ui: &mut egui::Ui, pal: &Palette, title: &str) {
-    ui.add_space(w::GAP * 2.0);
-    ui.label(w::text(title, font::SMALL, pal.muted()));
-    ui.add_space(w::GAP);
+    ui.add_space(widget::GAP * 2.0);
+    ui.label(widget::text(title, font::SMALL, pal.muted()));
+    ui.add_space(widget::GAP);
 }
 
-fn row<'a>(label: &'a str, hint: &'a str, selected: bool) -> w::Row<'a> {
-    w::Row { icon: Some(Icon::PhoneBluetooth), label, sub: None, hint, badge: 0, selected, strong: selected }
+fn row<'a>(label: &'a str, hint: &'a str, selected: bool) -> widget::Row<'a> {
+    widget::Row { icon: Some(Icon::PhoneBluetooth), label, sub: None, hint, badge: 0, selected, strong: selected }
 }

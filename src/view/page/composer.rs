@@ -4,7 +4,7 @@
 use crate::t;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{Palette, size};
-use crate::view::widget as w;
+use crate::view::widget;
 use crate::view::widget::emoji::Emojis;
 use eframe::egui::{self, Key};
 
@@ -35,19 +35,19 @@ impl Composer {
         ui.horizontal(|ui| {
             let mut act = None;
             let w_field = ui.available_width() - size::BUTTON_W - 40.0 - 2.0 * ui.spacing().item_spacing.x;
-            let r = emojis.field(ui, &mut self.draft, t!("Message, then Enter  (Esc: list)"), w_field.max(100.0));
+            let response = emojis.field(ui, &mut self.draft, t!("Message, then Enter  (Esc: list)"), w_field.max(100.0));
             if std::mem::take(&mut self.focus) {
-                r.request_focus();
+                response.request_focus();
             }
-            if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                 act = Some(ComposerAction::Leave);
             }
-            let pick = w::icon_button(ui, pal, Icon::Emoji).on_hover_text(t!("Emoji"));
+            let pick = widget::icon_button(ui, pal, Icon::Emoji).on_hover_text(t!("Emoji"));
             egui::Popup::from_toggle_button_response(&pick).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 egui::Grid::new("emojis").spacing(egui::vec2(2.0, 2.0)).show(ui, |ui| {
-                    for (i, e) in EMOJIS.iter().enumerate() {
-                        if ui.add(emojis.button(ui.ctx(), e, 22.0, pal.fg).frame(false).min_size(egui::vec2(30.0, 30.0))).clicked() {
-                            self.draft.push_str(e);
+                    for (i, emoji) in EMOJIS.iter().enumerate() {
+                        if ui.add(emojis.button(ui.ctx(), emoji, 22.0, pal.fg).frame(false).min_size(egui::vec2(30.0, 30.0))).clicked() {
+                            self.draft.push_str(emoji);
                             self.focus = true;
                         }
                         if i % 10 == 9 {
@@ -56,10 +56,10 @@ impl Composer {
                     }
                 });
             });
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-            if w::button(ui, pal, t!("SEND"), w::Tone::Accent).clicked() || enter {
+            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if widget::button(ui, pal, t!("SEND"), widget::Tone::Accent).clicked() || enter {
                 act = Some(ComposerAction::Send);
-                r.request_focus();
+                response.request_focus();
             }
             act
         })

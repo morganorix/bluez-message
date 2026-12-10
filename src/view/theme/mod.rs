@@ -72,35 +72,35 @@ impl Default for Palette {
     }
 }
 
-fn hex(s: &str) -> Option<Color32> {
-    let h = s.strip_prefix('#')?;
-    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+fn hex(text: &str) -> Option<Color32> {
+    let digits = text.strip_prefix('#')?;
+    if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
-    let [_, r, g, b] = u32::from_str_radix(h, 16).ok()?.to_be_bytes();
-    Some(Color32::from_rgb(r, g, b))
+    let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+    Some(Color32::from_rgb(red, green, blue))
 }
 
 impl Palette {
     /// `let name = #rrggbb` lines; unknown names or invalid values keep the default.
     #[must_use]
     pub fn parse(src: &str) -> Self {
-        let mut p = Self::default();
+        let mut palette = Self::default();
         for line in src.lines() {
             let Some(rest) = line.trim().strip_prefix("let ") else { continue };
             let Some((name, val)) = rest.split_once('=') else { continue };
-            let Some(c) = hex(val.trim()) else { continue };
+            let Some(color) = hex(val.trim()) else { continue };
             match name.trim() {
-                "accent" => p.accent = c,
-                "on_accent" => p.on_accent = c,
-                "accent2" => p.accent2 = c,
-                "fg" => p.fg = c,
-                "bg" => p.bg = c,
-                "danger" => p.danger = c,
+                "accent" => palette.accent = color,
+                "on_accent" => palette.on_accent = color,
+                "accent2" => palette.accent2 = color,
+                "fg" => palette.fg = color,
+                "bg" => palette.bg = color,
+                "danger" => palette.danger = color,
                 _ => {}
             }
         }
-        p
+        palette
     }
 
     #[must_use]
@@ -108,23 +108,23 @@ impl Palette {
         use std::io::Read;
         /// A palette is a few hundred bytes: anything larger is not one.
         const MAX: u64 = 64 * 1024;
-        let mut s = String::new();
-        match std::fs::File::open(path).and_then(|f| f.take(MAX + 1).read_to_string(&mut s)) {
-            Ok(n) if n as u64 <= MAX => Self::parse(&s),
+        let mut text = String::new();
+        match std::fs::File::open(path).and_then(|file| file.take(MAX + 1).read_to_string(&mut text)) {
+            Ok(count) if count as u64 <= MAX => Self::parse(&text),
             _ => Self::default(),
         }
     }
 
     /// `fg` laid over `bg` at `t` (opaque).
     #[must_use]
-    pub fn surface(&self, t: f32) -> Color32 {
-        self.bg.lerp_to_gamma(self.fg, t)
+    pub fn surface(&self, amount: f32) -> Color32 {
+        self.bg.lerp_to_gamma(self.fg, amount)
     }
 
     /// `fg` at opacity `a`: secondary texts, card backgrounds.
     #[must_use]
-    pub fn dim(&self, a: f32) -> Color32 {
-        self.fg.gamma_multiply(a)
+    pub fn dim(&self, alpha: f32) -> Color32 {
+        self.fg.gamma_multiply(alpha)
     }
 
     /// Secondary text: `fg` at 40 % (sub-lines, hints).
@@ -141,36 +141,36 @@ impl Palette {
 
     #[must_use]
     pub fn visuals(&self) -> Visuals {
-        let mut v = Visuals::dark();
-        v.override_text_color = Some(self.fg);
-        v.panel_fill = self.bg;
-        v.window_fill = self.bg;
+        let mut visuals = Visuals::dark();
+        visuals.override_text_color = Some(self.fg);
+        visuals.panel_fill = self.bg;
+        visuals.window_fill = self.bg;
         // Input fields: `fg` at 10 % like the wifi password.
-        v.extreme_bg_color = self.surface(0.10);
-        v.faint_bg_color = self.surface(0.03);
-        v.weak_text_color = Some(self.dim(0.4));
-        v.hyperlink_color = self.accent;
-        v.error_fg_color = self.danger;
-        v.warn_fg_color = self.accent2;
-        v.selection.bg_fill = self.accent.gamma_multiply(0.35);
-        v.selection.stroke = Stroke::new(1.0, self.accent);
-        v.window_corner_radius = CornerRadius::same(CORNER);
-        v.menu_corner_radius = CornerRadius::same(CORNER);
-        v.window_stroke = Stroke::new(1.0, self.line());
-        let w = &mut v.widgets;
+        visuals.extreme_bg_color = self.surface(0.10);
+        visuals.faint_bg_color = self.surface(0.03);
+        visuals.weak_text_color = Some(self.dim(0.4));
+        visuals.hyperlink_color = self.accent;
+        visuals.error_fg_color = self.danger;
+        visuals.warn_fg_color = self.accent2;
+        visuals.selection.bg_fill = self.accent.gamma_multiply(0.35);
+        visuals.selection.stroke = Stroke::new(1.0, self.accent);
+        visuals.window_corner_radius = CornerRadius::same(CORNER);
+        visuals.menu_corner_radius = CornerRadius::same(CORNER);
+        visuals.window_stroke = Stroke::new(1.0, self.line());
+        let widgets = &mut visuals.widgets;
         // Section rules: `fg` at 10 %.
-        w.noninteractive.bg_stroke = Stroke::new(1.0, self.surface(0.10));
-        for (s, t) in [(&mut w.noninteractive, 0.0), (&mut w.inactive, 0.10), (&mut w.hovered, 0.18), (&mut w.active, 0.25), (&mut w.open, 0.12)] {
-            if t > 0.0 {
-                s.bg_fill = self.surface(t);
-                s.weak_bg_fill = self.surface(t);
+        widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.surface(0.10));
+        for (style, amount) in [(&mut widgets.noninteractive, 0.0), (&mut widgets.inactive, 0.10), (&mut widgets.hovered, 0.18), (&mut widgets.active, 0.25), (&mut widgets.open, 0.12)] {
+            if amount > 0.0 {
+                style.bg_fill = self.surface(amount);
+                style.weak_bg_fill = self.surface(amount);
             }
-            s.corner_radius = CornerRadius::same(CORNER);
+            style.corner_radius = CornerRadius::same(CORNER);
         }
-        w.inactive.bg_stroke = Stroke::NONE;
-        w.hovered.bg_stroke = Stroke::new(1.0, self.line());
-        w.active.bg_stroke = Stroke::new(1.0, self.accent);
-        v
+        widgets.inactive.bg_stroke = Stroke::NONE;
+        widgets.hovered.bg_stroke = Stroke::new(1.0, self.line());
+        widgets.active.bg_stroke = Stroke::new(1.0, self.accent);
+        visuals
     }
 }
 
@@ -178,15 +178,15 @@ impl Palette {
 /// The `BOLD` family aliases the proportional one until a bold font is embedded.
 #[must_use]
 pub fn fonts() -> FontDefinitions {
-    let mut f = FontDefinitions::default();
-    let bold = f.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    f.families.insert(FontFamily::Name(BOLD.into()), bold);
-    f
+    let mut fonts = FontDefinitions::default();
+    let bold = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    fonts.families.insert(FontFamily::Name(BOLD.into()), bold);
+    fonts
 }
 
 /// Bar sizes: 15 title, 13 label, 12 text, 11 button and sub-line.
-fn style(s: &mut egui::Style) {
-    s.text_styles = [
+fn style(style: &mut egui::Style) {
+    style.text_styles = [
         (TextStyle::Heading, FontId::new(font::TITLE, FontFamily::Name(BOLD.into()))),
         (TextStyle::Body, FontId::proportional(font::BODY)),
         (TextStyle::Monospace, FontId::monospace(font::BODY)),
@@ -194,20 +194,20 @@ fn style(s: &mut egui::Style) {
         (TextStyle::Small, FontId::proportional(font::TINY)),
     ]
     .into();
-    s.spacing.item_spacing = vec2(8.0, 4.0);
-    s.spacing.button_padding = vec2(12.0, 5.0);
-    s.spacing.interact_size.y = size::BUTTON_H;
-    s.spacing.scroll.bar_width = 6.0;
+    style.spacing.item_spacing = vec2(8.0, 4.0);
+    style.spacing.button_padding = vec2(12.0, 5.0);
+    style.spacing.interact_size.y = size::BUTTON_H;
+    style.spacing.scroll.bar_width = 6.0;
     // Immediate tooltips, even with the pointer moving.
-    s.interaction.tooltip_delay = 0.0;
-    s.interaction.show_tooltips_only_when_still = false;
-    s.spacing.scroll.floating = true;
+    style.interaction.tooltip_delay = 0.0;
+    style.interaction.show_tooltips_only_when_still = false;
+    style.spacing.scroll.floating = true;
 }
 
 /// Live colour palette, matugen-friendly: `~/.config/bluez-message/colors.plm`.
 #[must_use]
 pub fn colors_path() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|d| d.join("bluez-message/colors.plm"))
+    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/colors.plm"))
 }
 
 /// Watches `colors.plm`: when matugen regenerates it (new wallpaper, new scheme), the colours
@@ -247,23 +247,23 @@ impl Watch {
             return None;
         }
         self.stamp = stamp;
-        let p = Palette::load(path);
-        ctx.set_visuals_of(egui::Theme::Dark, p.visuals());
+        let palette = Palette::load(path);
+        ctx.set_visuals_of(egui::Theme::Dark, palette.visuals());
         ctx.request_repaint();
-        Some(p)
+        Some(palette)
     }
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
-pub fn apply(ctx: &egui::Context, p: &Palette) {
+pub fn apply(ctx: &egui::Context, palette: &Palette) {
     // SVG loader of `icons` and `emoji`.
     egui_extras::install_image_loaders(ctx);
     ctx.set_fonts(fonts());
     ctx.set_theme(egui::Theme::Dark);
-    ctx.set_visuals_of(egui::Theme::Dark, p.visuals());
+    ctx.set_visuals_of(egui::Theme::Dark, palette.visuals());
     ctx.all_styles_mut(style);
 }
 
@@ -273,10 +273,10 @@ mod tests {
 
     #[test]
     fn parses_plm() {
-        let p = Palette::parse("library Colors {\n    let accent    = #102030\n    let bg = #zzzzzz\n    let other = #ffffff\n    let fg = #+12345\n}");
-        assert_eq!(p.accent, Color32::from_rgb(0x10, 0x20, 0x30));
-        assert_eq!(p.bg, Palette::default().bg);
-        assert_eq!(p.fg, Palette::default().fg);
+        let palette = Palette::parse("library Colors {\n    let accent    = #102030\n    let bg = #zzzzzz\n    let other = #ffffff\n    let fg = #+12345\n}");
+        assert_eq!(palette.accent, Color32::from_rgb(0x10, 0x20, 0x30));
+        assert_eq!(palette.bg, Palette::default().bg);
+        assert_eq!(palette.fg, Palette::default().fg);
     }
 
     #[test]

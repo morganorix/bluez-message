@@ -24,11 +24,11 @@ pub(super) fn parse(head: &str) -> Meta {
     let (mut og, mut plain) = (Meta::default(), Meta::default());
     // Tag names in any case (`query_selector` only matches lower case).
     let tags = || dom.nodes().iter().filter_map(tl::Node::as_tag);
-    let named = |t: &tl::HTMLTag, n: &str| t.name().as_bytes().eq_ignore_ascii_case(n.as_bytes());
-    for tag in tags().filter(|t| named(t, "meta")) {
-        let attr = |k: &str| tag.attributes().get(k).flatten().map(|b| b.as_utf8_str().into_owned());
+    let named = |tag: &tl::HTMLTag, name: &str| tag.name().as_bytes().eq_ignore_ascii_case(name.as_bytes());
+    for tag in tags().filter(|tag| named(tag, "meta")) {
+        let attr = |key: &str| tag.attributes().get(key).flatten().map(|fallback| fallback.as_utf8_str().into_owned());
         let Some(content) = attr("content") else { continue };
-        match attr("property").or_else(|| attr("name")).map(|k| k.to_ascii_lowercase()).as_deref() {
+        match attr("property").or_else(|| attr("name")).map(|key| key.to_ascii_lowercase()).as_deref() {
             Some("og:title") => og.title = content,
             Some("og:description") => og.description = content,
             Some("og:image") => og.image = Some(content),
@@ -36,10 +36,10 @@ pub(super) fn parse(head: &str) -> Meta {
             _ => {}
         }
     }
-    if let Some(t) = tags().find(|t| named(t, "title")) {
-        plain.title = text(t, parser);
+    if let Some(tag) = tags().find(|tag| named(tag, "title")) {
+        plain.title = text(tag, parser);
     }
-    let pick = |a: String, b: String| if a.trim().is_empty() { b } else { a };
+    let pick = |preferred: String, fallback: String| if preferred.trim().is_empty() { fallback } else { preferred };
     Meta {
         title: tidy(&pick(og.title, plain.title), TITLE_MAX),
         description: tidy(&pick(og.description, plain.description), DESCRIPTION_MAX),
@@ -52,19 +52,19 @@ pub(super) fn parse(head: &str) -> Meta {
 fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
     let mut out = String::new();
     // Children pushed in reverse order so that they pop in document order.
-    let push = |stack: &mut Vec<tl::NodeHandle>, t: &tl::HTMLTag| {
+    let push = |stack: &mut Vec<tl::NodeHandle>, tag: &tl::HTMLTag| {
         let start = stack.len();
-        stack.extend(t.children().top().iter().copied());
+        stack.extend(tag.children().top().iter().copied());
         if let Some(pushed) = stack.get_mut(start..) {
             pushed.reverse();
         }
     };
     let mut stack = vec![];
     push(&mut stack, tag);
-    while let Some(node) = stack.pop().and_then(|h| h.get(parser)) {
+    while let Some(node) = stack.pop().and_then(|handle| handle.get(parser)) {
         match node {
-            tl::Node::Raw(r) => out.push_str(&r.as_utf8_str()),
-            tl::Node::Tag(t) => push(&mut stack, t),
+            tl::Node::Raw(raw) => out.push_str(&raw.as_utf8_str()),
+            tl::Node::Tag(tag) => push(&mut stack, tag),
             tl::Node::Comment(_) => {}
         }
         if out.len() > 4 * TITLE_MAX {
@@ -75,26 +75,26 @@ fn text(tag: &tl::HTMLTag, parser: &tl::Parser) -> String {
 }
 
 /// Entities decoded, invisible characters removed, spaces collapsed, at most `max` characters.
-pub(super) fn tidy(s: &str, max: usize) -> String {
-    let s = phone::clean(&unescape(s), false);
-    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.chars().count() <= max {
-        return s;
+pub(super) fn tidy(text: &str, max: usize) -> String {
+    let text = phone::clean(&unescape(text), false);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= max {
+        return text;
     }
-    let mut cut: String = s.chars().take(max - 1).collect();
+    let mut cut: String = text.chars().take(max - 1).collect();
     cut.push('…');
     cut
 }
 
 /// Common HTML entities; any other one stays as is.
-fn unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
     while let Some((before, after)) = rest.split_once('&') {
         out.push_str(before);
         // Entity name: fewer than 10 bytes before the `;`.
         let decoded = after.split_once(';').filter(|(name, _)| name.len() < 10).and_then(|(name, tail)| {
-            let c = match name {
+            let character = match name {
                 "amp" => Some('&'),
                 "lt" => Some('<'),
                 "gt" => Some('>'),
@@ -104,15 +104,15 @@ fn unescape(s: &str) -> String {
                 _ => name
                     .strip_prefix("#x")
                     .or_else(|| name.strip_prefix("#X"))
-                    .map(|h| u32::from_str_radix(h, 16))
+                    .map(|digits| u32::from_str_radix(digits, 16))
                     .or_else(|| name.strip_prefix('#').map(str::parse))
                     .and_then(Result::ok)
                     .and_then(char::from_u32),
             };
-            c.map(|c| (c, tail))
+            character.map(|character| (character, tail))
         });
-        if let Some((c, tail)) = decoded {
-            out.push(c);
+        if let Some((character, tail)) = decoded {
+            out.push(character);
             rest = tail;
         } else {
             out.push('&');
@@ -176,9 +176,9 @@ mod tests {
     #[test]
     fn bounds_the_texts() {
         let long = "é".repeat(TITLE_MAX + 50);
-        let t = tidy(&long, TITLE_MAX);
-        assert_eq!(t.chars().count(), TITLE_MAX);
-        assert!(t.ends_with('…'));
+        let title = tidy(&long, TITLE_MAX);
+        assert_eq!(title.chars().count(), TITLE_MAX);
+        assert!(title.ends_with('…'));
         assert_eq!(tidy("short", TITLE_MAX), "short");
         assert_eq!(unescape("a & b &unknown; &#0; &#xZZ; &amp"), "a & b &unknown; \0 &#xZZ; &amp");
     }
@@ -187,8 +187,8 @@ mod tests {
     fn nested_title_without_recursion() {
         assert_eq!(parse("<head><title>a<b>b<!-- c --></b>c</title></head>").title, "abc");
         // Deeper than a recursive walk survives on a 2 MiB thread stack, within HTML_MAX.
-        let n = 70_000;
-        let deep = format!("<head><title>x{}y{}</title></head>", "<b>".repeat(n), "</b>".repeat(n));
+        let length = 70_000;
+        let deep = format!("<head><title>x{}y{}</title></head>", "<b>".repeat(length), "</b>".repeat(length));
         assert!(deep.len() < HTML_MAX as usize);
         assert_eq!(parse(&deep).title, "xy");
     }

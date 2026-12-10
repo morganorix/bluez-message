@@ -19,12 +19,12 @@ use crate::view::widget::{self as widgets, Tone};
 const NO_CALL: Duration = Duration::from_secs(5);
 
 fn demo_call() -> Call {
-    let mut c = Call::default();
-    c.phase = Phase::Active;
-    c.number = Some("+33 6 12 34 56 78".into());
-    c.name = Some("Bob Dupont".into());
-    c.since = Instant::now().checked_sub(Duration::from_secs(83));
-    c
+    let mut call = Call::default();
+    call.phase = Phase::Active;
+    call.number = Some("+33 6 12 34 56 78".into());
+    call.name = Some("Bob Dupont".into());
+    call.since = Instant::now().checked_sub(Duration::from_secs(83));
+    call
 }
 
 /// Window of the current call.
@@ -41,22 +41,22 @@ pub struct Popin {
 }
 
 fn duration(since: Option<Instant>) -> String {
-    let s = since.map_or(0, |t| t.elapsed().as_secs());
-    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m:02}:{s:02}") }
+    let seconds = since.map_or(0, |started| started.elapsed().as_secs());
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes:02}:{seconds:02}") }
 }
 
 impl Popin {
     /// Window of the call followed through the daemon.
     #[must_use]
-    pub fn new(c: Client) -> Self {
-        Self { pal: c.palette, colors: theme::Watch::new(), state: State::default(), tx: c.tx, events: c.events, started: Instant::now(), seen: false }
+    pub fn new(client: Client) -> Self {
+        Self { pal: client.palette, colors: theme::Watch::new(), state: State::default(), tx: client.tx, events: client.events, started: Instant::now(), seen: false }
     }
 
     /// Fake call, without the daemon (rendering test): the buttons have no effect.
     #[must_use]
-    pub fn demo(c: Client) -> Self {
-        let mut popin = Self::new(c);
+    pub fn demo(client: Client) -> Self {
+        let mut popin = Self::new(client);
         popin.state.call = demo_call();
         popin.seen = true;
         popin
@@ -64,8 +64,8 @@ impl Popin {
 
     /// `false`: the window must close.
     fn pump(&mut self) -> bool {
-        while let Ok(l) = self.events.try_recv() {
-            match l {
+        while let Ok(link) = self.events.try_recv() {
+            match link {
                 Link::Up => self.state = State::default(),
                 // Daemon cut: the window waits for its reconnection (snapshot with the call) for `NO_CALL` at most.
                 Link::Down(_) => {
@@ -73,7 +73,7 @@ impl Popin {
                     self.seen = false;
                     self.started = Instant::now();
                 }
-                Link::Event(o) => drop(self.state.apply(*o)),
+                Link::Event(event) => drop(self.state.apply(*event)),
             }
         }
         let idle = self.state.call.is_idle();
@@ -87,31 +87,31 @@ impl Popin {
 
     /// GUI header (icon, 15 bold uppercase title); duration on the right, accent.
     fn header(&self, ui: &mut egui::Ui) {
-        let (c, pal) = (&self.state.call, &self.pal);
-        let title = match c.phase {
+        let (call, pal) = (&self.state.call, &self.pal);
+        let title = match call.phase {
             Phase::Outgoing => t!("OUTGOING CALL"),
             Phase::Incoming => t!("INCOMING CALL"),
-            _ if c.hold => t!("ON HOLD"),
+            _ if call.hold => t!("ON HOLD"),
             _ => t!("IN CALL"),
         };
         let rect = widgets::header(ui, pal, Icon::Phone, title);
-        if c.phase == Phase::Active {
+        if call.phase == Phase::Active {
             let at = rect.right_center() - vec2(size::EDGE, 0.0);
-            ui.painter().text(at, Align2::RIGHT_CENTER, duration(c.since), egui::FontId::monospace(font::LABEL), pal.accent);
+            ui.painter().text(at, Align2::RIGHT_CENTER, duration(call.since), egui::FontId::monospace(font::LABEL), pal.accent);
         }
     }
 
     /// Card of the GUI call banner; sub-line: second call, muted microphone or number.
     fn card(&self, ui: &mut egui::Ui) {
-        let (c, pal) = (&self.state.call, &self.pal);
-        let (glyph, tint) = if c.muted { (Icon::MicOff, pal.danger) } else { (Icon::Phone, pal.accent) };
-        let number = shown_number(c.number.as_deref());
-        let title = c.name.as_deref().unwrap_or(number);
-        let (sub, color) = match (&c.waiting, &c.held) {
-            (Some(w), _) => (t!("{0} is calling", shown_number(Some(w))), pal.accent),
-            (None, Some(h)) => (t!("On hold: {0}", shown_number(Some(h))), pal.accent),
-            _ if c.muted => (t!("Microphone muted").to_owned(), pal.danger),
-            _ if c.name.is_some() => (number.to_owned(), pal.muted()),
+        let (call, pal) = (&self.state.call, &self.pal);
+        let (glyph, tint) = if call.muted { (Icon::MicOff, pal.danger) } else { (Icon::Phone, pal.accent) };
+        let number = shown_number(call.number.as_deref());
+        let title = call.name.as_deref().unwrap_or(number);
+        let (sub, color) = match (&call.waiting, &call.held) {
+            (Some(waiting), _) => (t!("{0} is calling", shown_number(Some(waiting))), pal.accent),
+            (None, Some(held)) => (t!("On hold: {0}", shown_number(Some(held))), pal.accent),
+            _ if call.muted => (t!("Microphone muted").to_owned(), pal.danger),
+            _ if call.name.is_some() => (number.to_owned(), pal.muted()),
             _ => (String::new(), pal.muted()),
         };
         widgets::call_card(ui, pal, glyph, tint, title, &sub, color);
@@ -120,28 +120,28 @@ impl Popin {
     /// GUI buttons (120 × 26): actions on the left, HANG UP on the right. The hold actions
     /// only appear on a second call; MUTE turns red "MIC MUTED" once the daemon has confirmed it.
     fn buttons(&self, ui: &mut egui::Ui) {
-        let (c, pal) = (&self.state.call, &self.pal);
+        let (call, pal) = (&self.state.call, &self.pal);
         let mut cmd = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            let mut b = |ui: &mut egui::Ui, label: &str, tone: Tone, what: Cmd| {
+            let mut button = |ui: &mut egui::Ui, label: &str, tone: Tone, what: Cmd| {
                 if widgets::button(ui, pal, label, tone).clicked() {
                     cmd = Some(what);
                 }
             };
-            if c.waiting.is_some() {
-                b(ui, t!("ANSWER"), Tone::Accent, Cmd::HoldAnswer);
-                b(ui, t!("DECLINE"), Tone::Neutral, Cmd::Reject);
+            if call.waiting.is_some() {
+                button(ui, t!("ANSWER"), Tone::Accent, Cmd::HoldAnswer);
+                button(ui, t!("DECLINE"), Tone::Neutral, Cmd::Reject);
             } else {
-                if c.phase == Phase::Active || c.phase == Phase::Outgoing {
-                    let mute = if c.muted { (t!("MIC OFF"), Tone::Danger) } else { (t!("MUTE"), Tone::Neutral) };
-                    b(ui, mute.0, mute.1, Cmd::Mute);
+                if call.phase == Phase::Active || call.phase == Phase::Outgoing {
+                    let mute = if call.muted { (t!("MIC OFF"), Tone::Danger) } else { (t!("MUTE"), Tone::Neutral) };
+                    button(ui, mute.0, mute.1, Cmd::Mute);
                 }
-                if c.hold || c.held.is_some() {
-                    b(ui, t!("SWAP"), Tone::Accent, Cmd::Swap);
+                if call.hold || call.held.is_some() {
+                    button(ui, t!("SWAP"), Tone::Accent, Cmd::Swap);
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| b(ui, t!("HANG UP"), Tone::Danger, Cmd::Hangup));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| button(ui, t!("HANG UP"), Tone::Danger, Cmd::Hangup));
         });
         if let Some(cmd) = cmd {
             self.send(cmd);
@@ -156,8 +156,8 @@ impl eframe::App for Popin {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        if let Some(p) = self.colors.poll(&ctx) {
-            self.pal = p;
+        if let Some(palette) = self.colors.poll(&ctx) {
+            self.pal = palette;
         }
         // GUI panel: `bg` background, side margins 14 (call banner), bottom 12.
         let frame = egui::Frame::new().fill(self.pal.bg).inner_margin(Margin { left: 14, right: 14, top: 0, bottom: 12 });
@@ -166,8 +166,8 @@ impl eframe::App for Popin {
             self.header(ui);
             self.card(ui);
             ui.add_space(4.0);
-            let r = ui.available_rect_before_wrap();
-            ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.buttons(ui));
+            let rect = ui.available_rect_before_wrap();
+            ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| self.buttons(ui));
         });
         ctx.request_repaint_after(Duration::from_secs(1));
     }

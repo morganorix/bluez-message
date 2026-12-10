@@ -76,8 +76,8 @@ pub(super) fn fetch(agent: &Agent, url: &str) -> Option<Fetched> {
     };
     match got {
         Ok((meta, image)) => Some(Fetched { meta, domain, image }),
-        Err(e) => {
-            tracing::debug!(%domain, "link preview: {e}");
+        Err(error) => {
+            tracing::debug!(%domain, "link preview: {error}");
             None
         }
     }
@@ -86,7 +86,7 @@ pub(super) fn fetch(agent: &Agent, url: &str) -> Option<Fetched> {
 /// Meta data of the page, then its image (a failing image leaves the preview without one).
 fn page(agent: &Agent, url: &str) -> Result<(Meta, Option<egui::ColorImage>), Fail> {
     let mut resp = agent.get(url).call()?;
-    let html = resp.body().mime_type().is_some_and(|m| m == "text/html" || m == "application/xhtml+xml");
+    let html = resp.body().mime_type().is_some_and(|mime| mime == "text/html" || mime == "application/xhtml+xml");
     if !html {
         return Err(Fail::NotHtml);
     }
@@ -118,7 +118,7 @@ fn youtube(url: &str) -> Option<&str> {
         },
         _ => None,
     }?;
-    (id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then_some(id)
+    (id.len() == 11 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')).then_some(id)
 }
 
 /// `YouTube` answers its watch pages with an anti-bot page, or puts the title past [`HTML_MAX`]:
@@ -145,41 +145,41 @@ fn oembed(body: &str) -> Result<Meta, Fail> {
         author_name: String,
         thumbnail_url: Option<String>,
     }
-    let o: OEmbed = serde_json::from_str(body)?;
+    let embed: OEmbed = serde_json::from_str(body)?;
     Ok(Meta {
-        title: tidy(&o.title, TITLE_MAX),
-        description: tidy(&o.author_name, DESCRIPTION_MAX),
-        image: o.thumbnail_url.map(|i| i.trim().to_owned()),
+        title: tidy(&embed.title, TITLE_MAX),
+        description: tidy(&embed.author_name, DESCRIPTION_MAX),
+        image: embed.thumbnail_url.map(|i| i.trim().to_owned()),
     })
 }
 
 /// Image of a preview; a failing one leaves the preview without it.
 fn thumbnail(agent: &Agent, url: &str) -> Option<egui::ColorImage> {
-    picture(agent, url).map_err(|e| tracing::debug!("link preview image: {e}")).ok()
+    picture(agent, url).map_err(|error| tracing::debug!("link preview image: {error}")).ok()
 }
 
 fn picture(agent: &Agent, url: &str) -> Result<egui::ColorImage, Fail> {
     let mut resp = agent.get(url).call()?;
-    if !resp.body().mime_type().is_some_and(|m| m.starts_with("image/")) {
+    if !resp.body().mime_type().is_some_and(|mime| mime.starts_with("image/")) {
         return Err(Fail::NotImage);
     }
     thumb(&resp.body_mut().with_config().limit(IMAGE_MAX).read_to_vec()?)
 }
 
 /// Start of the page up to `</head>` (included) or the end of `r`.
-fn read_head(mut r: impl Read) -> std::io::Result<String> {
+fn read_head(mut reader: impl Read) -> std::io::Result<String> {
     let (mut buf, mut chunk) = (Vec::new(), [0u8; 8192]);
     loop {
-        let n = r.read(&mut chunk)?;
-        if n == 0 {
+        let count = reader.read(&mut chunk)?;
+        if count == 0 {
             break;
         }
         // Tag possibly split between two reads.
         let from = buf.len().saturating_sub(6);
         // `Read` never reports more than `chunk.len()` bytes; otherwise the page is not trusted.
-        let Some(read) = chunk.get(..n) else { return Err(std::io::Error::other("read longer than its buffer")) };
+        let Some(read) = chunk.get(..count) else { return Err(std::io::Error::other("read longer than its buffer")) };
         buf.extend_from_slice(read);
-        if let Some(i) = buf.get(from..).and_then(|tail| tail.windows(7).position(|w| w.eq_ignore_ascii_case(b"</head>"))) {
+        if let Some(i) = buf.get(from..).and_then(|tail| tail.windows(7).position(|window| window.eq_ignore_ascii_case(b"</head>"))) {
             buf.truncate(from + i + 7);
             break;
         }
@@ -262,13 +262,13 @@ mod tests {
 
     #[test]
     fn images_bounded() {
-        let encode = |w: u32, h: u32| {
+        let encode = |width: u32, height: u32| {
             let mut out = Cursor::new(Vec::new());
-            image::RgbaImage::new(w, h).write_to(&mut out, image::ImageFormat::Png).unwrap();
+            image::RgbaImage::new(width, height).write_to(&mut out, image::ImageFormat::Png).unwrap();
             out.into_inner()
         };
-        let t = thumb(&encode(400, 200)).unwrap();
-        assert_eq!(t.size, [THUMB as usize, THUMB as usize / 2]);
+        let thumbnail = thumb(&encode(400, 200)).unwrap();
+        assert_eq!(thumbnail.size, [THUMB as usize, THUMB as usize / 2]);
         assert!(thumb(&encode(IMAGE_SIDE + 1, 1)).is_err());
         assert!(thumb(b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_err());
         assert!(thumb(&[0x89, b'P', b'N', b'G', 0, 1, 2]).is_err());

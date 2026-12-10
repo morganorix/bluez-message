@@ -52,26 +52,26 @@ where
     F: FnOnce(Client) -> A + 'static,
 {
     let path = match config::socket_path() {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("{bin}: {e}");
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("{bin}: {error}");
             return ExitCode::FAILURE;
         }
     };
     // Single thread: the IPC client has only one connection to serve.
     let rt = match tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build() {
         Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("{bin}: runtime: {e}");
+        Err(error) => {
+            eprintln!("{bin}: runtime: {error}");
             return ExitCode::FAILURE;
         }
     };
     let handle = rt.handle().clone();
-    let palette = theme::colors_path().map_or_else(Palette::default, |p| Palette::load(&p));
+    let palette = theme::colors_path().map_or_else(Palette::default, |path| Palette::load(&path));
     let app_name = viewport.app_id.clone().unwrap_or_else(|| bin.to_owned());
     let mut opts = eframe::NativeOptions { viewport, ..Default::default() };
     opts.wgpu_options.wgpu_setup = wgpu_setup(&rt);
-    let r = eframe::run_native(
+    let outcome = eframe::run_native(
         &app_name,
         opts,
         Box::new(move |cc| {
@@ -80,8 +80,8 @@ where
             let (ev_tx, ev_rx) = mpsc::channel();
             let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel();
             if connect {
-                handle.spawn(ipc::client(path, cmd_rx, move |l| {
-                    if ev_tx.send(l).is_ok() {
+                handle.spawn(ipc::client(path, cmd_rx, move |link| {
+                    if ev_tx.send(link).is_ok() {
                         ctx.request_repaint();
                     }
                 }));
@@ -90,10 +90,10 @@ where
         }),
     );
     rt.shutdown_timeout(Duration::from_secs(1));
-    match r {
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("{bin}: {e}");
+        Err(error) => {
+            eprintln!("{bin}: {error}");
             ExitCode::FAILURE
         }
     }

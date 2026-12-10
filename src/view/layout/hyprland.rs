@@ -15,17 +15,17 @@ pub(super) fn raise_hyprland() {
     std::thread::spawn(move || {
         let null = std::process::Stdio::null;
         match std::process::Command::new("hyprctl").args(["dispatch", &focus]).stdin(null()).stdout(null()).stderr(null()).spawn() {
-            Ok(mut c) => match wait_for(&mut c, HYPRCTL_WAIT) {
+            Ok(mut child) => match wait_for(&mut child, HYPRCTL_WAIT) {
                 Ok(Some(st)) if !st.success() => tracing::warn!("hyprctl focus: {st}"),
                 Ok(Some(_)) => {}
                 Ok(None) => {
                     tracing::warn!("hyprctl focus: timed out");
-                    let _ = c.kill();
-                    let _ = c.wait();
+                    let _ = child.kill();
+                    let _ = child.wait();
                 }
-                Err(e) => tracing::warn!("hyprctl focus: {e}"),
+                Err(error) => tracing::warn!("hyprctl focus: {error}"),
             },
-            Err(e) => tracing::warn!("hyprctl focus: {e}"),
+            Err(error) => tracing::warn!("hyprctl focus: {error}"),
         }
         BUSY.store(false, std::sync::atomic::Ordering::Release);
     });
@@ -55,11 +55,11 @@ mod tests {
     #[test]
     fn wait_for_bounds_a_hung_child() {
         let mut quick = std::process::Command::new("true").spawn().unwrap();
-        assert!(wait_for(&mut quick, HYPRCTL_WAIT).unwrap().is_some_and(|s| s.success()));
+        assert!(wait_for(&mut quick, HYPRCTL_WAIT).unwrap().is_some_and(|status| status.success()));
         let mut hung = std::process::Command::new("sleep").arg("5").spawn().unwrap();
-        let t = std::time::Instant::now();
+        let started = std::time::Instant::now();
         assert!(wait_for(&mut hung, std::time::Duration::from_millis(100)).unwrap().is_none());
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
         hung.kill().unwrap();
         hung.wait().unwrap();
     }

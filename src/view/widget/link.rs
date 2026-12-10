@@ -11,27 +11,27 @@ pub enum Span<'a> {
 }
 
 fn web(url: &str) -> bool {
-    let lower = |n: usize| url.get(..n).map(str::to_ascii_lowercase);
+    let lower = |length: usize| url.get(..length).map(str::to_ascii_lowercase);
     lower(7).as_deref() == Some("http://") || lower(8).as_deref() == Some("https://")
 }
 
 fn finder() -> LinkFinder {
-    let mut f = LinkFinder::new();
-    f.kinds(&[LinkKind::Url]).url_must_have_scheme(true);
-    f
+    let mut finder = LinkFinder::new();
+    finder.kinds(&[LinkKind::Url]).url_must_have_scheme(true);
+    finder
 }
 
 /// Splits `text` into plain text and web links (trailing punctuation stays text).
 #[must_use]
 pub fn spans(text: &str) -> Vec<Span<'_>> {
     let (mut out, mut start) = (vec![], 0);
-    for l in finder().links(text).filter(|l| web(l.as_str())) {
-        if l.start() > start {
+    for link in finder().links(text).filter(|link| web(link.as_str())) {
+        if link.start() > start {
             #[expect(clippy::string_slice, reason = "bounds come from `linkify` matches: always character boundaries")]
-            out.push(Span::Text(&text[start..l.start()]));
+            out.push(Span::Text(&text[start..link.start()]));
         }
-        out.push(Span::Link(l.as_str()));
-        start = l.end();
+        out.push(Span::Link(link.as_str()));
+        start = link.end();
     }
     if start < text.len() {
         #[expect(clippy::string_slice, reason = "bounds come from `linkify` matches: always character boundaries")]
@@ -43,7 +43,7 @@ pub fn spans(text: &str) -> Vec<Span<'_>> {
 /// Web links of `text`, in order.
 #[must_use]
 pub fn links(text: &str) -> Vec<&str> {
-    finder().links(text).map(|l| l.as_str()).filter(|u| web(u)).collect()
+    finder().links(text).map(|link| link.as_str()).filter(|url| web(url)).collect()
 }
 
 /// `text` contains a web link (cheap test before any split).
@@ -74,9 +74,9 @@ mod tests {
 
     #[test]
     fn only_web_links() {
-        for t in ["mail me at a@example.com", "example.com", "ftp://example.com/f", "javascript://alert(1)", "file:///etc/passwd", "no link"] {
-            assert!(!any(t), "{t}");
-            assert_eq!(spans(t), [Span::Text(t)], "{t}");
+        for text in ["mail me at a@example.com", "example.com", "ftp://example.com/f", "javascript://alert(1)", "file:///etc/passwd", "no link"] {
+            assert!(!any(text), "{text}");
+            assert_eq!(spans(text), [Span::Text(text)], "{text}");
         }
         assert_eq!(links("a https://a.example b http://b.example"), ["https://a.example", "http://b.example"]);
     }

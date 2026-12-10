@@ -11,7 +11,7 @@ use crate::model::state::{Conv, Hits, Rev, State, matches, shown_number};
 use crate::t;
 use crate::view::theme::icons::Icon;
 use crate::view::theme::{Palette, font, size};
-use crate::view::widget as w;
+use crate::view::widget;
 use crate::view::widget::emoji::Emojis;
 use eframe::egui::{self, Key, Margin, ScrollArea, vec2};
 
@@ -58,17 +58,17 @@ pub enum Tab {
 
 impl Tab {
     /// `c` belongs to this list: calls for Calls, numbers able to receive an SMS for SMS.
-    fn lists(self, c: &Conv, home: Option<Id>) -> bool {
+    fn lists(self, conversation: &Conv, home: Option<Id>) -> bool {
         match self {
-            Self::Sms => c.textable(home),
-            Self::Calls => c.last_call().is_some(),
+            Self::Sms => conversation.textable(home),
+            Self::Calls => conversation.last_call().is_some(),
         }
     }
 
     /// Contact `number` offered by the search: its conversation is not listed here, and the SMS tab
     /// leaves out landlines.
     fn offers(self, number: &str, conv: Option<&Conv>, home: Option<Id>) -> bool {
-        !conv.is_some_and(|c| self.lists(c, home)) && (self == Self::Calls || !numbering::is_landline(number, home))
+        !conv.is_some_and(|conversation| self.lists(conversation, home)) && (self == Self::Calls || !numbering::is_landline(number, home))
     }
 }
 
@@ -101,8 +101,8 @@ impl Default for ConvList {
 
 impl ConvList {
     /// After opening a row: cursor at the top; search cleared except for a conversation.
-    pub fn opened(&mut self, t: &Target) {
-        if !matches!(t, Target::Conv(_)) {
+    pub fn opened(&mut self, target: &Target) {
+        if !matches!(target, Target::Conv(_)) {
             self.query.clear();
         }
         (self.cursor, self.kbd) = (0, false);
@@ -127,87 +127,87 @@ impl ConvList {
     /// Search field (34 high): Escape clears it, any input brings the cursor back to the top.
     fn search_field(&mut self, ui: &mut egui::Ui, pal: &Palette) -> egui::Response {
         ui.spacing_mut().interact_size.y = size::FIELD_H;
-        let field = w::field(&mut self.query, t!("Search: SMS or contact  (Ctrl+F)")).margin(Margin { left: 32, ..Margin::symmetric(10, 10) });
-        let r = ui.add(field.desired_width(f32::INFINITY));
-        w::paint_icon(ui, Icon::Magnify, r.rect.left_center() + vec2(16.0, 0.0), font::ICON, pal.muted());
+        let field = widget::field(&mut self.query, t!("Search: SMS or contact  (Ctrl+F)")).margin(Margin { left: 32, ..Margin::symmetric(10, 10) });
+        let response = ui.add(field.desired_width(f32::INFINITY));
+        widget::paint_icon(ui, Icon::Magnify, response.rect.left_center() + vec2(16.0, 0.0), font::ICON, pal.muted());
         if std::mem::take(&mut self.focus) {
-            r.request_focus();
+            response.request_focus();
         }
-        if r.changed() {
+        if response.changed() {
             (self.cursor, self.typed) = (0, Some(Instant::now()));
         }
-        if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.query.clear();
             (self.cursor, self.typed) = (0, Some(Instant::now()));
         }
-        r
+        response
     }
 
     /// History search of `q` once typing has settled for [`SEARCH_DELAY`] (at once when too short,
     /// to drop the results); a repaint is planned meanwhile.
-    fn settled(&mut self, ctx: &egui::Context, q: &str) -> Option<ListAction> {
+    fn settled(&mut self, ctx: &egui::Context, query: &str) -> Option<ListAction> {
         let wait = SEARCH_DELAY.saturating_sub(self.typed?.elapsed());
-        if q.chars().count() < 2 || wait.is_zero() {
+        if query.chars().count() < 2 || wait.is_zero() {
             self.typed = None;
-            return Some(ListAction::Search(q.to_owned()));
+            return Some(ListAction::Search(query.to_owned()));
         }
         ctx.request_repaint_after(wait);
         None
     }
 
     /// Contacts matching `q` offered in `tab` (see [`Tab::offers`]), cached per query, tab and revision.
-    fn contacts(&mut self, state: &State, q: &str, tab: Tab, home: Option<Id>) -> Found {
+    fn contacts(&mut self, state: &State, query: &str, tab: Tab, home: Option<Id>) -> Found {
         let rev = state.rev();
         match &self.found {
-            Some((fq, ft, fr, hits)) if fq == q && *ft == tab && *fr == rev => Arc::clone(hits),
+            Some((fq, ft, fr, hits)) if fq == query && *ft == tab && *fr == rev => Arc::clone(hits),
             _ => {
-                let hits = state.search(q, 50, |n, c| tab.offers(n, c, home));
-                let hits: Arc<Vec<_>> = Arc::new(hits.into_iter().map(|(a, b)| (a.to_owned(), b.to_owned())).collect());
-                self.found = Some((q.to_owned(), tab, rev, Arc::clone(&hits)));
+                let hits = state.search(query, 50, |number, conversation| tab.offers(number, conversation, home));
+                let hits: Arc<Vec<_>> = Arc::new(hits.into_iter().map(|(number, name)| (number.to_owned(), name.to_owned())).collect());
+                self.found = Some((query.to_owned(), tab, rev, Arc::clone(&hits)));
                 hits
             }
         }
     }
 
     /// Header of the "Archived" section, unfolds or folds it.
-    fn archived_header(&mut self, ui: &mut egui::Ui, pal: &Palette, n: usize) {
+    fn archived_header(&mut self, ui: &mut egui::Ui, pal: &Palette, count: usize) {
         let icon = if self.archived { Icon::ChevronUp } else { Icon::ChevronDown };
-        if w::section_action(ui, pal, &t!("Archived ({0})", n), icon).clicked() {
+        if widget::section_action(ui, pal, &t!("Archived ({0})", count), icon).clicked() {
             self.archived = !self.archived;
         }
     }
 
     /// `keys`: arrows and Enter are for the list (no message input, menu or Settings).
     pub fn show(&mut self, ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, state: &State, target: &Target, keys: bool) -> Vec<ListAction> {
-        if w::section_action(ui, pal, t!("Contacts"), Icon::Plus).on_hover_text(t!("Write or call: search for a contact")).clicked() {
+        if widget::section_action(ui, pal, t!("Contacts"), Icon::Plus).on_hover_text(t!("Write or call: search for a contact")).clicked() {
             self.focus = true;
         }
-        let r = self.search_field(ui, pal);
+        let response = self.search_field(ui, pal);
         // Search under "Contacts +", set apart from the tabs that filter the list.
-        ui.add_space(3.0 * w::GAP);
+        ui.add_space(3.0 * widget::GAP);
         let tabs = [Tab::Sms, Tab::Calls];
-        let on = tabs.iter().position(|t| *t == self.tab).unwrap_or_default();
-        if let Some(tab) = w::tabs(ui, pal, &[t!("SMS"), t!("Calls")], on).and_then(|i| tabs.get(i)) {
+        let on = tabs.iter().position(|target| *target == self.tab).unwrap_or_default();
+        if let Some(tab) = widget::tabs(ui, pal, &[t!("SMS"), t!("Calls")], on).and_then(|i| tabs.get(i)) {
             (self.tab, self.cursor) = (*tab, 0);
         }
         // Arrows: outside message input (search or no active field), they navigate the list.
-        let typing = ui.ctx().memory(egui::Memory::focused).is_some_and(|id| id != r.id);
+        let typing = ui.ctx().memory(egui::Memory::focused).is_some_and(|id| id != response.id);
         let nav = keys && !typing && !egui::Popup::is_any_open(ui.ctx());
         let (down, up, enter) = ui.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp), i.key_pressed(Key::Enter)));
-        ui.add_space(w::GAP);
-        let q = self.query.trim().to_owned();
-        let search = self.settled(ui.ctx(), &q);
+        ui.add_space(widget::GAP);
+        let query = self.query.trim().to_owned();
+        let search = self.settled(ui.ctx(), &query);
         let calls = self.tab == Tab::Calls;
         // History search results (SMS only), for the query shown.
-        let hits = Some(&state.hits).filter(|h| !calls && h.query == q && (h.busy || !h.items.is_empty()));
+        let hits = Some(&state.hits).filter(|hits| !calls && hits.query == query && (hits.busy || !hits.items.is_empty()));
         let home = state.home();
         let (mut convs, archived): (Vec<_>, Vec<_>) = state
             .convs
             .iter()
-            .filter(|c| self.tab.lists(c, home))
-            .filter(|c| matches(&q, &c.name, &c.number))
+            .filter(|conversation| self.tab.lists(conversation, home))
+            .filter(|conversation| matches(&query, &conversation.name, &conversation.number))
             // SMS tab: archived conversations set apart, except in a search.
-            .partition(|c| calls || !q.is_empty() || !state.flags(&c.key).archived);
+            .partition(|conversation| calls || !query.is_empty() || !state.flags(&conversation.key).archived);
         // Folded: neither shown nor reachable with the keyboard.
         let folded = archived.len();
         if self.archived {
@@ -216,15 +216,15 @@ impl ConvList {
         let first_archived = convs.len() - if self.archived { folded } else { 0 };
         if calls {
             // Most recent call first (the conversations are sorted by their last item).
-            convs.sort_by(|a, b| b.last_call().map(|m| &m.timestamp).cmp(&a.last_call().map(|m| &m.timestamp)));
+            convs.sort_by(|first, second| second.last_call().map(|message| &message.timestamp).cmp(&first.last_call().map(|message| &message.timestamp)));
         }
         // Contacts without a displayed conversation (those are already listed); free number if it can be
         // dialled (and, for SMS, is not a landline).
-        let contacts = self.contacts(state, &q, self.tab, home);
-        let free = (!q.is_empty() && dial_number(&q).is_ok() && self.tab.offers(&q, None, home) && convs.is_empty() && contacts.is_empty()).then_some(q.as_str());
+        let contacts = self.contacts(state, &query, self.tab, home);
+        let free = (!query.is_empty() && dial_number(&query).is_ok() && self.tab.offers(&query, None, home) && convs.is_empty() && contacts.is_empty()).then_some(query.as_str());
         if convs.is_empty() && folded == 0 && contacts.is_empty() && free.is_none() && hits.is_none() {
             let empty = if calls { t!("No calls") } else { t!("No conversations") };
-            w::hint(ui, pal, if q.is_empty() { empty } else { t!("No results") });
+            widget::hint(ui, pal, if query.is_empty() { empty } else { t!("No results") });
             return search.into_iter().collect();
         }
         // Rows in display order (conversations, contacts, free number): keyboard cursor target, built only when picked.
@@ -240,15 +240,15 @@ impl ConvList {
         // The search keeps focus during navigation: typing can continue.
         let moved = self.navigate(rows, nav && down, nav && up);
         // Cursor visible during a search or keyboard navigation.
-        let cursor = (nav && (r.has_focus() || r.lost_focus() || self.kbd || !q.is_empty())).then_some(self.cursor);
-        let mut pick = (nav && enter && rows > 0 && self.enter_opens(r.lost_focus(), r.has_focus())).then(|| row_target(self.cursor));
+        let cursor = (nav && (response.has_focus() || response.lost_focus() || self.kbd || !query.is_empty())).then_some(self.cursor);
+        let mut pick = (nav && enter && rows > 0 && self.enter_opens(response.lost_focus(), response.has_focus())).then(|| row_target(self.cursor));
         let (mut jump, mut more) = (None, false);
         let mut act: Option<ListAction> = None;
         let mut idx = 0usize;
-        let mut line = |ui: &mut egui::Ui, emojis: &mut Emojis, row: &w::Row| {
+        let mut line = |ui: &mut egui::Ui, emojis: &mut Emojis, row: &widget::Row| {
             let here = cursor == Some(idx);
             // Previews: colour emojis, recognisable.
-            let resp = w::row_with(ui, pal, &w::Row { selected: row.selected || here, ..*row }, Some(emojis));
+            let resp = widget::row_with(ui, pal, &widget::Row { selected: row.selected || here, ..*row }, Some(emojis));
             if here && moved {
                 resp.scroll_to_me(None);
             }
@@ -256,18 +256,18 @@ impl ConvList {
             resp
         };
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = w::ROW_GAP;
-            for (i, c) in convs.into_iter().enumerate() {
+            ui.spacing_mut().item_spacing.y = widget::ROW_GAP;
+            for (i, conversation) in convs.into_iter().enumerate() {
                 if i == first_archived {
                     self.archived_header(ui, pal, folded);
                 }
-                let flags = state.flags(&c.key);
-                let title = if c.name.is_empty() { shown_number(Some(&c.number)) } else { &c.name };
-                let last = if calls { c.last_call() } else { c.msgs.last() };
+                let flags = state.flags(&conversation.key);
+                let title = if conversation.name.is_empty() { shown_number(Some(&conversation.number)) } else { &conversation.name };
+                let last = if calls { conversation.last_call() } else { conversation.msgs.last() };
                 let preview = last.map(preview).unwrap_or_default();
-                let stamp = last.map(|m| short_stamp(&m.timestamp)).unwrap_or_default();
-                let unread = if calls { state.unread_calls(c) } else { c.unread };
-                let row = w::Row {
+                let stamp = last.map(|message| short_stamp(&message.timestamp)).unwrap_or_default();
+                let unread = if calls { state.unread_calls(conversation) } else { conversation.unread };
+                let row = widget::Row {
                     icon: Some(if calls {
                         Icon::Phone
                     } else if flags.muted {
@@ -281,12 +281,12 @@ impl ConvList {
                     sub: Some(&preview),
                     hint: &stamp,
                     badge: unread,
-                    selected: matches!(target, Target::Conv(k) if *k == c.key),
+                    selected: matches!(target, Target::Conv(key) if *key == conversation.key),
                     strong: unread > 0,
                 };
                 let resp = line(ui, emojis, &row);
                 if resp.clicked() {
-                    pick = Some(Target::Conv(c.key.clone()));
+                    pick = Some(Target::Conv(conversation.key.clone()));
                 }
                 // In the Calls tab, only the calls go: the SMS of the conversation stay.
                 let label = if calls { t!("Delete call history…") } else { t!("Delete conversation…") };
@@ -294,17 +294,17 @@ impl ConvList {
                     // Calls always ring: muting and archiving are for the SMS.
                     if !calls {
                         let (icon, label) = if flags.muted { (Icon::Bell, t!("Unmute")) } else { (Icon::BellOff, t!("Mute")) };
-                        if w::menu_item(ui, icon, label).clicked() {
-                            act = Some(ListAction::Flags(c.key.clone(), ConvFlags { muted: !flags.muted, ..flags }));
+                        if widget::menu_item(ui, icon, label).clicked() {
+                            act = Some(ListAction::Flags(conversation.key.clone(), ConvFlags { muted: !flags.muted, ..flags }));
                         }
                         let (icon, label) = if flags.archived { (Icon::Unarchive, t!("Unarchive")) } else { (Icon::Archive, t!("Archive")) };
-                        if w::menu_item(ui, icon, label).clicked() {
-                            act = Some(ListAction::Flags(c.key.clone(), ConvFlags { archived: !flags.archived, ..flags }));
+                        if widget::menu_item(ui, icon, label).clicked() {
+                            act = Some(ListAction::Flags(conversation.key.clone(), ConvFlags { archived: !flags.archived, ..flags }));
                         }
                     }
-                    ui.menu_image_text_button(w::small_icon(Icon::Delete, ui.visuals().text_color()), label, |ui| {
+                    ui.menu_image_text_button(widget::small_icon(Icon::Delete, ui.visuals().text_color()), label, |ui| {
                         if ui.button(t!("Confirm deletion")).clicked() {
-                            let key = c.key.clone();
+                            let key = conversation.key.clone();
                             act = Some(if calls { ListAction::DeleteCalls(key) } else { ListAction::Delete(key) });
                         }
                     });
@@ -314,24 +314,24 @@ impl ConvList {
                 self.archived_header(ui, pal, folded);
             }
             if !contacts.is_empty() || free.is_some() {
-                ui.add_space(w::GAP * 2.0);
-                ui.label(w::text(t!("Phonebook"), font::SMALL, pal.muted()));
-                ui.add_space(w::GAP);
+                ui.add_space(widget::GAP * 2.0);
+                ui.label(widget::text(t!("Phonebook"), font::SMALL, pal.muted()));
+                ui.add_space(widget::GAP);
             }
             for (name, number) in contacts.iter() {
-                let row = w::Row { icon: Some(Icon::Account), label: name, sub: Some(number), hint: "", badge: 0, selected: false, strong: false };
+                let row = widget::Row { icon: Some(Icon::Account), label: name, sub: Some(number), hint: "", badge: 0, selected: false, strong: false };
                 if line(ui, emojis, &row).clicked() {
                     pick = Some(Target::Contact { name: name.to_owned(), number: number.to_owned() });
                 }
             }
-            if let Some(n) = free {
-                let row = w::Row { icon: Some(Icon::Plus), label: n, sub: Some(t!("New number")), hint: "", badge: 0, selected: false, strong: false };
+            if let Some(number) = free {
+                let row = widget::Row { icon: Some(Icon::Plus), label: number, sub: Some(t!("New number")), hint: "", badge: 0, selected: false, strong: false };
                 if line(ui, emojis, &row).clicked() {
-                    pick = Some(Target::Contact { name: String::new(), number: n.to_owned() });
+                    pick = Some(Target::Contact { name: String::new(), number: number.to_owned() });
                 }
             }
-            if let Some(h) = hits {
-                (jump, more) = found_messages(ui, pal, emojis, state, h, &q);
+            if let Some(hits) = hits {
+                (jump, more) = found_messages(ui, pal, emojis, state, hits, &query);
             }
         });
         let found = jump.map(ListAction::Jump).into_iter().chain(more.then_some(ListAction::More));
@@ -341,27 +341,27 @@ impl ConvList {
 
 /// "Messages" section: history search results (contact, match in bold, date), then "More results" or
 /// the page on its way. Returns the result clicked and whether the next page is asked.
-fn found_messages(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, state: &State, h: &Hits, q: &str) -> (Option<Hit>, bool) {
-    ui.add_space(w::GAP * 2.0);
-    ui.label(w::text(t!("Messages"), font::SMALL, pal.muted()));
-    ui.add_space(w::GAP);
+fn found_messages(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, state: &State, hits: &Hits, query: &str) -> (Option<Hit>, bool) {
+    ui.add_space(widget::GAP * 2.0);
+    ui.label(widget::text(t!("Messages"), font::SMALL, pal.muted()));
+    ui.add_space(widget::GAP);
     let mut jump = None;
-    for hit in &h.items {
+    for hit in &hits.items {
         let name = state.name_of(&hit.number);
-        let (sub, mark) = excerpt(&hit.text, q, AROUND);
+        let (sub, mark) = excerpt(&hit.text, query, AROUND);
         let stamp = short_stamp(&hit.timestamp);
         let label = name.as_deref().unwrap_or_else(|| shown_number(Some(&hit.number)));
-        let row = w::Row { icon: Some(Icon::MessageText), label, sub: Some(&sub), hint: &stamp, badge: 0, selected: false, strong: false };
-        if w::hit_row(ui, pal, &row, mark, emojis).clicked() {
+        let row = widget::Row { icon: Some(Icon::MessageText), label, sub: Some(&sub), hint: &stamp, badge: 0, selected: false, strong: false };
+        if widget::hit_row(ui, pal, &row, mark, emojis).clicked() {
             jump = Some(hit.clone());
         }
     }
-    ui.add_space(w::GAP);
-    let more = if h.busy {
-        w::hint(ui, pal, t!("Searching…"));
+    ui.add_space(widget::GAP);
+    let more = if hits.busy {
+        widget::hint(ui, pal, t!("Searching…"));
         false
     } else {
-        h.next.is_some() && w::button(ui, pal, t!("More results"), w::Tone::Accent).clicked()
+        hits.next.is_some() && widget::button(ui, pal, t!("More results"), widget::Tone::Accent).clicked()
     };
     (jump, more)
 }
@@ -372,40 +372,40 @@ mod tests {
 
     #[test]
     fn cursor_stays_in_bounds() {
-        let mut l = ConvList::default();
-        assert!(!l.navigate(3, false, false));
-        assert!(!l.kbd);
-        assert!(l.navigate(3, false, true));
-        assert_eq!(l.cursor, 0);
+        let mut list = ConvList::default();
+        assert!(!list.navigate(3, false, false));
+        assert!(!list.kbd);
+        assert!(list.navigate(3, false, true));
+        assert_eq!(list.cursor, 0);
         for _ in 0..5 {
-            l.navigate(3, true, false);
+            list.navigate(3, true, false);
         }
-        assert_eq!(l.cursor, 2);
-        assert!(l.kbd);
+        assert_eq!(list.cursor, 2);
+        assert!(list.kbd);
         // Shortened list (search): cursor brought back to the last row.
-        assert!(!l.navigate(1, false, false));
-        assert_eq!(l.cursor, 0);
+        assert!(!list.navigate(1, false, false));
+        assert_eq!(list.cursor, 0);
     }
 
     #[test]
     fn enter_opens_from_search_or_keyboard() {
-        let mut l = ConvList::default();
-        assert!(l.enter_opens(true, false));
-        assert!(!l.enter_opens(false, false));
-        assert!(!l.enter_opens(false, true));
-        l.navigate(2, true, false);
-        assert!(l.enter_opens(false, false));
+        let mut list = ConvList::default();
+        assert!(list.enter_opens(true, false));
+        assert!(!list.enter_opens(false, false));
+        assert!(!list.enter_opens(false, true));
+        list.navigate(2, true, false);
+        assert!(list.enter_opens(false, false));
         // Search active without validation: Enter stays with the input.
-        assert!(!l.enter_opens(false, true));
+        assert!(!list.enter_opens(false, true));
     }
 
     #[test]
     fn opening_resets_cursor_and_query() {
-        let mut l = ConvList { query: "ma".into(), cursor: 2, kbd: true, focus: false, found: None, tab: Tab::Calls, typed: None, archived: false };
-        l.opened(&Target::Conv("k".into()));
-        assert_eq!((l.query.as_str(), l.cursor, l.kbd), ("ma", 0, false));
-        l.opened(&Target::Contact { name: "Ma".into(), number: "+331".into() });
-        assert_eq!(l.query, "");
+        let mut list = ConvList { query: "ma".into(), cursor: 2, kbd: true, focus: false, found: None, tab: Tab::Calls, typed: None, archived: false };
+        list.opened(&Target::Conv("k".into()));
+        assert_eq!((list.query.as_str(), list.cursor, list.kbd), ("ma", 0, false));
+        list.opened(&Target::Contact { name: "Ma".into(), number: "+331".into() });
+        assert_eq!(list.query, "");
     }
 
     #[test]
@@ -413,7 +413,7 @@ mod tests {
         use crate::model::protocol::Cursor;
         use egui_kittest::kittest::Queryable;
         let hit = Hit { id: 1, key: "600000001".into(), number: "+33600000001".into(), timestamp: "20261015T103000".into(), text: "☀️ Un bel été 🌊".into(), outgoing: false };
-        let h = Hits { query: "ete".into(), items: vec![hit], next: Some(Cursor { ts: "20261015T103000".into(), id: 1 }), busy: false };
+        let hits = Hits { query: "ete".into(), items: vec![hit], next: Some(Cursor { ts: "20261015T103000".into(), id: 1 }), busy: false };
         let state = State::default();
         let (mut more, mut jump) = (false, None);
         // Fonts set at the first frame are bound from the next one only (`bold` family of the match).
@@ -424,8 +424,8 @@ mod tests {
                 ui.ctx().request_repaint();
                 return;
             }
-            let (j, m) = found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &h, "ete");
-            more |= m;
+            let (j, messages) = found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &hits, "ete");
+            more |= messages;
             if j.is_some() {
                 jump = j;
             }
@@ -452,7 +452,7 @@ mod tests {
         }
         let (open, kept) = (state.key("+33600000001"), state.key("+33600000002"));
         state.apply(Out::Conv { key: kept.clone(), flags: ConvFlags { muted: false, archived: true } });
-        let title = |k: &str| shown_number(Some(&state.conv(k).unwrap().number)).to_owned();
+        let title = |key: &str| shown_number(Some(&state.conv(key).unwrap().number)).to_owned();
         let (open_title, kept_title) = (title(&open), title(&kept));
         let (mut list, mut emojis, mut acts) = (ConvList::default(), Emojis::default(), vec![]);
         let mut fonts = false;
@@ -480,10 +480,10 @@ mod tests {
     #[test]
     fn found_messages_shows_the_page_on_its_way() {
         use egui_kittest::kittest::Queryable;
-        let h = Hits { query: "ete".into(), busy: true, ..Hits::default() };
+        let hits = Hits { query: "ete".into(), busy: true, ..Hits::default() };
         let state = State::default();
         let harness = egui_kittest::Harness::new_ui(|ui| {
-            found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &h, "ete");
+            found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &hits, "ete");
         });
         harness.get_by_label(t!("Searching…"));
         assert!(harness.query_by_label(t!("More results")).is_none());

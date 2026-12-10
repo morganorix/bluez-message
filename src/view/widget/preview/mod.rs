@@ -80,22 +80,22 @@ impl Previews {
 
     /// Marks `url` as the most recently shown.
     fn touch(&mut self, url: &str) {
-        if let Some(i) = self.order.iter().position(|u| u == url)
-            && let Some(u) = self.order.remove(i)
+        if let Some(i) = self.order.iter().position(|queued| queued == url)
+            && let Some(queued) = self.order.remove(i)
         {
-            self.order.push_back(u);
+            self.order.push_back(queued);
         }
     }
 
     fn receive(&mut self, ctx: &egui::Context) {
         let Some((_, rx)) = &self.worker else { return };
         let done: Vec<_> = rx.try_iter().collect();
-        for (url, f) in done {
-            let card = f.map(|f| Card {
-                title: f.meta.title,
-                description: f.meta.description,
-                domain: f.domain,
-                image: f.image.map(|img| ctx.load_texture("link-preview", img, egui::TextureOptions::LINEAR)),
+        for (url, found) in done {
+            let card = found.map(|found| Card {
+                title: found.meta.title,
+                description: found.meta.description,
+                domain: found.domain,
+                image: found.image.map(|img| ctx.load_texture("link-preview", img, egui::TextureOptions::LINEAR)),
             });
             self.insert(url, Entry::Ready(card));
         }
@@ -124,14 +124,14 @@ impl Previews {
     }
 
     fn insert(&mut self, url: String, entry: Entry) {
-        if let Some(e) = self.cache.get_mut(&url) {
-            *e = entry;
+        if let Some(cached) = self.cache.get_mut(&url) {
+            *cached = entry;
             return;
         }
         if self.order.len() >= CACHE {
             // At most `QUEUE` + 1 entries are pending: an evictable one always exists.
             let cache = &self.cache;
-            let i = self.order.iter().position(|u| !matches!(cache.get(u), Some(Entry::Pending))).unwrap_or(0);
+            let i = self.order.iter().position(|queued| !matches!(cache.get(queued), Some(Entry::Pending))).unwrap_or(0);
             if let Some(old) = self.order.remove(i) {
                 self.cache.remove(&old);
             }
@@ -155,15 +155,15 @@ fn spawn(ctx: egui::Context) -> Option<Worker> {
     });
     match started {
         Ok(_) => Some((tx, rx)),
-        Err(e) => {
-            tracing::warn!("link previews: thread not started: {e}");
+        Err(error) => {
+            tracing::warn!("link previews: thread not started: {error}");
             None
         }
     }
 }
 
 fn https(url: &str) -> bool {
-    url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
+    url.get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
 }
 
 /// Host of `url` without `www.`, for display and logs.
@@ -181,41 +181,41 @@ mod tests {
     #[test]
     fn non_https_never_fetched() {
         let ctx = egui::Context::default();
-        let mut p = Previews::default();
+        let mut previews = Previews::default();
         for url in ["http://example.com/", "ftp://example.com/"] {
-            assert!(p.get(&ctx, url).is_none());
+            assert!(previews.get(&ctx, url).is_none());
         }
-        assert!(p.worker.is_none());
+        assert!(previews.worker.is_none());
         assert_eq!(domain("https://www.Example.com/a").as_deref(), Some("example.com"));
     }
 
     #[test]
     fn cache_is_bounded() {
-        let mut p = Previews::default();
+        let mut previews = Previews::default();
         for i in 0..CACHE + 10 {
-            p.insert(format!("https://{i}.example/"), Entry::Ready(None));
+            previews.insert(format!("https://{i}.example/"), Entry::Ready(None));
         }
-        assert_eq!((p.cache.len(), p.order.len()), (CACHE, CACHE));
-        assert!(!p.cache.contains_key("https://0.example/"));
-        p.insert(format!("https://{}.example/", CACHE + 9), Entry::Pending);
-        assert_eq!(p.order.len(), CACHE);
+        assert_eq!((previews.cache.len(), previews.order.len()), (CACHE, CACHE));
+        assert!(!previews.cache.contains_key("https://0.example/"));
+        previews.insert(format!("https://{}.example/", CACHE + 9), Entry::Pending);
+        assert_eq!(previews.order.len(), CACHE);
     }
 
     #[test]
     fn eviction_keeps_pending_and_recently_shown() {
-        let mut p = Previews::default();
-        p.insert("https://pending.example/".into(), Entry::Pending);
-        p.insert("https://shown.example/".into(), Entry::Ready(None));
+        let mut previews = Previews::default();
+        previews.insert("https://pending.example/".into(), Entry::Pending);
+        previews.insert("https://shown.example/".into(), Entry::Ready(None));
         for i in 0..CACHE - 2 {
-            p.insert(format!("https://{i}.example/"), Entry::Ready(None));
+            previews.insert(format!("https://{i}.example/"), Entry::Ready(None));
         }
-        p.touch("https://shown.example/");
-        p.insert("https://new.example/".into(), Entry::Ready(None));
-        p.insert("https://newer.example/".into(), Entry::Ready(None));
-        assert!(p.cache.contains_key("https://pending.example/"));
-        assert!(p.cache.contains_key("https://shown.example/"));
-        assert!(!p.cache.contains_key("https://0.example/"));
-        assert!(!p.cache.contains_key("https://1.example/"));
-        assert_eq!(p.order.len(), CACHE);
+        previews.touch("https://shown.example/");
+        previews.insert("https://new.example/".into(), Entry::Ready(None));
+        previews.insert("https://newer.example/".into(), Entry::Ready(None));
+        assert!(previews.cache.contains_key("https://pending.example/"));
+        assert!(previews.cache.contains_key("https://shown.example/"));
+        assert!(!previews.cache.contains_key("https://0.example/"));
+        assert!(!previews.cache.contains_key("https://1.example/"));
+        assert_eq!(previews.order.len(), CACHE);
     }
 }

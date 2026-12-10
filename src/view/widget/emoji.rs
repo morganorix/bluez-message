@@ -13,24 +13,24 @@ use unicode_properties::{EmojiStatus, UnicodeEmoji};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::view::theme::font;
-use crate::view::widget as w;
+use crate::view::widget;
 use crate::view::widget::link::{self, Span};
 
 /// Character displayed as an emoji by default (`Emoji_Presentation`), skin tones and regional indicators included.
-fn presentation(c: char) -> bool {
-    use EmojiStatus as S;
+fn presentation(character: char) -> bool {
+    use EmojiStatus as Status;
     matches!(
-        c.emoji_status(),
-        S::EmojiPresentation | S::EmojiPresentationAndModifierBase | S::EmojiPresentationAndEmojiComponent | S::EmojiPresentationAndModifierAndEmojiComponent
+        character.emoji_status(),
+        Status::EmojiPresentation | Status::EmojiPresentationAndModifierBase | Status::EmojiPresentationAndEmojiComponent | Status::EmojiPresentationAndModifierAndEmojiComponent
     )
 }
 
 /// Grapheme cluster (UAX #29) shown as an emoji (UTS #51): an `Emoji` character by default in emoji
 /// presentation, or made one by VS16, a keycap or a skin tone; VS15 asks for text (`☀︎`, `#`, `©` stay text).
-fn is_emoji(g: &str) -> bool {
-    let mut cs = g.chars();
+fn is_emoji(grapheme: &str) -> bool {
+    let mut cs = grapheme.chars();
     let Some(first) = cs.next() else { return false };
-    first.is_emoji_char() && !g.contains('\u{FE0E}') && (presentation(first) || cs.any(|c| c == '\u{FE0F}' || c == '\u{20E3}' || presentation(c)))
+    first.is_emoji_char() && !grapheme.contains('\u{FE0E}') && (presentation(first) || cs.any(|character| character == '\u{FE0F}' || character == '\u{20E3}' || presentation(character)))
 }
 
 /// `text` contains at least one emoji.
@@ -48,16 +48,16 @@ pub enum Piece<'a> {
 /// Splits `text` into text and emoji runs, by grapheme cluster.
 #[must_use]
 pub fn split(text: &str) -> Vec<Piece<'_>> {
-    let piece = |emoji, s| if emoji { Piece::Emoji(s) } else { Piece::Text(s) };
+    let piece = |emoji, text| if emoji { Piece::Emoji(text) } else { Piece::Text(text) };
     let (mut out, mut start, mut emoji) = (vec![], 0, false);
-    for (i, g) in text.grapheme_indices(true) {
-        let e = is_emoji(g);
-        if e != emoji && i > start {
+    for (i, grapheme) in text.grapheme_indices(true) {
+        let is_emoji_piece = is_emoji(grapheme);
+        if is_emoji_piece != emoji && i > start {
             #[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
             out.push(piece(emoji, &text[start..i]));
             start = i;
         }
-        emoji = e;
+        emoji = is_emoji_piece;
     }
     if start < text.len() {
         #[expect(clippy::string_slice, reason = "bounds come from `grapheme_indices`: always character boundaries")]
@@ -70,15 +70,15 @@ pub fn split(text: &str) -> Vec<Piece<'_>> {
 /// A sequence (skin tone, family, flag) counts as one.
 #[must_use]
 pub fn only(text: &str) -> bool {
-    let mut n = 0;
-    for g in text.graphemes(true) {
-        if is_emoji(g) {
-            n += 1;
-        } else if !g.chars().all(char::is_whitespace) {
+    let mut expected = 0;
+    for grapheme in text.graphemes(true) {
+        if is_emoji(grapheme) {
+            expected += 1;
+        } else if !grapheme.chars().all(char::is_whitespace) {
             return false;
         }
     }
-    (1..=3).contains(&n)
+    (1..=3).contains(&expected)
 }
 
 /// Longer emoji run: displayed as text (bounds the work per run).
@@ -93,29 +93,29 @@ const RASTER_H: u32 = 128;
 
 /// Twemoji SVG of an emoji sequence; VS16 is absent from the keys of single characters (`❤`)
 /// but present inside ZWJ sequences (`👨🏻‍❤️‍👨🏻`), so both spellings are tried.
-fn asset(e: &str) -> Option<&'static SvgTwemojiAsset> {
-    SvgTwemojiAsset::from_emoji(e).or_else(|| e.contains('\u{FE0F}').then(|| SvgTwemojiAsset::from_emoji(&e.replace('\u{FE0F}', ""))).flatten())
+fn asset(emoji: &str) -> Option<&'static SvgTwemojiAsset> {
+    SvgTwemojiAsset::from_emoji(emoji).or_else(|| emoji.contains('\u{FE0F}').then(|| SvgTwemojiAsset::from_emoji(&emoji.replace('\u{FE0F}', ""))).flatten())
 }
 
 /// Twemoji images of a grapheme: the sequence itself, otherwise each part of a ZWJ sequence
 /// that Twemoji does not draw (as a font would); `None` if a part is missing.
-fn assets(g: &str, out: &mut Vec<&'static SvgTwemojiAsset>) -> Option<()> {
-    if let Some(a) = asset(g) {
-        out.push(a);
+fn assets(grapheme: &str, out: &mut Vec<&'static SvgTwemojiAsset>) -> Option<()> {
+    if let Some(mark_start) = asset(grapheme) {
+        out.push(mark_start);
         return Some(());
     }
-    if !g.contains('\u{200D}') {
+    if !grapheme.contains('\u{200D}') {
         return None;
     }
-    for part in g.split('\u{200D}').filter(|p| !p.is_empty()) {
+    for part in grapheme.split('\u{200D}').filter(|part| !part.is_empty()) {
         out.push(asset(part)?);
     }
     Some(())
 }
 
 /// Bytes URI of `a`, from its code points (`bytes://twemoji/1f44b-1f3fd.svg`).
-fn uri(a: &SvgTwemojiAsset) -> String {
-    let hex: Vec<String> = a.emoji.chars().map(|c| format!("{:x}", u32::from(c))).collect();
+fn uri(mark_start: &SvgTwemojiAsset) -> String {
+    let hex: Vec<String> = mark_start.emoji.chars().map(|character| format!("{:x}", u32::from(character))).collect();
     format!("bytes://twemoji/{}.svg", hex.join("-"))
 }
 
@@ -139,9 +139,9 @@ fn textures(loaded: &mut HashMap<String, u64>, ctx: &egui::Context, svgs: &Svgs,
         if !loaded.contains_key(uri) {
             if loaded.len() >= MAX_IMAGES {
                 // Rasterised again if they come back on screen.
-                loaded.retain(|u, used| {
+                loaded.retain(|uri, used| {
                     *used == frame || {
-                        ctx.forget_image(u);
+                        ctx.forget_image(uri);
                         false
                     }
                 });
@@ -166,8 +166,8 @@ fn textures(loaded: &mut HashMap<String, u64>, ctx: &egui::Context, svgs: &Svgs,
                 ctx.request_repaint();
                 return None;
             }
-            Err(e) => {
-                tracing::debug!("emoji {uri}: {e}");
+            Err(error) => {
+                tracing::debug!("emoji {uri}: {error}");
                 return None;
             }
         }
@@ -190,9 +190,9 @@ impl Emojis {
         let mut found = vec![];
         let svgs = run
             .graphemes(true)
-            .try_for_each(|g| assets(g, &mut found))
-            .map(|()| found.iter().map(|a| (uri(a), a.data.0.as_bytes())).collect::<Svgs>());
-        let out = svgs.as_ref().and_then(|s| textures(&mut self.loaded, ctx, s, frame));
+            .try_for_each(|grapheme| assets(grapheme, &mut found))
+            .map(|()| found.iter().map(|mark_start| (uri(mark_start), mark_start.data.0.as_bytes())).collect::<Svgs>());
+        let out = svgs.as_ref().and_then(|svgs| textures(&mut self.loaded, ctx, svgs, frame));
         if self.runs.len() >= MAX_RUNS {
             self.runs.retain(|_, (_, used)| *used == frame);
         }
@@ -203,14 +203,14 @@ impl Emojis {
     }
 
     /// Width of the `run` at height `h`; `None` if it is displayed as text.
-    pub fn width(&mut self, ctx: &egui::Context, run: &str, h: f32) -> Option<f32> {
-        self.images(ctx, run).map(|imgs| imgs.iter().map(|t| width(t, h)).sum())
+    pub fn width(&mut self, ctx: &egui::Context, run: &str, height: f32) -> Option<f32> {
+        self.images(ctx, run).map(|imgs| imgs.iter().map(|text| width(text, height)).sum())
     }
 
     /// `text` at `size` and `ink`, colour emojis and clickable web links; wraps like a label.
     pub fn label(&mut self, ui: &mut egui::Ui, text: &str, size: f32, ink: Color32) -> egui::Response {
         if !any(text) && !link::any(text) {
-            return ui.label(w::text(text, size, ink));
+            return ui.label(widget::text(text, size, ink));
         }
         ui.vertical(|ui| {
             // One line per paragraph: a multi-line label would break the flow.
@@ -218,26 +218,26 @@ impl Emojis {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     // Empty line: its height, as in a label.
-                    for p in if line.is_empty() { vec![Piece::Text(" ")] } else { split(line) } {
-                        let imgs = match p {
-                            Piece::Emoji(e) => self.images(ui.ctx(), e),
+                    for piece in if line.is_empty() { vec![Piece::Text(" ")] } else { split(line) } {
+                        let imgs = match piece {
+                            Piece::Emoji(emoji) => self.images(ui.ctx(), emoji),
                             Piece::Text(_) => None,
                         };
                         if let Some(imgs) = imgs {
-                            for t in &imgs {
-                                ui.add(image(t, size * EMOJI_SCALE, ink));
+                            for text in &imgs {
+                                ui.add(image(text, size * EMOJI_SCALE, ink));
                             }
-                        } else if let Piece::Text(s) = p {
-                            for span in link::spans(s) {
+                        } else if let Piece::Text(run) = piece {
+                            for span in link::spans(run) {
                                 match span {
                                     // Hyperlink colour of the theme (accent).
                                     Span::Link(url) => ui.hyperlink_to(egui::RichText::new(url).size(size), url),
-                                    Span::Text(s) => ui.label(w::text(s, size, ink)),
+                                    Span::Text(text) => ui.label(widget::text(text, size, ink)),
                                 };
                             }
                         } else {
-                            let (Piece::Text(s) | Piece::Emoji(s)) = p;
-                            ui.label(w::text(s, size, ink));
+                            let (Piece::Text(run) | Piece::Emoji(run)) = piece;
+                            ui.label(widget::text(run, size, ink));
                         }
                     }
                 });
@@ -249,46 +249,46 @@ impl Emojis {
     /// A line placed left-aligned at `p` (vertically centred), colour emojis at full opacity
     /// (recognisable even in greyed text), cut at `max_w`; `false` without emoji, the caller
     /// then places it as text.
-    pub fn paint_line(&mut self, ui: &egui::Ui, text: &str, p: Pos2, font: &FontId, c: Color32, max_w: f32) -> bool {
-        self.paint_marked(ui, text, p, (font, c), max_w, None)
+    pub fn paint_line(&mut self, ui: &egui::Ui, text: &str, position: Pos2, font: &FontId, color: Color32, max_w: f32) -> bool {
+        self.paint_marked(ui, text, position, (font, color), max_w, None)
     }
 
     /// [`Self::paint_line`] with the bytes `mark` of `text` in another style (search hit in bold).
-    pub fn paint_marked(&mut self, ui: &egui::Ui, text: &str, p: Pos2, (font, c): (&FontId, Color32), max_w: f32, mark: Option<&(Range<usize>, &FontId, Color32)>) -> bool {
+    pub fn paint_marked(&mut self, ui: &egui::Ui, text: &str, position: Pos2, (font, color): (&FontId, Color32), max_w: f32, mark: Option<&(Range<usize>, &FontId, Color32)>) -> bool {
         // A single line never shows more than this: the rest of a long message is not split.
         let text = text.get(..text.floor_char_boundary(PAINT_MAX)).unwrap_or(text);
         if !any(text) {
             return false;
         }
-        let h = font.size * EMOJI_SCALE;
-        let (mut x, end, mut off) = (p.x, p.x + max_w, 0);
+        let height = font.size * EMOJI_SCALE;
+        let (mut x, end, mut off) = (position.x, position.x + max_w, 0);
         for piece in split(text) {
-            let (Piece::Text(s) | Piece::Emoji(s)) = piece;
+            let (Piece::Text(run) | Piece::Emoji(run)) = piece;
             let start = off;
-            off += s.len();
+            off += run.len();
             let imgs = match piece {
-                Piece::Emoji(e) => self.images(ui.ctx(), e),
+                Piece::Emoji(emoji) => self.images(ui.ctx(), emoji),
                 Piece::Text(_) => None,
             };
             if let Some(imgs) = imgs {
-                for t in &imgs {
-                    let w = width(t, h);
-                    if x + w > end {
-                        ui.painter().text(egui::pos2(x, p.y), egui::Align2::LEFT_CENTER, "…", font.clone(), c);
+                for text in &imgs {
+                    let width = width(text, height);
+                    if x + width > end {
+                        ui.painter().text(egui::pos2(x, position.y), egui::Align2::LEFT_CENTER, "…", font.clone(), color);
                         return true;
                     }
-                    image(t, h, Color32::WHITE).paint_at(ui, egui::Rect::from_min_size(egui::pos2(x, p.y - h / 2.0), egui::vec2(w, h)));
-                    x += w;
+                    image(text, height, Color32::WHITE).paint_at(ui, egui::Rect::from_min_size(egui::pos2(x, position.y - height / 2.0), egui::vec2(width, height)));
+                    x += width;
                 }
             } else {
                 let mut job = LayoutJob::default();
                 // Piece cut around the mark (bounds relative to the piece, kept on char boundaries by `split`).
-                let (a, b) = mark.map_or((s.len(), s.len()), |(m, ..)| {
-                    let a = m.start.clamp(start, off) - start;
-                    (a, m.end.clamp(start, off) - start)
+                let (mark_start, mark_end) = mark.map_or((run.len(), run.len()), |(mark, ..)| {
+                    let from = mark.start.clamp(start, off) - start;
+                    (from, mark.end.clamp(start, off) - start)
                 });
-                let marked = mark.map_or_else(|| TextFormat::simple(font.clone(), c), |(_, f, mc)| TextFormat::simple((*f).clone(), *mc));
-                for (part, fmt) in [(s.get(..a), TextFormat::simple(font.clone(), c)), (s.get(a..b), marked), (s.get(b..), TextFormat::simple(font.clone(), c))] {
+                let marked = mark.map_or_else(|| TextFormat::simple(font.clone(), color), |(_, format, mc)| TextFormat::simple((*format).clone(), *mc));
+                for (part, fmt) in [(run.get(..mark_start), TextFormat::simple(font.clone(), color)), (run.get(mark_start..mark_end), marked), (run.get(mark_end..), TextFormat::simple(font.clone(), color))] {
                     // Never empty by mistake: `a <= b` lie in `s`, on boundaries kept by `split` and checked by the caller.
                     let part = part.unwrap_or_default();
                     if !part.is_empty() {
@@ -296,10 +296,10 @@ impl Emojis {
                     }
                 }
                 job.wrap = TextWrapping::truncate_at_width((end - x).max(0.0));
-                let g = ui.painter().layout_job(job);
-                let (w, elided) = (g.size().x, g.elided);
-                ui.painter().galley(egui::pos2(x, p.y - g.size().y / 2.0), g, c);
-                x += w;
+                let galley = ui.painter().layout_job(job);
+                let (width, elided) = (galley.size().x, galley.elided);
+                ui.painter().galley(egui::pos2(x, position.y - galley.size().y / 2.0), galley, color);
+                x += width;
                 if elided {
                     return true;
                 }
@@ -308,11 +308,11 @@ impl Emojis {
         true
     }
 
-    /// Input field (`w::field`) of width `max_w`, with colour emojis: each run is laid out
+    /// Input field (`widget::field`) of width `max_w`, with colour emojis: each run is laid out
     /// transparent, widened to its images, which are painted over it.
     pub fn field(&mut self, ui: &mut egui::Ui, text: &mut String, hint: &str, max_w: f32) -> egui::Response {
-        let font = &w::regular(font::BODY);
-        let h = font.size * EMOJI_SCALE;
+        let font = &widget::regular(font::BODY);
+        let height = font.size * EMOJI_SCALE;
         // Colour of `TextEdit` when none is given.
         let ink = ui.visuals().override_text_color.unwrap_or_else(|| ui.visuals().widgets.inactive.text_color());
         let mut lay = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
@@ -320,59 +320,59 @@ impl Emojis {
             for piece in split(buf.as_str()) {
                 let fmt = TextFormat::simple(font.clone(), ink);
                 match piece {
-                    Piece::Emoji(e) if let Some(w) = self.width(ui.ctx(), e, h) => {
-                        let plain = ui.fonts_mut(|f| f.layout_no_wrap(e.to_owned(), font.clone(), ink)).size().x;
+                    Piece::Emoji(emoji) if let Some(width) = self.width(ui.ctx(), emoji, height) => {
+                        let plain = ui.fonts_mut(|fonts| fonts.layout_no_wrap(emoji.to_owned(), font.clone(), ink)).size().x;
                         // The run takes exactly `w`: widened, or shrunk when egui lays out each part of
                         // a sequence (family, ZWJ) as its own glyph.
-                        let (lead, size) = if plain > w { (0.0, font.size * w / plain) } else { (w - plain, font.size) };
+                        let (lead, size) = if plain > width { (0.0, font.size * width / plain) } else { (width - plain, font.size) };
                         let font_id = FontId::new(size, font.family.clone());
-                        job.append(e, lead, TextFormat { font_id, color: Color32::TRANSPARENT, ..fmt });
+                        job.append(emoji, lead, TextFormat { font_id, color: Color32::TRANSPARENT, ..fmt });
                     }
-                    Piece::Text(s) | Piece::Emoji(s) => job.append(s, 0.0, fmt),
+                    Piece::Text(run) | Piece::Emoji(run) => job.append(run, 0.0, fmt),
                 }
             }
             job.wrap.max_width = wrap;
-            ui.fonts_mut(|f| f.layout_job(job))
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
         };
-        let out = w::field(text, hint).desired_width(max_w).layouter(&mut lay).show(ui);
+        let out = widget::field(text, hint).desired_width(max_w).layouter(&mut lay).show(ui);
         let painter = ui.painter_at(out.text_clip_rect);
         let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
         let mut end = 0;
         for piece in split(out.galley.text()) {
-            let (Piece::Text(s) | Piece::Emoji(s)) = piece;
-            end += s.chars().count();
-            let Piece::Emoji(e) = piece else { continue };
-            let Some(imgs) = self.images(ui.ctx(), e) else { continue };
+            let (Piece::Text(run) | Piece::Emoji(run)) = piece;
+            end += run.chars().count();
+            let Piece::Emoji(emoji) = piece else { continue };
+            let Some(imgs) = self.images(ui.ctx(), emoji) else { continue };
             // The run, as wide as its images (laid out as above), ends at `r`.
-            let r = out.galley.pos_from_cursor(egui::text::CCursor::new(end)).translate(out.galley_pos.to_vec2());
-            let mut x = r.max.x - imgs.iter().map(|t| width(t, h)).sum::<f32>();
-            for t in &imgs {
-                let w = width(t, h);
-                painter.image(t.id, egui::Rect::from_min_size(egui::pos2(x, r.center().y - h / 2.0), egui::vec2(w, h)), uv, Color32::WHITE);
-                x += w;
+            let rect = out.galley.pos_from_cursor(egui::text::CCursor::new(end)).translate(out.galley_pos.to_vec2());
+            let mut x = rect.max.x - imgs.iter().map(|text| width(text, height)).sum::<f32>();
+            for text in &imgs {
+                let width = width(text, height);
+                painter.image(text.id, egui::Rect::from_min_size(egui::pos2(x, rect.center().y - height / 2.0), egui::vec2(width, height)), uv, Color32::WHITE);
+                x += width;
             }
         }
         out.response.response
     }
 
     /// Button of the emoji `emoji` at height `h`, in colour if Twemoji has it (otherwise as text).
-    pub fn button(&mut self, ctx: &egui::Context, emoji: &str, h: f32, ink: Color32) -> egui::Button<'static> {
+    pub fn button(&mut self, ctx: &egui::Context, emoji: &str, height: f32, ink: Color32) -> egui::Button<'static> {
         match self.images(ctx, emoji).as_deref() {
-            Some([img]) => egui::Button::image(image(img, h, ink)),
-            _ => egui::Button::new(w::text(emoji, h, ink)),
+            Some([img]) => egui::Button::image(image(img, height, ink)),
+            _ => egui::Button::new(widget::text(emoji, height, ink)),
         }
     }
 
     /// Draws `run` centred on `center`, height `h`, each emoji rotated by `angle` around its
     /// centre; `false` if it is displayed as text (to be drawn by the caller).
-    pub fn paint(&mut self, ui: &egui::Ui, run: &str, center: egui::Pos2, h: f32, angle: f32, ink: Color32) -> bool {
+    pub fn paint(&mut self, ui: &egui::Ui, run: &str, center: egui::Pos2, height: f32, angle: f32, ink: Color32) -> bool {
         let Some(imgs) = self.images(ui.ctx(), run) else { return false };
-        let mut x = center.x - imgs.iter().map(|t| width(t, h)).sum::<f32>() / 2.0;
-        for t in &imgs {
-            let w = width(t, h);
-            let r = egui::Rect::from_center_size(egui::pos2(x + w / 2.0, center.y), egui::vec2(w, h));
-            image(t, h, ink).rotate(angle, egui::Vec2::splat(0.5)).paint_at(ui, r);
-            x += w;
+        let mut x = center.x - imgs.iter().map(|text| width(text, height)).sum::<f32>() / 2.0;
+        for text in &imgs {
+            let width = width(text, height);
+            let rect = egui::Rect::from_center_size(egui::pos2(x + width / 2.0, center.y), egui::vec2(width, height));
+            image(text, height, ink).rotate(angle, egui::Vec2::splat(0.5)).paint_at(ui, rect);
+            x += width;
         }
         true
     }
@@ -384,13 +384,13 @@ const PAINT_MAX: usize = 1024;
 /// Height of an emoji in text, relative to the font size: the image has its margins.
 const EMOJI_SCALE: f32 = 1.25;
 
-fn width(t: &SizedTexture, h: f32) -> f32 {
-    h * t.size.x / t.size.y
+fn width(text: &SizedTexture, height: f32) -> f32 {
+    height * text.size.x / text.size.y
 }
 
 /// Image of an emoji at height `h` (width per its proportions), with the opacity of `ink`.
-fn image(t: &SizedTexture, h: f32, ink: Color32) -> egui::Image<'static> {
-    egui::Image::new((t.id, egui::vec2(width(t, h), h))).tint(Color32::from_white_alpha(ink.a()))
+fn image(text: &SizedTexture, height: f32, ink: Color32) -> egui::Image<'static> {
+    egui::Image::new((text.id, egui::vec2(width(text, height), height))).tint(Color32::from_white_alpha(ink.a()))
 }
 
 #[cfg(test)]
@@ -415,7 +415,7 @@ mod tests {
             });
             harness.get_by_label("https://example.com/a").click();
             harness.step();
-            let opened = harness.output().platform_output.commands.iter().any(|c| matches!(c, OutputCommand::OpenUrl(u) if u.url == "https://example.com/a"));
+            let opened = harness.output().platform_output.commands.iter().any(|character| matches!(character, OutputCommand::OpenUrl(open_url) if open_url.url == "https://example.com/a"));
             assert!(opened, "{text}");
         }
         let harness = egui_kittest::Harness::new_ui(|ui| {
@@ -427,11 +427,11 @@ mod tests {
 
     #[test]
     fn emoji_only_messages() {
-        for t in ["😊", " 👍🏽 ", "❤️", "🎉🎉🎉", "👨‍👩‍👧", "✅", "🇫🇷🇫🇷🇫🇷", "‼️", "↩️", "1️⃣", "☝🏽"] {
-            assert!(only(t), "{t}");
+        for text in ["😊", " 👍🏽 ", "❤️", "🎉🎉🎉", "👨‍👩‍👧", "✅", "🇫🇷🇫🇷🇫🇷", "‼️", "↩️", "1️⃣", "☝🏽"] {
+            assert!(only(text), "{text}");
         }
-        for t in ["", "  ", "ok 👍", "😀😀😀😀", "A aimé « 😊 »", "1", "→", "⌘", "©", "☀", "☀\u{FE0E}", "#"] {
-            assert!(!only(t), "{t}");
+        for text in ["", "  ", "ok 👍", "😀😀😀😀", "A aimé « 😊 »", "1", "→", "⌘", "©", "☀", "☀\u{FE0E}", "#"] {
+            assert!(!only(text), "{text}");
         }
     }
 
@@ -449,10 +449,10 @@ mod tests {
     #[test]
     fn twemoji_covers_sequences() {
         // ZWJ, skin tone, flag, keycap, VS16 absent from the key, VS16 inside a ZWJ key, unknown ZWJ.
-        for (g, n) in [("👨‍👩‍👧", 1), ("👋🏽", 1), ("🇫🇷", 1), ("1️⃣", 1), ("❤️", 1), ("👨🏻‍❤️‍👨🏻", 1), ("😀\u{200D}😀", 2)] {
+        for (grapheme, expected) in [("👨‍👩‍👧", 1), ("👋🏽", 1), ("🇫🇷", 1), ("1️⃣", 1), ("❤️", 1), ("👨🏻‍❤️‍👨🏻", 1), ("😀\u{200D}😀", 2)] {
             let mut out = vec![];
-            assert!(assets(g, &mut out).is_some(), "{g}");
-            assert_eq!(out.len(), n, "{g}");
+            assert!(assets(grapheme, &mut out).is_some(), "{grapheme}");
+            assert_eq!(out.len(), expected, "{grapheme}");
         }
         assert!(assets("a", &mut vec![]).is_none());
         assert_eq!(uri(asset("👋🏽").unwrap()), "bytes://twemoji/1f44b-1f3fd.svg");
