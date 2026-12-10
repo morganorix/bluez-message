@@ -4,3 +4,4 @@
 /packaging/arch/*.pkg.tar.zst
 /packaging/arch/*.pkg.tar.zst.sha256
 /packaging/arch/*.pkg.tar.zst.sig
+/.claude
