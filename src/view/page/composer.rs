@@ -39,7 +39,7 @@ impl Composer {
             if std::mem::take(&mut self.focus) {
                 response.request_focus();
             }
-            if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
                 act = Some(ComposerAction::Leave);
             }
             let pick = widget::icon_button(ui, pal, Icon::Emoji).on_hover_text(t!("Emoji"));
@@ -56,7 +56,7 @@ impl Composer {
                     }
                 });
             });
-            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let enter = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             if widget::button(ui, pal, t!("SEND"), widget::Tone::Accent).clicked() || enter {
                 act = Some(ComposerAction::Send);
                 response.request_focus();

@@ -204,7 +204,7 @@ impl Wizard {
             if response.changed() {
                 self.bad = false;
             }
-            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if widget::button(ui, pal, t!("USE"), widget::Tone::Neutral).clicked() || enter {
                 match self.manual.trim().parse::<BtAddr>() {
                     Ok(address) => self.chosen = Some(address),

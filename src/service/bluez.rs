@@ -313,7 +313,7 @@ fn phone_profiles(device: &HashMap<String, OwnedVariant>) -> bool {
 /// Phone by its profiles, its class or its icon (not yet paired: profiles often unknown).
 pub(crate) fn is_phone(device: &HashMap<String, OwnedVariant>) -> bool {
     let class = device.get("Class").and_then(|value| u32::try_from(value).ok()).is_some_and(|class| class & 0x1F00 == CLASS_PHONE);
-    class || prop_str(device, "Icon").is_some_and(|i| i.starts_with("phone")) || phone_profiles(device)
+    class || prop_str(device, "Icon").is_some_and(|icon| icon.starts_with("phone")) || phone_profiles(device)
 }
 
 #[cfg(test)]

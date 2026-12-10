@@ -125,16 +125,16 @@ impl State {
 
     /// Next step towards the pending search result: focus if loaded, else one more page or give up.
     fn reach(&mut self) {
-        let Some(j) = &self.jump else { return };
-        let key = j.hit.key.clone();
-        let target = Focus { key: key.clone(), timestamp: j.hit.timestamp.clone(), text: j.hit.text.clone(), outgoing: j.hit.outgoing, at: Instant::now() };
+        let Some(jump) = &self.jump else { return };
+        let key = jump.hit.key.clone();
+        let target = Focus { key: key.clone(), timestamp: jump.hit.timestamp.clone(), text: jump.hit.text.clone(), outgoing: jump.hit.outgoing, at: Instant::now() };
         if self.conv(&key).is_some_and(|conversation| conversation.msgs.iter().any(|message| target.is(message))) {
             (self.focus, self.jump) = (Some(target), None);
         } else if matches!(self.older.get(&key), Some(Older::Asked(..))) {
             // Wait for the page on its way.
-        } else if j.pages < JUMP_PAGES && self.has_older(&key) {
-            if let Some(j) = self.jump.as_mut() {
-                j.pages += 1;
+        } else if jump.pages < JUMP_PAGES && self.has_older(&key) {
+            if let Some(jump) = self.jump.as_mut() {
+                jump.pages += 1;
             }
             self.older(&key);
         } else {
@@ -156,7 +156,7 @@ impl State {
                 self.push(&hit.number, "", msg, false);
             }
         }
-        if self.jump.as_ref().is_some_and(|j| j.hit.key == key) {
+        if self.jump.as_ref().is_some_and(|jump| jump.hit.key == key) {
             self.reach();
         }
     }

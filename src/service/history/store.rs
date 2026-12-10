@@ -144,13 +144,13 @@ impl History {
                 tx.commit()?;
                 count
             }
-            Some(i) if i.call => self.db.execute(
+            Some(wanted) if wanted.call => self.db.execute(
                 "DELETE FROM calls WHERE id = (SELECT id FROM calls WHERE device = ?1 AND key = ?2 AND ts = ?3 AND (kind = 'out') = ?4 LIMIT 1)",
-                params![device, key, i.timestamp, i.outgoing],
+                params![device, key, wanted.timestamp, wanted.outgoing],
             )?,
-            Some(i) => self.db.execute(
+            Some(wanted) => self.db.execute(
                 "UPDATE messages SET hidden = 1 WHERE device = ?1 AND key = ?2 AND ts = ?3 AND text = ?4 AND outgoing = ?5",
-                params![device, key, i.timestamp, i.text, i.outgoing],
+                params![device, key, wanted.timestamp, wanted.text, wanted.outgoing],
             )?,
         };
         Ok(count)

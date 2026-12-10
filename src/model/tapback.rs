@@ -94,7 +94,7 @@ pub fn fold(msgs: &[Msg]) -> Fold {
         // Always found: `folded` and `badges` have one entry per message, `i` and `t` index `msgs`.
         let (Some(folded), Some(badges)) = (folding.folded.get_mut(i), folding.badges.get_mut(target)) else { continue };
         *folded = true;
-        badges.retain(|x| x.mine != message.outgoing);
+        badges.retain(|badge| badge.mine != message.outgoing);
         badges.push(Badge { emoji, mine: message.outgoing, pending: message.delivery == Delivery::Pending });
     }
     folding

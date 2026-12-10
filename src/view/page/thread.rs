@@ -51,7 +51,7 @@ pub fn conv(ui: &mut egui::Ui, pal: &Palette, emojis: &mut Emojis, mut previews:
     let max_w = ui.available_width() * 0.7;
     let mut acts = vec![];
     // First frame of the thread: emojis already present do not animate, only new ones.
-    let now = ui.input(|i| i.time);
+    let now = ui.input(|input| input.time);
     let opened = ui.data_mut(|data| *data.get_temp_mut_or_insert_with(egui::Id::new(("thread", &conversation.key)), || now));
     // Opening (another conversation, or no thread on the previous pass): a fresh scroll state, stuck to the end, so the
     // thread starts at the last message instead of the offset left by the previous one. A search jump scrolls itself.
@@ -367,7 +367,7 @@ fn progress(ui: &mut egui::Ui, pal: &Palette, width: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 3.0), egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, 1.5, pal.accent.gamma_multiply(0.2));
-    let phase = (ui.input(|i| i.time) * 0.8).fract() as f32;
+    let phase = (ui.input(|input| input.time) * 0.8).fract() as f32;
     let seg = rect.width() * 0.35;
     let x0 = rect.left() + (rect.width() + seg) * phase - seg;
     let bar = egui::Rect::from_x_y_ranges(x0.max(rect.left())..=(x0 + seg).min(rect.right()), rect.y_range());

@@ -41,17 +41,17 @@ pub fn secs(timestamp: &str) -> Option<i64> {
     if bytes.len() < 15 || bytes.get(8) != Some(&b'T') {
         return None;
     }
-    let number = |range: std::ops::Range<usize>| timestamp.get(range).filter(|x| x.bytes().all(|byte| byte.is_ascii_digit())).and_then(|x| x.parse::<i64>().ok());
-    let (y, month, day) = (number(0..4)?, number(4..6)?, number(6..8)?);
+    let number = |range: std::ops::Range<usize>| timestamp.get(range).filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit())).and_then(|digits| digits.parse::<i64>().ok());
+    let (year, month, day) = (number(0..4)?, number(4..6)?, number(6..8)?);
     let (hh, mm, ss) = (number(9..11)?, number(11..13)?, number(13..15)?);
     // Seconds up to 60 (leap second).
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hh > 23 || mm > 59 || ss > 60 {
         return None;
     }
     // Days since 1970 (H. Hinnant's "days from civil" algorithm).
-    let y = if month <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
     let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;

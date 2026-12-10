@@ -65,8 +65,8 @@ impl Snapshot {
                 let event = Out::Sms { sms: sms.clone(), folder: *folder, new: false };
                 if !self.keys.insert((*folder, sms.handle.clone())) {
                     // Already known: the most recent version is kept (read status, etc.).
-                    let same = |x: &Out| matches!(x, Out::Sms { sms: stored, folder: stored_folder, .. } if stored_folder == folder && stored.handle == sms.handle);
-                    if let Some(slot) = self.sms.iter_mut().find(|x| same(x)) {
+                    let same = |candidate: &Out| matches!(candidate, Out::Sms { sms: stored, folder: stored_folder, .. } if stored_folder == folder && stored.handle == sms.handle);
+                    if let Some(slot) = self.sms.iter_mut().find(|candidate| same(candidate)) {
                         *slot = Arc::new(event);
                     }
                 } else if let Some(old) = push_capped(&mut self.sms, event, MAX_SMS)
@@ -134,19 +134,19 @@ impl Snapshot {
             Out::Sms { sms, folder, .. } => {
                 let sent = folder.is_sent();
                 number_key(sms_peer(sms, sent).0) == key
-                    && item.is_none_or(|i| !i.call && i.outgoing == sent && i.timestamp == sms.timestamp && i.text == sms.text)
+                    && item.is_none_or(|wanted| !wanted.call && wanted.outgoing == sent && wanted.timestamp == sms.timestamp && wanted.text == sms.text)
             }
             // The kept send carries the PC time; the deleted item, often the phone's (`sent` return).
             Out::Sent { to, text, timestamp, .. } => {
                 number_key(to) == key
-                    && item.is_none_or(|i| {
-                        !i.call && i.outgoing && i.text == *text
-                            && (i.timestamp == *timestamp
-                                || timestamp::secs(&i.timestamp).zip(timestamp::secs(timestamp)).is_some_and(|(sent_at, other_at)| (sent_at - other_at).abs() <= SENT_ECHO_SECS))
+                    && item.is_none_or(|wanted| {
+                        !wanted.call && wanted.outgoing && wanted.text == *text
+                            && (wanted.timestamp == *timestamp
+                                || timestamp::secs(&wanted.timestamp).zip(timestamp::secs(timestamp)).is_some_and(|(sent_at, other_at)| (sent_at - other_at).abs() <= SENT_ECHO_SECS))
                     })
             }
             Out::CallLog { number, timestamp, kind, .. } => {
-                number_key(number) == key && item.is_none_or(|i| i.call && i.timestamp == *timestamp && i.outgoing == (*kind == CallKind::Out))
+                number_key(number) == key && item.is_none_or(|wanted| wanted.call && wanted.timestamp == *timestamp && wanted.outgoing == (*kind == CallKind::Out))
             }
             _ => false,
         };

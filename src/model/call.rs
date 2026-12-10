@@ -85,9 +85,9 @@ mod tests {
     #[test]
     fn indicator_names_round_trip() {
         for name in ["service", "call", "callsetup", "callheld", "signal", "roam", "battchg", "call_setup"] {
-            let i = Indicator::from(name);
-            assert_eq!(i.as_str(), name);
-            assert_eq!(serde_json::to_string(&i).unwrap(), format!("\"{name}\""));
+            let indicator = Indicator::from(name);
+            assert_eq!(indicator.as_str(), name);
+            assert_eq!(serde_json::to_string(&indicator).unwrap(), format!("\"{name}\""));
         }
         assert_eq!(Indicator::from("callheld"), Indicator::CallHeld);
         let ev: HfEvent = serde_json::from_str(r#"{"type":"indicator","name":"call","value":1}"#).unwrap();

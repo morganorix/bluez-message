@@ -483,7 +483,7 @@ impl App {
             Target::None => return thread::placeholder(ui, &pal, t!("Select a conversation or search for a contact")),
         };
         // Read only if the window is in the foreground (otherwise the message was not seen).
-        if ui.ctx().input(|i| i.focused) && let Some(until) = self.state.mark_read(&key, calls) {
+        if ui.ctx().input(|input| input.focused) && let Some(until) = self.state.mark_read(&key, calls) {
             self.submit(Cmd::MarkRead { key: key.clone(), until });
         }
         // No message yet: a new conversation stays empty until its first one.
@@ -578,16 +578,16 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let pal = self.pal;
         // Back in the foreground: cursor in the search, or in the message if a thread is open.
-        let focused = ui.ctx().input(|i| i.focused);
+        let focused = ui.ctx().input(|input| input.focused);
         if focused && !self.was_focused && !self.side_view() {
             self.focus_target();
         }
         self.was_focused = focused;
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) && self.close_setup() {
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, Key::F)) && self.close_setup() {
             self.prefs = None;
             self.list.focus = true;
         }
-        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma)) {
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, Key::Comma)) {
             self.toggle_prefs(ui.ctx());
         }
         let side = |left: i8, right: i8, top: i8, bottom: i8| Frame::new().fill(pal.bg).inner_margin(Margin { left, right, top, bottom });

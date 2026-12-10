@@ -154,7 +154,7 @@ fn chosen<'a>(code: &Choices<'a>, i: usize) -> &'a str {
 
 /// Key pressed at this frame, auto-repeat excluded: holding Enter confirms nothing.
 fn pressed(ui: &egui::Ui, key: Key) -> bool {
-    ui.input(|i| i.events.iter().any(|event| matches!(event, egui::Event::Key { key: pressed, pressed: true, repeat: false, .. } if *pressed == key)))
+    ui.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { key: pressed, pressed: true, repeat: false, .. } if *pressed == key)))
 }
 
 impl View {
@@ -169,12 +169,12 @@ impl View {
         // Keyboard only if no field has focus.
         let free = ui.ctx().memory(egui::Memory::focused).is_none() && !egui::Popup::is_any_open(ui.ctx());
         let (down, up, go, esc) = if free {
-            let (device, up) = ui.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp)));
+            let (device, up) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp)));
             (device, up, pressed(ui, Key::Enter) || pressed(ui, Key::Space), pressed(ui, Key::Escape))
         } else {
             (false, false, false, false)
         };
-        let (left, right) = if free && self.menu.is_none() { ui.input(|i| (i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight))) } else { (false, false) };
+        let (left, right) = if free && self.menu.is_none() { ui.input(|input| (input.key_pressed(Key::ArrowLeft), input.key_pressed(Key::ArrowRight))) } else { (false, false) };
         let rect = widget::header_with(ui, pal, Icon::Cog, t!("SETTINGS"), 60.0);
         let mut close = widget::header_button(ui, pal, rect, Icon::Close).on_hover_text(t!("Close (Esc)")).clicked();
         widget::rule(ui, pal);
@@ -248,7 +248,7 @@ impl View {
                 self.cursor = Some(cursor);
             }
             if go && let Some(cursor) = self.cursor {
-                fire = sections.iter().flat_map(|(_, items)| items).nth(cursor).map(|i| i.act.clone());
+                fire = sections.iter().flat_map(|(_, items)| items).nth(cursor).map(|item| item.act.clone());
             }
         }
         let moved = self.menu.is_none() && (down || up);
@@ -261,7 +261,7 @@ impl View {
             let (clicked, inside) = list(ui, pal, anchor, choices, cursor, current, std::mem::take(&mut self.follow));
             if let Some(i) = clicked {
                 pick = Some((menu, i));
-            } else if !inside && fire.is_none() && ui.input(|i| i.pointer.any_click()) {
+            } else if !inside && fire.is_none() && ui.input(|input| input.pointer.any_click()) {
                 // Click elsewhere: the list closes.
                 self.menu = None;
             }
@@ -500,7 +500,7 @@ impl View {
         if std::mem::take(&mut self.focus_edit) {
             response.request_focus();
         }
-        let (enter, esc) = if response.lost_focus() { ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape))) } else { (false, false) };
+        let (enter, esc) = if response.lost_focus() { ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Escape))) } else { (false, false) };
         ui.add_space(widget::GAP);
         let mut act = enter.then_some(Edit::Save).or(esc.then_some(Edit::Cancel));
         ui.horizontal_wrapped(|ui| {

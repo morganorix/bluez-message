@@ -96,7 +96,7 @@ fn page(agent: &Agent, url: &str) -> Result<(Meta, Option<egui::ColorImage>), Fa
     if meta.title.is_empty() {
         return Err(Fail::NoTitle);
     }
-    let image = meta.image.as_deref().and_then(|i| absolute(&base, i)).and_then(|i| thumbnail(agent, &i));
+    let image = meta.image.as_deref().and_then(|address| absolute(&base, address)).and_then(|address| thumbnail(agent, &address));
     Ok((meta, image))
 }
 
@@ -131,7 +131,7 @@ fn video(agent: &Agent, id: &str) -> Result<(Meta, Option<egui::ColorImage>), Fa
     if meta.title.is_empty() {
         return Err(Fail::NoTitle);
     }
-    let image = meta.image.as_deref().filter(|i| https(i)).and_then(|i| thumbnail(agent, i));
+    let image = meta.image.as_deref().filter(|address| https(address)).and_then(|address| thumbnail(agent, address));
     Ok((meta, image))
 }
 
@@ -149,7 +149,7 @@ fn oembed(body: &str) -> Result<Meta, Fail> {
     Ok(Meta {
         title: tidy(&embed.title, TITLE_MAX),
         description: tidy(&embed.author_name, DESCRIPTION_MAX),
-        image: embed.thumbnail_url.map(|i| i.trim().to_owned()),
+        image: embed.thumbnail_url.map(|address| address.trim().to_owned()),
     })
 }
 

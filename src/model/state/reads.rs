@@ -55,7 +55,7 @@ impl State {
         if lost {
             self.rev = Rev::next();
             // Pending only while its page is on its way.
-            if self.jump.as_ref().is_some_and(|j| !matches!(self.older.get(&j.hit.key), Some(Older::Asked(..)))) {
+            if self.jump.as_ref().is_some_and(|jump| !matches!(self.older.get(&jump.hit.key), Some(Older::Asked(..)))) {
                 self.jump = None;
             }
             self.error = Some(t!("no reply from the daemon").to_owned());

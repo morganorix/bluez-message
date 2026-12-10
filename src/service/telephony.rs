@@ -266,9 +266,9 @@ impl Tracker {
             }
             (OM_IFACE, "InterfacesRemoved") => {
                 let Ok((obj, ifs)) = message.body().deserialize::<(OwnedObjectPath, Vec<String>)>() else { return vec![] };
-                if self.ag.as_ref() == Some(&obj) && ifs.iter().any(|i| i == AG_IFACE) {
+                if self.ag.as_ref() == Some(&obj) && ifs.iter().any(|interface| interface == AG_IFACE) {
                     self.lose_ag()
-                } else if ifs.iter().any(|i| i == CALL_IFACE) {
+                } else if ifs.iter().any(|interface| interface == CALL_IFACE) {
                     self.remove_call(&obj)
                 } else {
                     vec![]

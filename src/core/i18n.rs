@@ -66,7 +66,7 @@ pub fn available() -> Vec<String> {
     if let Some(Ok(rd)) = user_dir().map(std::fs::read_dir) {
         for entry in rd.flatten() {
             let path = entry.path();
-            if path.extension().is_some_and(|x| x == "json")
+            if path.extension().is_some_and(|extension| extension == "json")
                 && let Some(stem) = path.file_stem().and_then(|text| text.to_str())
                 && valid_lang(stem)
             {
@@ -293,7 +293,7 @@ mod tests {
                 let path = entry.path();
                 if path.is_dir() {
                     walk(&path, out);
-                } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("i18n.rs") {
+                } else if path.extension().is_some_and(|extension| extension == "rs") && !path.ends_with("i18n.rs") {
                     let src = std::fs::read_to_string(&path).unwrap();
                     let mut rest = src.as_str();
                     while let Some(i) = rest.find("t!(\"") {

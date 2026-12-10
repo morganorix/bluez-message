@@ -192,7 +192,7 @@ mod tests {
         history.add_sms(&sms("+33600000001", "20261015T100100", "100% sûr"), false).unwrap();
         history.add_sms(&sms("+33600000001", "20261015T100200", "a_b"), false).unwrap();
         history.add_sms(&sms("+33600000002", "20261015T100300", "ETE encore"), false).unwrap();
-        let texts = |hits: &[Hit]| hits.iter().map(|x| x.text.clone()).collect::<Vec<_>>();
+        let texts = |hits: &[Hit]| hits.iter().map(|hit| hit.text.clone()).collect::<Vec<_>>();
         let (hits, next) = history.reader().unwrap().search("Éte", None).unwrap();
         assert_eq!(texts(&hits), ["ETE encore", "Bel été à Noël"], "accents and case ignored, newest first");
         assert!(next.is_none());
@@ -217,7 +217,7 @@ mod tests {
         let (p2, end) = history.reader().unwrap().search("page", next.as_ref()).unwrap();
         assert_eq!(p2.len(), 51);
         assert!(end.is_none());
-        let mut all: Vec<_> = p1.iter().chain(&p2).map(|x| x.id).collect();
+        let mut all: Vec<_> = p1.iter().chain(&p2).map(|hit| hit.id).collect();
         all.sort_unstable();
         all.dedup();
         assert_eq!(all.len(), 151, "no row lost nor repeated across pages");

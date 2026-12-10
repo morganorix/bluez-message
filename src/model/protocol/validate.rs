@@ -70,7 +70,7 @@ fn validate_older(key: &str, before: &Cursor, limit: u32) -> Result<()> {
 }
 
 fn validate_delete(key: &str, item: Option<&Item>) -> Result<()> {
-    if !is_key(key) || item.is_some_and(|i| !crate::core::support::timestamp::is_valid(&i.timestamp) || (i.call && !i.text.is_empty())) {
+    if !is_key(key) || item.is_some_and(|wanted| !crate::core::support::timestamp::is_valid(&wanted.timestamp) || (wanted.call && !wanted.text.is_empty())) {
         return Err(Error::Invalid(Field::Deletion));
     }
     Ok(())

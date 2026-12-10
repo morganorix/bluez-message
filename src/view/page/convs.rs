@@ -136,7 +136,7 @@ impl ConvList {
         if response.changed() {
             (self.cursor, self.typed) = (0, Some(Instant::now()));
         }
-        if response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+        if response.has_focus() && ui.input(|input| input.key_pressed(Key::Escape)) {
             self.query.clear();
             (self.cursor, self.typed) = (0, Some(Instant::now()));
         }
@@ -193,7 +193,7 @@ impl ConvList {
         // Arrows: outside message input (search or no active field), they navigate the list.
         let typing = ui.ctx().memory(egui::Memory::focused).is_some_and(|id| id != response.id);
         let nav = keys && !typing && !egui::Popup::is_any_open(ui.ctx());
-        let (down, up, enter) = ui.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp), i.key_pressed(Key::Enter)));
+        let (down, up, enter) = ui.input(|input| (input.key_pressed(Key::ArrowDown), input.key_pressed(Key::ArrowUp), input.key_pressed(Key::Enter)));
         ui.add_space(widget::GAP);
         let query = self.query.trim().to_owned();
         let search = self.settled(ui.ctx(), &query);
@@ -424,10 +424,10 @@ mod tests {
                 ui.ctx().request_repaint();
                 return;
             }
-            let (j, messages) = found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &hits, "ete");
-            more |= messages;
-            if j.is_some() {
-                jump = j;
+            let (clicked, asked_more) = found_messages(ui, &Palette::default(), &mut Emojis::default(), &state, &hits, "ete");
+            more |= asked_more;
+            if clicked.is_some() {
+                jump = clicked;
             }
         });
         harness.get_by_label(t!("Messages"));
@@ -437,7 +437,7 @@ mod tests {
         harness.run();
         drop(harness);
         assert!(more);
-        assert_eq!(jump.map(|j| j.id), Some(1));
+        assert_eq!(jump.map(|hit| hit.id), Some(1));
     }
 
     #[test]

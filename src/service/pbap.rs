@@ -153,7 +153,7 @@ fn unescape(text: &str) -> String {
         if character == '\\' {
             match it.next() {
                 Some('n' | 'N') => out.push(' '),
-                Some(x) => out.push(x),
+                Some(character) => out.push(character),
                 None => {}
             }
         } else {

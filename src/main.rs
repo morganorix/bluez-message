@@ -146,8 +146,8 @@ async fn run(cli: Cli) -> Result<ExitCode> {
             match i18n::check(&json) {
                 Ok(issues) if issues.is_empty() => println!("{}", t!("{0}: complete", file.display())),
                 Ok(issues) => {
-                    for i in &issues {
-                        println!("{i}");
+                    for issue in &issues {
+                        println!("{issue}");
                     }
                     eprintln!("{}", t!("{0} issue(s)", issues.len()));
                     return Ok(ExitCode::FAILURE);

@@ -43,7 +43,7 @@ pub(super) fn parse(head: &str) -> Meta {
     Meta {
         title: tidy(&pick(og.title, plain.title), TITLE_MAX),
         description: tidy(&pick(og.description, plain.description), DESCRIPTION_MAX),
-        image: og.image.map(|i| unescape(i.trim())),
+        image: og.image.map(|address| unescape(address.trim())),
     }
 }
 
