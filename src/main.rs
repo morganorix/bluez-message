@@ -50,6 +50,7 @@ enum LocaleCommand {
 #[tokio::main]
 async fn main() -> ExitCode {
     bluez_message::core::log::initialize();
+    bluez_message::core::support::process::forbid_core_dumps();
     match run(Cli::parse()).await {
         Ok(code) => code,
         Err(error) => {

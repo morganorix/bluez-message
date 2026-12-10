@@ -23,6 +23,7 @@ struct Arguments {
 
 fn main() -> ExitCode {
     bluez_message::core::log::initialize();
+    bluez_message::core::support::process::forbid_core_dumps();
     let arguments = Arguments::parse();
     let viewport = egui::ViewportBuilder::default()
         .with_title(translate!("Call"))

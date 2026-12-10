@@ -324,7 +324,7 @@ impl Preferences {
             let notify = vec![
                 Item { row: row(Some(Icon::Message), translate!("New SMS"), "", false), control: Control::Switch(settings.notify_sms), action: Action::Sms },
                 Item { row: row(Some(Icon::Phone), translate!("Incoming calls"), "", false), control: Control::Switch(settings.notify_calls), action: Action::Calls },
-                Item { row: widget::Row { subtitle: Some(translate!("Recommended: codes stay off the lock screen")), ..row(Some(Icon::EyeOff), translate!("Hide message text"), "", false) }, control: Control::Switch(settings.hide_preview), action: Action::Preview },
+                Item { row: widget::Row { subtitle: Some(translate!("Recommended: verification codes stay hidden")), ..row(Some(Icon::EyeOff), translate!("Hide message text"), "", false) }, control: Control::Switch(settings.hide_preview), action: Action::Preview },
             ];
             out.push((translate!("Notifications"), notify));
             }

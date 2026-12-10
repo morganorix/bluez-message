@@ -26,8 +26,11 @@ pub(crate) fn property_bool(properties: &HashMap<String, OwnedVariant>, key: &st
 /// Unique name of the current owner of `org.bluez` (`None`: BlueZ absent). Read when an object is
 /// registered with BlueZ, to check the callers of that object ([`is_bluez`]).
 pub(crate) async fn bluez_owner(connection: &Connection) -> Option<String> {
-    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
-    dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked("org.bluez").into()).await.ok().map(|owner| owner.to_string())
+    let owner = async {
+        let dbus = zbus::fdo::DBusProxy::new(connection).await?;
+        dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked("org.bluez").into()).await
+    };
+    bounded(PROPERTY_TIMEOUT, owner).await.ok().map(|owner| owner.to_string())
 }
 
 /// `true` if a call to an object exported for BlueZ (profile, agent) comes from BlueZ itself: its
