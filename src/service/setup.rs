@@ -61,6 +61,9 @@ struct Pairing {
 
 type Shared = Arc<Mutex<Pairing>>;
 
+/// Owner of `org.bluez` when the agent was last registered: the only caller the agent answers.
+type Owner = Arc<Mutex<Option<String>>>;
+
 fn lock(shared: &Shared) -> MutexGuard<'_, Pairing> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -78,11 +81,11 @@ impl Setup {
     /// # Errors
     /// Agent path refused by the object server.
     pub async fn start(connection: Connection, out: mpsc::UnboundedSender<Out>, clients: Clients) -> Result<Self> {
-        let pairing = Shared::default();
-        connection.object_server().at(AGENT_PATH, Agent { pairing: pairing.clone(), out: out.clone(), rt: tokio::runtime::Handle::current() }).await?;
+        let (pairing, bluez) = (Shared::default(), Owner::default());
+        connection.object_server().at(AGENT_PATH, Agent { pairing: pairing.clone(), bluez: bluez.clone(), out: out.clone(), rt: tokio::runtime::Handle::current() }).await?;
         let adapter = AdapterProxy::builder(&connection).path(ADAPTER).cache_properties(zbus::proxy::CacheProperties::No).build().await?;
         let (tx, rx) = mpsc::channel(QUEUE);
-        let actor = Actor { connection, adapter, out, clients, pairing, agent: false, search: None, adapter_state: None, found: None };
+        let actor = Actor { connection, adapter, out, clients, pairing, bluez, agent: false, search: None, adapter_state: None, found: None };
         Ok(Self { tx, task: tokio::spawn(actor.run(rx)) })
     }
 
@@ -110,6 +113,7 @@ struct Actor {
     out: mpsc::UnboundedSender<Out>,
     clients: Clients,
     pairing: Shared,
+    bluez: Owner,
     /// Agent registered with BlueZ at least once.
     agent: bool,
     /// End of the search started by this actor.
@@ -213,6 +217,8 @@ impl Actor {
     async fn register(&mut self) -> Result<()> {
         let am = AgentManagerProxy::new(&self.connection).await?;
         let path = ObjectPath::from_static_str_unchecked(AGENT_PATH);
+        // BlueZ may have restarted since the last pairing: its new name is the one to trust.
+        *self.bluez.lock().unwrap_or_else(PoisonError::into_inner) = bluez::bluez_owner(&self.connection).await;
         match bounded(CALL, am.register_agent(&path, "DisplayYesNo")).await {
             Err(error) if !bluez::is_error(&error, "org.bluez.Error.AlreadyExists") => return Err(error),
             _ => {}
@@ -353,6 +359,7 @@ fn rejected() -> AgentError {
 /// `org.bluez.Agent1`: answers only for the device being paired here.
 struct Agent {
     pairing: Shared,
+    bluez: Owner,
     out: mpsc::UnboundedSender<Out>,
     /// zbus dispatches handlers on its own executor: tokio timers must run on this handle.
     rt: tokio::runtime::Handle,
@@ -362,6 +369,12 @@ impl Agent {
     fn is_target(&self, device: &ObjectPath<'_>) -> bool {
         lock(&self.pairing).target.as_ref().is_some_and(|target| target.path() == device.as_str())
     }
+
+    /// The call comes from BlueZ (see [`bluez::is_bluez`]).
+    fn called_by_bluez(&self, header: &zbus::message::Header<'_>) -> bool {
+        let owner = self.bluez.lock().unwrap_or_else(PoisonError::into_inner);
+        bluez::is_bluez(header.sender().map(zbus::names::UniqueName::as_str), owner.as_deref())
+    }
 }
 
 // Signatures imposed by `org.bluez.Agent1` (zbus methods are async, unused arguments kept).
@@ -369,7 +382,10 @@ impl Agent {
 #[interface(name = "org.bluez.Agent1")]
 impl Agent {
     /// Passkey shown on the phone: accepted only if the user confirms it within 30 s.
-    async fn request_confirmation(&self, device: ObjectPath<'_>, passkey: u32) -> std::result::Result<(), AgentError> {
+    async fn request_confirmation(&self, #[zbus(header)] header: zbus::message::Header<'_>, device: ObjectPath<'_>, passkey: u32) -> std::result::Result<(), AgentError> {
+        if !self.called_by_bluez(&header) {
+            return Err(rejected());
+        }
         let rx = {
             let mut pairing = lock(&self.pairing);
             let ask = pairing.target.clone().filter(|target| target.path() == device.as_str()).and_then(|target| Out::confirm(target, passkey));
@@ -385,12 +401,12 @@ impl Agent {
         if confirmed { Ok(()) } else { Err(rejected()) }
     }
 
-    async fn request_authorization(&self, device: ObjectPath<'_>) -> std::result::Result<(), AgentError> {
-        if self.is_target(&device) { Ok(()) } else { Err(rejected()) }
+    async fn request_authorization(&self, #[zbus(header)] header: zbus::message::Header<'_>, device: ObjectPath<'_>) -> std::result::Result<(), AgentError> {
+        if self.called_by_bluez(&header) && self.is_target(&device) { Ok(()) } else { Err(rejected()) }
     }
 
-    async fn authorize_service(&self, device: ObjectPath<'_>, _uuid: &str) -> std::result::Result<(), AgentError> {
-        if self.is_target(&device) { Ok(()) } else { Err(rejected()) }
+    async fn authorize_service(&self, #[zbus(header)] header: zbus::message::Header<'_>, device: ObjectPath<'_>, _uuid: &str) -> std::result::Result<(), AgentError> {
+        if self.called_by_bluez(&header) && self.is_target(&device) { Ok(()) } else { Err(rejected()) }
     }
 
     /// PIN codes and typed passkeys are not supported (`DisplayYesNo`).
@@ -409,12 +425,16 @@ impl Agent {
     async fn display_passkey(&self, _device: ObjectPath<'_>, _passkey: u32, _entered: u16) {}
 
     /// Request cancelled by BlueZ: the pending answer is dropped (the confirmation is rejected).
-    async fn cancel(&self) {
-        lock(&self.pairing).answer = None;
+    async fn cancel(&self, #[zbus(header)] header: zbus::message::Header<'_>) {
+        if self.called_by_bluez(&header) {
+            lock(&self.pairing).answer = None;
+        }
     }
 
-    async fn release(&self) {
-        lock(&self.pairing).answer = None;
+    async fn release(&self, #[zbus(header)] header: zbus::message::Header<'_>) {
+        if self.called_by_bluez(&header) {
+            lock(&self.pairing).answer = None;
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 #!/bin/sh
 # Daemon log, rotated by svlogd: ${XDG_STATE_HOME:-~/.local/state}/bluez-messaged/current
+# Private log (0700 folder, 0600 files): svlogd creates its files with this umask.
+umask 077
 dir="${XDG_STATE_HOME:-$HOME/.local/state}/bluez-messaged"
 mkdir -p "$dir"
 exec svlogd -tt "$dir"

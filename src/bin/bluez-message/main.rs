@@ -37,6 +37,7 @@ fn open_number(raw: &str) -> Result<String, String> {
 
 fn main() -> ExitCode {
     bluez_message::core::log::initialize();
+    bluez_message::core::support::process::forbid_core_dumps();
     let mut arguments = Arguments::parse();
     arguments.open = arguments.open.or_else(env_open);
     // Single window: a second launch brings the first forward and exits.

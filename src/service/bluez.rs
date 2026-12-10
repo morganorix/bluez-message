@@ -23,6 +23,20 @@ pub(crate) fn property_bool(properties: &HashMap<String, OwnedVariant>, key: &st
     properties.get(key).and_then(|value| bool::try_from(value).ok()).unwrap_or(false)
 }
 
+/// Unique name of the current owner of `org.bluez` (`None`: BlueZ absent). Read when an object is
+/// registered with BlueZ, to check the callers of that object ([`is_bluez`]).
+pub(crate) async fn bluez_owner(connection: &Connection) -> Option<String> {
+    let dbus = zbus::fdo::DBusProxy::new(connection).await.ok()?;
+    dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked("org.bluez").into()).await.ok().map(|owner| owner.to_string())
+}
+
+/// `true` if a call to an object exported for BlueZ (profile, agent) comes from BlueZ itself: its
+/// `sender` is the `owner` read at registration ([`bluez_owner`]). Where the bus policy does not
+/// reserve these calls to root, any program could otherwise fake a ring or a pairing answer.
+pub(crate) fn is_bluez(sender: Option<&str>, owner: Option<&str>) -> bool {
+    owner.is_some() && sender == owner
+}
+
 /// Bounds a BlueZ call: past `limit`, `Error::Io(TimedOut)`.
 ///
 /// # Errors
@@ -348,5 +362,13 @@ mod tests {
         assert_eq!(named("00:11:22:aa:bb:cc"), None);
         assert_eq!(named(""), None);
         assert_eq!(named(&"é".repeat(100)).unwrap().chars().count(), ALIAS_MAXIMUM);
+    }
+
+    #[test]
+    fn only_bluez_may_call() {
+        assert!(is_bluez(Some(":1.4"), Some(":1.4")));
+        assert!(!is_bluez(Some(":1.99"), Some(":1.4")), "another program");
+        assert!(!is_bluez(None, Some(":1.4")), "no sender");
+        assert!(!is_bluez(None, None), "BlueZ absent at registration");
     }
 }

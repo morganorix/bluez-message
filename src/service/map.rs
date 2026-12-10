@@ -136,7 +136,8 @@ impl MapClient {
     /// After a timeout the phone may still have sent the message: never resend automatically.
     pub async fn send(&self, to: &str, text: &str) -> Result<()> {
         let bmsg = bmessage::encode_sms(to, text)?;
-        let mut file = tempfile::NamedTempFile::new()?; // 0600
+        // 0600, random name, in the runtime folder: the text never goes through a shared folder.
+        let mut file = tempfile::NamedTempFile::new_in(runtime_directory()?)?;
         std::io::Write::write_all(&mut file, bmsg.as_bytes())?;
         let path = file.path().to_str().ok_or_else(|| Error::Io(std::io::Error::other(translate!("non UTF-8 path"))))?.to_owned();
 
@@ -162,7 +163,7 @@ impl MapClient {
         }
         // File named here, not by obexd: it is known (and removed by `file`'s drop) even if the request
         // times out or the task is aborted midway.
-        let file = TempFile::new();
+        let file = TempFile::new()?;
         let target = file.0.to_string_lossy().into_owned();
         let (transfer, _) = bounded(GET_TIMEOUT, async {
             let message = MessageProxy::builder(&self.session.connection).path(self.message_path(&sms.handle)?).build().await?;
@@ -232,16 +233,27 @@ impl MapClient {
     }
 }
 
-/// Temporary file of one message (text in clear), in the user's runtime folder (in memory, private)
-/// when there is one; removed when dropped.
+/// The user's runtime folder (`XDG_RUNTIME_DIR`: private, in memory), where message files go.
+///
+/// # Errors
+/// [`Error::NoRuntimeDirectory`]: missing or relative.
+fn runtime_directory() -> Result<std::path::PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from).filter(|path| path.is_absolute()).ok_or(Error::NoRuntimeDirectory)
+}
+
+/// Temporary file of one message (text in clear), in the user's runtime folder (in memory, private);
+/// removed when dropped. Never in a shared folder such as `/tmp`, where another account could plant a
+/// link or a fake message under this predictable name.
 struct TempFile(std::path::PathBuf);
 
 impl TempFile {
-    fn new() -> Self {
+    /// # Errors
+    /// [`Error::NoRuntimeDirectory`]: `XDG_RUNTIME_DIR` missing or relative.
+    fn new() -> Result<Self> {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let directory = runtime_directory()?;
         let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let directory = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
-        Self(directory.join(format!("bluez-message-{}-{sequence}.bmsg", std::process::id())))
+        Ok(Self(directory.join(format!("bluez-message-{}-{sequence}.bmsg", std::process::id()))))
     }
 }
 

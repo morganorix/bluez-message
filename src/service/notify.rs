@@ -27,6 +27,13 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// The summary is plain text by the specification, but some servers read markup in it too: a contact name
+/// is controlled by whoever wrote the contact card. `<` and `>` (the only characters that open a tag)
+/// become look-alikes; `&` stays, since a compliant server would show `&amp;` as is.
+fn defuse_summary(text: &str) -> String {
+    text.replace('<', "‹").replace('>', "›")
+}
+
 /// Ringing bubble refresh: a replacement restarts the pleamar card's delay.
 const TICK: Duration = Duration::from_secs(1);
 /// SMS notifications remembered for `CloseAll`; the oldest are forgotten (closed by the server or the user long ago).
@@ -56,7 +63,7 @@ pub fn spawn(effects: Receiver<Effect>, on_command: impl Fn(Command) + Clone + S
     })
 }
 
-/// A notification to show (`Notify` arguments); plain text, the summary never holds markup.
+/// A notification to show (`Notify` arguments); plain text, the summary never holds markup ([`defuse_summary`]).
 struct Card<'a> {
     summary: &'a str,
     body: &'a str,
@@ -74,12 +81,13 @@ impl Card<'_> {
     /// the server.
     fn show(&self, connection: &Connection, markup: bool) -> zbus::Result<(u32, Option<String>)> {
         let body = if markup { escape(self.body) } else { self.body.to_owned() };
+        let summary = defuse_summary(self.summary);
         let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
         if self.critical {
             hints.insert("urgency", Variant::U8(2));
         }
         let expire = if self.critical { 0i32 } else { -1 };
-        let message = block_on(connection.call_method(Some(DEST), PATH, Some(DEST), "Notify", &(APP, self.replaces, self.icon, self.summary, body, &self.actions, hints, expire)))?;
+        let message = block_on(connection.call_method(Some(DEST), PATH, Some(DEST), "Notify", &(APP, self.replaces, self.icon, summary, body, &self.actions, hints, expire)))?;
         let id: u32 = message.body().deserialize()?;
         Ok((id, message.header().sender().map(ToString::to_string)))
     }
@@ -345,6 +353,12 @@ fn close_on(connection: &Connection, id: u32) -> zbus::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_cannot_open_a_tag() {
+        assert_eq!(defuse_summary("<a href=\"x\">Bob</a> & Co"), "‹a href=\"x\"›Bob‹/a› & Co");
+        assert_eq!(defuse_summary("Paul & Marie"), "Paul & Marie");
+    }
 
     #[test]
     fn escapes_markup() {

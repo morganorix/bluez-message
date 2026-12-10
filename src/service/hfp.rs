@@ -11,6 +11,7 @@ use crate::core::error::{Error, Result};
 use crate::model::address::BluetoothAddress;
 use crate::model::call::{HandsFreeEvent, Indicator};
 use crate::model::phone::clean;
+use crate::service::bluez;
 use crate::translate;
 
 const UUID_HFP_HANDS_FREE: &str = "0000111e-0000-1000-8000-00805f9b34fb";
@@ -86,6 +87,8 @@ pub use crate::core::log::mask;
 struct Agent {
     device_suffix: String,
     tx: mpsc::Sender<OwnedFd>,
+    /// Owner of `org.bluez` when the profile was registered: the only caller accepted.
+    bluez: Option<String>,
 }
 
 // Signatures imposed by `org.bluez.Profile1` (zbus methods are async, unused arguments kept).
@@ -93,7 +96,17 @@ struct Agent {
 #[interface(name = "org.bluez.Profile1")]
 impl Agent {
     #[allow(clippy::needless_pass_by_value, reason = "D-Bus method signature, arguments owned by zbus")]
-    fn new_connection(&self, device: ObjectPath<'_>, fd: zbus::OwnedFd, _properties: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+    fn new_connection(
+        &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        device: ObjectPath<'_>,
+        fd: zbus::OwnedFd,
+        _properties: HashMap<String, OwnedVariant>,
+    ) -> zbus::fdo::Result<()> {
+        if !bluez::is_bluez(header.sender().map(zbus::names::UniqueName::as_str), self.bluez.as_deref()) {
+            tracing::warn!("HFP connection refused: caller is not BlueZ");
+            return Err(zbus::fdo::Error::AccessDenied("caller is not BlueZ".into()));
+        }
         if device.as_str().ends_with(&self.device_suffix) {
             // Never awaits: a blocked handler would stall every BlueZ call on this connection.
             // Queue full: the error reply makes BlueZ drop the link, so the phone reconnects instead of hanging.
@@ -209,8 +222,9 @@ pub async fn run(address: &BluetoothAddress, mut commands: mpsc::Receiver<HandsF
     let (tx, mut rx) = mpsc::channel(4);
     let connection = Connection::system().await?;
     let path = ObjectPath::try_from(PROFILE_PATH)?;
+    let bluez = bluez::bluez_owner(&connection).await;
     connection.object_server()
-        .at(&path, Agent { device_suffix: address.node(), tx })
+        .at(&path, Agent { device_suffix: address.node(), tx, bluez })
         .await?;
     let pm = ProfileManagerProxy::new(&connection).await?;
     let opts = HashMap::from([

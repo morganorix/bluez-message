@@ -20,6 +20,7 @@ struct Arguments {
 #[tokio::main]
 async fn main() -> ExitCode {
     bluez_message::core::log::initialize();
+    bluez_message::core::support::process::forbid_core_dumps();
     let arguments = Arguments::parse();
     match run(Options { address: arguments.address, interval: arguments.interval }).await {
         Ok(Exit::Done) => ExitCode::SUCCESS,
