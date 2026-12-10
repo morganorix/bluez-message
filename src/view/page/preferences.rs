@@ -316,7 +316,7 @@ impl Preferences {
             out.push((translate!("Language"), language));
             // Click on the row or Enter: next size; click on a segment: that size.
             let size_row = Item { row: row(Some(Icon::Font), translate!("Text size"), "", false), control: Control::Size(settings.text_size), action: Action::Size(settings.text_size.next()) };
-            let previews = Item { row: widget::Row { subtitle: Some(translate!("Contacts the site of the link")), ..row(Some(Icon::Link), translate!("Link previews"), "", false) }, control: Control::Switch(settings.link_previews), action: Action::LinkPreviews };
+            let previews = Item { row: widget::Row { subtitle: Some(translate!("The site sees your IP address and when you read the message")), ..row(Some(Icon::Link), translate!("Link previews"), "", false) }, control: Control::Switch(settings.link_previews), action: Action::LinkPreviews };
             out.push((translate!("Display"), vec![size_row]));
             out.push((translate!("Links"), vec![previews]));
             }
@@ -324,7 +324,7 @@ impl Preferences {
             let notify = vec![
                 Item { row: row(Some(Icon::Message), translate!("New SMS"), "", false), control: Control::Switch(settings.notify_sms), action: Action::Sms },
                 Item { row: row(Some(Icon::Phone), translate!("Incoming calls"), "", false), control: Control::Switch(settings.notify_calls), action: Action::Calls },
-                Item { row: row(Some(Icon::EyeOff), translate!("Hide message text"), "", false), control: Control::Switch(settings.hide_preview), action: Action::Preview },
+                Item { row: widget::Row { subtitle: Some(translate!("Recommended: codes stay off the lock screen")), ..row(Some(Icon::EyeOff), translate!("Hide message text"), "", false) }, control: Control::Switch(settings.hide_preview), action: Action::Preview },
             ];
             out.push((translate!("Notifications"), notify));
             }
@@ -370,7 +370,7 @@ impl Preferences {
                 action: Action::Export,
             });
             history.push(Item {
-                row: widget::Row { subtitle: Some(translate!("Erase their text from this PC")), ..row(Some(Icon::Broom), translate!("Purge deleted messages"), "", false) },
+                row: widget::Row { subtitle: Some(translate!("Deleted messages are only hidden until purged")), ..row(Some(Icon::Broom), translate!("Purge deleted messages"), "", false) },
                 control: Control::None,
                 action: Action::Purge,
             });
