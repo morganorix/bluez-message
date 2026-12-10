@@ -35,21 +35,21 @@ pub(super) fn repair_cut_echoes(db: &mut Connection, path: Option<&Path>) -> cra
              ON p.device = l.device AND p.key = l.key AND p.outgoing = 1 AND p.local = 0 \
              WHERE l.outgoing = 1 AND l.local = 1 ORDER BY l.id, p.id",
         )?;
-        let rows = st.query_map([], |r| {
+        let rows = st.query_map([], |row| {
             Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, bool>(6)?,
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, bool>(6)?,
             ))
         })?;
         for row in rows {
             let (local, lts, full, phone, pts, cut, hidden) = row?;
-            let close = timestamp::secs(&lts).zip(timestamp::secs(&pts)).is_some_and(|(a, b)| (a - b).abs() <= SENT_ECHO_SECS);
-            if close && is_cut_of(&cut, &as_phone(&full)) && !pairs.iter().any(|&(l, p, _, _)| l == local || p == phone) {
+            let close = timestamp::secs(&lts).zip(timestamp::secs(&pts)).is_some_and(|(local_at, phone_at)| (local_at - phone_at).abs() <= SENT_ECHO_SECS);
+            if close && is_cut_of(&cut, &as_phone(&full)) && !pairs.iter().any(|&(local_id, phone_id, _, _)| local_id == local || phone_id == phone) {
                 pairs.push((local, phone, full, hidden));
             }
         }
@@ -94,35 +94,35 @@ mod tests {
         let path = dir.join("history.db");
         let (short, full) = cut(SUBJECT_CAP);
         {
-            let h = History::open(&path, &dev()).unwrap();
+            let history = History::open(&path, &dev()).unwrap();
             // State left by the previous version: full local send + cut return one second later.
-            h.insert_msg("+33612345678", "20261015T100000", &full, true, true).unwrap();
-            h.insert_msg("+33612345678", "20261015T100001", &short, true, false).unwrap();
+            history.insert_msg("+33612345678", "20261015T100000", &full, true, true).unwrap();
+            history.insert_msg("+33612345678", "20261015T100001", &short, true, false).unwrap();
             // Not a pair: return too late, and a local send whose return never came.
-            h.insert_msg("+33700000000", "20261015T100000", &full, true, true).unwrap();
-            h.insert_msg("+33700000000", "20261015T110000", &short, true, false).unwrap();
+            history.insert_msg("+33700000000", "20261015T100000", &full, true, true).unwrap();
+            history.insert_msg("+33700000000", "20261015T110000", &short, true, false).unwrap();
             // Pair whose cut bubble was deleted by the user, the full one kept: stays visible.
-            h.insert_msg("+33711111111", "20261015T100000", &full, true, true).unwrap();
-            h.insert_msg("+33711111111", "20261015T100001", &short, true, false).unwrap();
-            h.db.execute("UPDATE messages SET hidden = 1 WHERE number = '+33711111111' AND local = 0", []).unwrap();
+            history.insert_msg("+33711111111", "20261015T100000", &full, true, true).unwrap();
+            history.insert_msg("+33711111111", "20261015T100001", &short, true, false).unwrap();
+            history.db.execute("UPDATE messages SET hidden = 1 WHERE number = '+33711111111' AND local = 0", []).unwrap();
             // Database of a version that did not repair.
-            h.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
+            history.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
         }
         let bak = backup_path(Some(&path), CUT_BAK).unwrap();
         let _ = std::fs::remove_file(&bak);
-        let h = History::open(&path, &dev()).unwrap();
-        let rows = visible(&h);
+        let history = History::open(&path, &dev()).unwrap();
+        let rows = visible(&history);
         assert_eq!(rows.len(), 4, "{rows:?}");
         assert!(rows.contains(&("20261015T100001".to_owned(), full.clone(), true, false)), "pair merged into the phone row");
-        assert_eq!(rows.iter().filter(|r| r.1 == full && !r.3).count(), 2, "deleted copy: the merged message stays visible");
+        assert_eq!(rows.iter().filter(|row| row.1 == full && !row.3).count(), 2, "deleted copy: the merged message stays visible");
         assert!(bak.exists(), "copy made before the repair");
-        h.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
-        drop(h);
+        history.db.execute("DELETE FROM meta WHERE k = ?1", [CUT_REPAIRED]).unwrap();
+        drop(history);
         let _ = std::fs::remove_file(&bak);
-        let h = History::open(&path, &dev()).unwrap();
-        assert_eq!(visible(&h).len(), 4, "idempotent");
+        let history = History::open(&path, &dev()).unwrap();
+        assert_eq!(visible(&history).len(), 4, "idempotent");
         assert!(!bak.exists(), "no copy when there is nothing to repair");
-        drop(h);
+        drop(history);
         // Copy present: clearing the history removes it too (it holds SMS).
         std::fs::write(&bak, b"x").unwrap();
         History::open(&path, &dev()).unwrap().clear().unwrap();

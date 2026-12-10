@@ -15,11 +15,11 @@ pub fn resolve_addr(arg: Option<BtAddr>) -> crate::core::error::Result<Option<Bt
     if arg.is_some() {
         return Ok(arg);
     }
-    let p = config_dir().ok_or(Error::NoHome)?.join("bluez-message/device");
-    match std::fs::read_to_string(&p) {
+    let path = config_dir().ok_or(Error::NoHome)?.join("bluez-message/device");
+    match std::fs::read_to_string(&path) {
         Ok(raw) => raw.trim().parse().map(Some),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
 }
 

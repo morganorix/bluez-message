@@ -18,7 +18,7 @@ pub const OPEN_ENV: &str = "BLUEZ_MESSAGE_OPEN";
 #[must_use]
 pub fn gui_open() -> bool {
     let Ok(path) = crate::core::config::gui_lock_path() else { return false };
-    lock_file(&path).is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+    lock_file(&path).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 /// Main windows subscribed with [`crate::model::protocol::Cmd::Window`], and the last [`Out::Open`] held for a
@@ -36,10 +36,10 @@ impl Windows {
     /// Passes `Open { number }` to the subscribed windows; `false`: none took it (gone or not reading),
     /// the caller holds or launches.
     pub fn deliver(&mut self, number: Option<&str>) -> bool {
-        self.open.retain(|w| !w.is_closed());
+        self.open.retain(|window| !window.is_closed());
         let mut taken = false;
-        for w in &self.open {
-            taken |= w.try_send(Out::Open { number: number.map(str::to_owned) }).is_ok();
+        for window in &self.open {
+            taken |= window.try_send(Out::Open { number: number.map(str::to_owned) }).is_ok();
         }
         taken
     }
@@ -50,15 +50,15 @@ impl Windows {
     }
 
     /// Subscribes a window and hands it the held `Open`, once, if it is younger than [`Self::HOLD`].
-    pub fn add(&mut self, w: mpsc::Sender<Out>, now: Instant) {
+    pub fn add(&mut self, window: mpsc::Sender<Out>, now: Instant) {
         if let Some((number, at)) = self.held.take()
             && now.saturating_duration_since(at) < Self::HOLD
         {
-            let _ = w.try_send(Out::Open { number });
+            let _ = window.try_send(Out::Open { number });
         }
         // A window subscribing twice is kept once.
-        self.open.retain(|o| !o.is_closed() && !o.same_channel(&w));
-        self.open.push(w);
+        self.open.retain(|other| !other.is_closed() && !other.same_channel(&window));
+        self.open.push(window);
     }
 }
 
@@ -74,45 +74,45 @@ mod tests {
 
     #[test]
     fn held_open_goes_once_to_the_next_window() {
-        let mut w = Windows::default();
+        let mut windows = Windows::default();
         let t0 = Instant::now();
-        assert!(!w.deliver(Some("+33600000001")));
-        w.hold(Some("+33600000001".into()), t0);
+        assert!(!windows.deliver(Some("+33600000001")));
+        windows.hold(Some("+33600000001".into()), t0);
         let (tx, mut rx) = mpsc::channel(8);
-        w.add(tx, t0 + Duration::from_secs(1));
+        windows.add(tx, t0 + Duration::from_secs(1));
         assert_eq!(rx.try_recv().ok(), Some(open(Some("+33600000001"))));
         // Handed once: a second window gets nothing, the subscribed ones get the next `Open`.
         let (tx2, mut rx2) = mpsc::channel(8);
-        w.add(tx2, t0 + Duration::from_secs(2));
+        windows.add(tx2, t0 + Duration::from_secs(2));
         assert_eq!(rx2.try_recv().ok(), None);
-        assert!(w.deliver(None));
+        assert!(windows.deliver(None));
         assert_eq!(rx.try_recv().ok(), Some(open(None)));
         assert_eq!(rx2.try_recv().ok(), Some(open(None)));
     }
 
     #[test]
     fn held_open_expires_and_closed_windows_leave() {
-        let mut w = Windows::default();
+        let mut windows = Windows::default();
         let t0 = Instant::now();
-        w.hold(None, t0);
+        windows.hold(None, t0);
         let (tx, mut rx) = mpsc::channel(8);
-        w.add(tx, t0 + Windows::HOLD);
+        windows.add(tx, t0 + Windows::HOLD);
         assert_eq!(rx.try_recv().ok(), None);
         drop(rx);
-        assert!(!w.deliver(None));
+        assert!(!windows.deliver(None));
     }
 
     #[test]
     fn window_kept_once_and_full_channel_not_counted() {
-        let mut w = Windows::default();
+        let mut windows = Windows::default();
         let t0 = Instant::now();
         let (tx, mut rx) = mpsc::channel(1);
-        w.add(tx.clone(), t0);
-        w.add(tx, t0);
-        assert!(w.deliver(None));
+        windows.add(tx.clone(), t0);
+        windows.add(tx, t0);
+        assert!(windows.deliver(None));
         assert_eq!(rx.try_recv().ok(), Some(open(None)));
         assert_eq!(rx.try_recv().ok(), None, "subscribed once");
-        assert!(w.deliver(None));
-        assert!(!w.deliver(None), "channel full: the caller holds");
+        assert!(windows.deliver(None));
+        assert!(!windows.deliver(None), "channel full: the caller holds");
     }
 }

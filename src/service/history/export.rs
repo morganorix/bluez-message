@@ -16,36 +16,36 @@ impl Reader {
     ///
     /// # Errors
     /// SQLite or write error.
-    pub fn export(&self, key: Option<&str>, device: Option<&str>, w: &mut impl std::io::Write) -> crate::core::error::Result<()> {
+    pub fn export(&self, key: Option<&str>, device: Option<&str>, writer: &mut impl std::io::Write) -> crate::core::error::Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        let p = params![self.device, key];
+        let parameters = params![self.device, key];
         let mut head = serde_json::json!({ "format": 1, "exported": timestamp::now(), "conversation": key });
-        if let (Some(d), Some(fields)) = (device, head.as_object_mut()) {
-            fields.insert("device".into(), d.into());
+        if let (Some(device), Some(fields)) = (device, head.as_object_mut()) {
+            fields.insert("device".into(), device.into());
         }
         let head = serde_json::to_string(&head).map_err(std::io::Error::from)?;
         // `{...}` without its closing brace, the three arrays follow.
         let open = head.strip_suffix('}').ok_or_else(|| std::io::Error::other("export header is not a JSON object"))?;
-        write!(w, "{open},\"contacts\":")?;
-        json_rows(w, &tx, "SELECT number, name FROM contacts WHERE device = ?1 AND (?2 IS NULL OR key = ?2) ORDER BY name, number", p, |r| {
-            Ok(serde_json::json!({ "number": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)? }))
+        write!(writer, "{open},\"contacts\":")?;
+        json_rows(writer, &tx, "SELECT number, name FROM contacts WHERE device = ?1 AND (?2 IS NULL OR key = ?2) ORDER BY name, number", parameters, |row| {
+            Ok(serde_json::json!({ "number": row.get::<_, String>(0)?, "name": row.get::<_, String>(1)? }))
         })?;
-        w.write_all(b",\"messages\":")?;
+        writer.write_all(b",\"messages\":")?;
         json_rows(
-            w,
+            writer,
             &tx,
             "SELECT ts, number, outgoing, text FROM messages WHERE device = ?1 AND (?2 IS NULL OR key = ?2) AND hidden = 0 ORDER BY ts, id",
-            p,
-            |r| {
-                let direction = if r.get::<_, bool>(2)? { "out" } else { "in" };
-                Ok(serde_json::json!({ "timestamp": r.get::<_, String>(0)?, "number": r.get::<_, String>(1)?, "direction": direction, "text": r.get::<_, String>(3)? }))
+            parameters,
+            |row| {
+                let direction = if row.get::<_, bool>(2)? { "out" } else { "in" };
+                Ok(serde_json::json!({ "timestamp": row.get::<_, String>(0)?, "number": row.get::<_, String>(1)?, "direction": direction, "text": row.get::<_, String>(3)? }))
             },
         )?;
-        w.write_all(b",\"calls\":")?;
-        json_rows(w, &tx, "SELECT ts, number, kind, secs FROM calls WHERE device = ?1 AND (?2 IS NULL OR key = ?2) ORDER BY ts, id", p, |r| {
-            Ok(serde_json::json!({ "timestamp": r.get::<_, String>(0)?, "number": r.get::<_, String>(1)?, "kind": r.get::<_, String>(2)?, "secs": r.get::<_, i64>(3)? }))
+        writer.write_all(b",\"calls\":")?;
+        json_rows(writer, &tx, "SELECT ts, number, kind, secs FROM calls WHERE device = ?1 AND (?2 IS NULL OR key = ?2) ORDER BY ts, id", parameters, |row| {
+            Ok(serde_json::json!({ "timestamp": row.get::<_, String>(0)?, "number": row.get::<_, String>(1)?, "kind": row.get::<_, String>(2)?, "secs": row.get::<_, i64>(3)? }))
         })?;
-        w.write_all(b"}\n")?;
+        writer.write_all(b"}\n")?;
         tx.commit()?;
         Ok(())
     }
@@ -64,17 +64,17 @@ impl Reader {
         // No key in the name: a number would leak through the Downloads listing.
         let name = format!("bluez-message-{}", ts.replace('T', "-"));
         // `tempfile` creates it 0600; its errors name the path, kept out of the logs.
-        let tmp = tempfile::Builder::new().prefix(".bluez-message-").suffix(".part").tempfile_in(dir).map_err(|e| std::io::Error::from(e.kind()))?;
-        let mut w = std::io::BufWriter::new(tmp);
-        self.export(key, device, &mut w)?;
-        let mut tmp = w.into_inner().map_err(std::io::IntoInnerError::into_error)?;
+        let tmp = tempfile::Builder::new().prefix(".bluez-message-").suffix(".part").tempfile_in(dir).map_err(|error| std::io::Error::from(error.kind()))?;
+        let mut writer = std::io::BufWriter::new(tmp);
+        self.export(key, device, &mut writer)?;
+        let mut tmp = writer.into_inner().map_err(std::io::IntoInnerError::into_error)?;
         tmp.as_file().sync_all()?;
-        for n in 1..=9 {
-            let path = dir.join(if n == 1 { format!("{name}.json") } else { format!("{name}-{n}.json") });
+        for number in 1..=9 {
+            let path = dir.join(if number == 1 { format!("{name}.json") } else { format!("{name}-{number}.json") });
             match tmp.persist_noclobber(&path) {
                 Ok(_) => return Ok(path),
-                Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => tmp = e.file,
-                Err(e) => return Err(std::io::Error::from(e.error.kind()).into()),
+                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => tmp = error.file,
+                Err(error) => return Err(std::io::Error::from(error.error.kind()).into()),
             }
         }
         Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into())
@@ -83,23 +83,23 @@ impl Reader {
 
 /// JSON array of the rows of `sql`, one `item` each, written as they are read.
 fn json_rows(
-    w: &mut impl std::io::Write,
+    writer: &mut impl std::io::Write,
     tx: &Transaction<'_>,
     sql: &str,
-    p: impl rusqlite::Params,
+    parameters: impl rusqlite::Params,
     item: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<serde_json::Value>,
 ) -> crate::core::error::Result<()> {
     let mut st = tx.prepare(sql)?;
-    let mut rows = st.query(p)?;
-    w.write_all(b"[")?;
+    let mut rows = st.query(parameters)?;
+    writer.write_all(b"[")?;
     let mut first = true;
-    while let Some(r) = rows.next()? {
+    while let Some(row) = rows.next()? {
         if !std::mem::take(&mut first) {
-            w.write_all(b",")?;
+            writer.write_all(b",")?;
         }
-        serde_json::to_writer(&mut *w, &item(r)?).map_err(std::io::Error::from)?;
+        serde_json::to_writer(&mut *writer, &item(row)?).map_err(std::io::Error::from)?;
     }
-    w.write_all(b"]")?;
+    writer.write_all(b"]")?;
     Ok(())
 }
 
@@ -125,57 +125,57 @@ mod tests {
         let dir = tmp("export");
         let db = dir.join("history.db");
         {
-            let mut o = History::open(&db, &OTHER.parse().unwrap()).unwrap();
-            o.set_since("20261001T000000");
-            o.add_sms(&sms("+33600000003", "20261015T090000", "other device"), false).unwrap();
+            let mut other_history = History::open(&db, &OTHER.parse().unwrap()).unwrap();
+            other_history.set_since("20261001T000000");
+            other_history.add_sms(&sms("+33600000003", "20261015T090000", "other device"), false).unwrap();
         }
-        let mut h = History::open(&db, &dev()).unwrap();
-        h.set_since("20261001T000000");
-        h.add_sms(&sms("+33600000001", "20261015T100000", "a \"quoted\"\nline"), false).unwrap();
-        h.add_sms(&sms("+33600000001", "20261015T100500", "hidden"), false).unwrap();
-        h.add_local_sent("+33600000001", "20261015T101000", "b").unwrap();
-        h.add_sms(&sms("+33600000002", "20261015T110000", "c"), false).unwrap();
-        h.add_call("+33600000001", "20261015T120000", CallKind::Missed, 0).unwrap();
-        h.replace_contacts(&[("+33600000001".into(), "Bob".into()), ("+33600000002".into(), "Alice".into())]).unwrap();
+        let mut history = History::open(&db, &dev()).unwrap();
+        history.set_since("20261001T000000");
+        history.add_sms(&sms("+33600000001", "20261015T100000", "a \"quoted\"\nline"), false).unwrap();
+        history.add_sms(&sms("+33600000001", "20261015T100500", "hidden"), false).unwrap();
+        history.add_local_sent("+33600000001", "20261015T101000", "b").unwrap();
+        history.add_sms(&sms("+33600000002", "20261015T110000", "c"), false).unwrap();
+        history.add_call("+33600000001", "20261015T120000", CallKind::Missed, 0).unwrap();
+        history.replace_contacts(&[("+33600000001".into(), "Bob".into()), ("+33600000002".into(), "Alice".into())]).unwrap();
         let item = crate::model::protocol::Item { timestamp: "20261015T100500".into(), text: "hidden".into(), outgoing: false, call: false };
-        h.delete("600000001", Some(&item)).unwrap();
+        history.delete("600000001", Some(&item)).unwrap();
 
         let mut all = vec![];
-        h.reader().unwrap().export(None, Some("Phone"), &mut all).unwrap();
+        history.reader().unwrap().export(None, Some("Phone"), &mut all).unwrap();
         let all = String::from_utf8(all).unwrap();
         assert!(all.ends_with("}\n"));
         assert!(!all.contains(DEV) && !all.contains(OTHER), "no device address");
-        let v: serde_json::Value = serde_json::from_str(&all).unwrap();
-        assert_eq!(v["format"], 1);
-        assert!(v["conversation"].is_null());
-        assert_eq!(v["device"], "Phone");
-        let names: Vec<_> = v["contacts"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
+        let value: serde_json::Value = serde_json::from_str(&all).unwrap();
+        assert_eq!(value["format"], 1);
+        assert!(value["conversation"].is_null());
+        assert_eq!(value["device"], "Phone");
+        let names: Vec<_> = value["contacts"].as_array().unwrap().iter().map(|contact| contact["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["Alice", "Bob"]);
-        let texts: Vec<_> = v["messages"].as_array().unwrap().iter().map(|m| (m["direction"].as_str().unwrap(), m["text"].as_str().unwrap())).collect();
+        let texts: Vec<_> = value["messages"].as_array().unwrap().iter().map(|message| (message["direction"].as_str().unwrap(), message["text"].as_str().unwrap())).collect();
         assert_eq!(texts, [("in", "a \"quoted\"\nline"), ("out", "b"), ("in", "c")], "oldest first, hidden and other device left out");
-        assert_eq!(v["calls"][0], serde_json::json!({ "timestamp": "20261015T120000", "number": "+33600000001", "kind": "missed", "secs": 0 }));
+        assert_eq!(value["calls"][0], serde_json::json!({ "timestamp": "20261015T120000", "number": "+33600000001", "kind": "missed", "secs": 0 }));
 
-        let path = h.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
+        let path = history.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("bluez-message-2") && !name.contains("600000002"), "{name}");
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(v["conversation"], "600000002");
-        assert_eq!(v["contacts"].as_array().unwrap().len(), 1);
-        assert_eq!(v["messages"].as_array().unwrap().len(), 1);
-        assert!(v["calls"].as_array().unwrap().is_empty());
+        let value: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(value["conversation"], "600000002");
+        assert_eq!(value["contacts"].as_array().unwrap().len(), 1);
+        assert_eq!(value["messages"].as_array().unwrap().len(), 1);
+        assert!(value["calls"].as_array().unwrap().is_empty());
         // Existing file not overwritten; no temporary file left behind.
         let size = std::fs::metadata(&path).unwrap().len();
-        let next = h.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
+        let next = history.reader().unwrap().export_to(&dir, Some("600000002"), None).unwrap();
         assert_ne!(next, path);
         assert_eq!(std::fs::metadata(&path).unwrap().len(), size);
         // Same second: `-2` to `-9`, then refused.
-        let r = h.reader().unwrap();
-        let names: Vec<_> = (0..9).map(|_| r.export_at(&dir, None, None, "20261018T120000").unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let reader = history.reader().unwrap();
+        let names: Vec<_> = (0..9).map(|_| reader.export_at(&dir, None, None, "20261018T120000").unwrap().file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names[..3], ["bluez-message-20261018-120000.json", "bluez-message-20261018-120000-2.json", "bluez-message-20261018-120000-3.json"]);
         assert_eq!(names[8], "bluez-message-20261018-120000-9.json");
-        assert!(r.export_at(&dir, None, None, "20261018T120000").is_err());
-        assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".part")));
+        assert!(reader.export_at(&dir, None, None, "20261018T120000").is_err());
+        assert!(std::fs::read_dir(&dir).unwrap().all(|error| !error.unwrap().file_name().to_string_lossy().ends_with(".part")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

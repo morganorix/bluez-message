@@ -5,25 +5,25 @@ use std::path::PathBuf;
 use crate::model::settings::Settings;
 
 fn path() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|d| d.join("bluez-message/settings.json"))
+    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/settings.json"))
 }
 
 /// Saved settings; absent or invalid: defaults (warning in the log).
 #[must_use]
 pub fn load() -> Settings {
-    let Some(p) = path() else { return Settings::default() };
-    let raw = match std::fs::read_to_string(&p) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
-        Err(e) => {
-            tracing::warn!(path = %p.display(), "settings unreadable: {e}");
+    let Some(file) = path() else { return Settings::default() };
+    let raw = match std::fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+        Err(error) => {
+            tracing::warn!(path = %file.display(), "settings unreadable: {error}");
             return Settings::default();
         }
     };
-    match serde_json::from_str::<Settings>(&raw).map_err(|e| e.to_string()).and_then(|s| s.validate().map(|()| s).map_err(|e| e.to_string())) {
-        Ok(s) => s,
-        Err(e) => {
-            tracing::warn!(path = %p.display(), "settings ignored: {e}");
+    match serde_json::from_str::<Settings>(&raw).map_err(|error| error.to_string()).and_then(|settings| settings.validate().map(|()| settings).map_err(|error| error.to_string())) {
+        Ok(settings) => settings,
+        Err(error) => {
+            tracing::warn!(path = %file.display(), "settings ignored: {error}");
             Settings::default()
         }
     }
@@ -34,7 +34,7 @@ pub fn load() -> Settings {
 /// # Errors
 /// `HOME` missing or write impossible.
 pub fn save(settings: &Settings) -> std::io::Result<()> {
-    let p = path().ok_or_else(|| std::io::Error::other("HOME not set"))?;
+    let path = path().ok_or_else(|| std::io::Error::other("HOME not set"))?;
     let json = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
-    crate::core::config::write_private(&p, json.as_bytes())
+    crate::core::config::write_private(&path, json.as_bytes())
 }

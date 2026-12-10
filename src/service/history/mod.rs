@@ -71,28 +71,28 @@ impl History {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let uri = format!("file:bluez-message-{}-{}?mode=memory&cache=shared", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_URI;
-        let mut h = Self::init(Connection::open_with_flags(&uri, flags)?, device, None)?;
-        h.source = uri;
-        Ok(h)
+        let mut history = Self::init(Connection::open_with_flags(&uri, flags)?, device, None)?;
+        history.source = uri;
+        Ok(history)
     }
 
     fn init(mut db: Connection, device: &BtAddr, path: Option<PathBuf>) -> crate::core::error::Result<Self> {
         // Deleted rows are overwritten with zeros on disk (and in the journal).
         db.pragma_update(None, "secure_delete", true)?;
         // WAL: the slow reads of a [`Reader`] never block a write (stays "memory" for an in-memory database).
-        db.pragma_update_and_check(None, "journal_mode", "wal", |r| r.get::<_, String>(0))?;
-        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let start = usize::try_from(version).ok().filter(|&v| v <= MIGRATIONS.len()).ok_or(Error::DbVersion(version))?;
+        db.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get::<_, String>(0))?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let start = usize::try_from(version).ok().filter(|&version| version <= MIGRATIONS.len()).ok_or(Error::DbVersion(version))?;
         let device = device.to_string();
-        for (v, step) in MIGRATIONS.iter().enumerate().skip(start) {
-            match v {
+        for (version, step) in MIGRATIONS.iter().enumerate().skip(start) {
+            match version {
                 TO_V4 => backup(&db, path.as_deref(), V3_BAK)?,
                 TO_V5 => backup(&db, path.as_deref(), V4_BAK)?,
                 _ => {}
             }
             let tx = db.transaction()?;
             step(&tx, &device)?;
-            tx.pragma_update(None, "user_version", v + 1)?;
+            tx.pragma_update(None, "user_version", version + 1)?;
             tx.commit()?;
         }
         if db.query_row("SELECT 1 FROM meta WHERE k = ?1", [CUT_REPAIRED], |_| Ok(())).optional()?.is_none() {
@@ -101,8 +101,8 @@ impl History {
         }
         let key = since_key(&device);
         db.execute("INSERT OR IGNORE INTO meta (k, v) VALUES (?1, ?2)", params![key, timestamp::now()])?;
-        let since = db.query_row("SELECT v FROM meta WHERE k = ?1", [&key], |r| r.get(0))?;
-        let source = path.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        let since = db.query_row("SELECT v FROM meta WHERE k = ?1", [&key], |row| row.get(0))?;
+        let source = path.as_deref().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(Self { db, device, since, home: None, path, source })
     }
 
@@ -112,9 +112,9 @@ impl History {
     }
 
     #[cfg(test)]
-    fn set_since(&mut self, s: &str) {
-        self.db.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(&self.device), s]).unwrap();
-        self.since = s.to_owned();
+    fn set_since(&mut self, since: &str) {
+        self.db.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(&self.device), since]).unwrap();
+        self.since = since.to_owned();
     }
 }
 

@@ -34,19 +34,19 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
     let mut last_start: Option<tokio::time::Instant> = None;
     loop {
         match UnixStream::connect(&path).await {
-            Ok(s) => {
+            Ok(stream) => {
                 reported = false;
                 last_start = None;
                 on(Link::Up);
-                match session(s, &mut cmds, &mut on).await {
+                match session(stream, &mut cmds, &mut on).await {
                     Ok(()) => return,
                     Err(msg) => on(Link::Down(msg)),
                 }
             }
-            Err(e) => {
+            Err(error) => {
                 if !reported {
                     reported = true;
-                    on(Link::Down(t!("bluez-messaged daemon unreachable: {0}", e)));
+                    on(Link::Down(t!("bluez-messaged daemon unreachable: {0}", error)));
                 }
                 if start_due(last_start, tokio::time::Instant::now()) {
                     last_start = Some(tokio::time::Instant::now());
@@ -56,7 +56,7 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
         }
         tokio::select! {
             () = tokio::time::sleep(RETRY) => {}
-            c = cmds.recv() => match c {
+            command = cmds.recv() => match command {
                 None => return,
                 Some(_) => on(Link::Down(t!("bluez-messaged daemon unreachable: command ignored").into())),
             },
@@ -66,36 +66,36 @@ pub async fn client(path: PathBuf, mut cmds: mpsc::UnboundedReceiver<Cmd>, mut o
 
 /// A start is due on the first failure, then every [`START_RETRY`].
 fn start_due(last: Option<tokio::time::Instant>, now: tokio::time::Instant) -> bool {
-    last.is_none_or(|t| now.duration_since(t) >= START_RETRY)
+    last.is_none_or(|previous| now.duration_since(previous) >= START_RETRY)
 }
 
 /// `Ok`: `cmds` closed; `Err`: link lost.
-async fn session(s: UnixStream, cmds: &mut mpsc::UnboundedReceiver<Cmd>, on: &mut impl FnMut(Link)) -> Result<(), String> {
-    let (r, mut w) = s.into_split();
-    let mut r = BufReader::new(r);
+async fn session(stream: UnixStream, cmds: &mut mpsc::UnboundedReceiver<Cmd>, on: &mut impl FnMut(Link)) -> Result<(), String> {
+    let (read_half, mut write_half) = stream.into_split();
+    let mut read_half = BufReader::new(read_half);
     // Kept from one round to the next: a read interrupted by `select!` keeps its bytes in `buf`.
     let mut buf = Vec::new();
     loop {
-        let mut limited = (&mut r).take((MAX_DAEMON_LINE + 1 - buf.len()) as u64);
+        let mut limited = (&mut read_half).take((MAX_DAEMON_LINE + 1 - buf.len()) as u64);
         tokio::select! {
-            n = limited.read_until(b'\n', &mut buf) => match n {
+            count = limited.read_until(b'\n', &mut buf) => match count {
                 Ok(0) => return Err(t!("bluez-messaged daemon stopped").into()),
                 Ok(_) if buf.last() == Some(&b'\n') => {
                     match serde_json::from_slice::<Out>(&buf) {
-                        Ok(o) => on(Link::Event(Box::new(o))),
-                        Err(e) => tracing::debug!("unreadable daemon line: {e}"),
+                        Ok(event) => on(Link::Event(Box::new(event))),
+                        Err(error) => tracing::debug!("unreadable daemon line: {error}"),
                     }
                     buf.clear();
                 }
                 Ok(_) if buf.len() > MAX_DAEMON_LINE => return Err(t!("line longer than {0} bytes rejected", MAX_DAEMON_LINE)),
                 Ok(_) => {}
-                Err(e) => return Err(t!("bluez-messaged daemon: {0}", e)),
+                Err(error) => return Err(t!("bluez-messaged daemon: {0}", error)),
             },
-            c = cmds.recv() => {
-                let Some(c) = c else { return Ok(()) };
-                let mut line = serde_json::to_string(&c).map_err(|e| e.to_string())?;
+            command = cmds.recv() => {
+                let Some(command) = command else { return Ok(()) };
+                let mut line = serde_json::to_string(&command).map_err(|error| error.to_string())?;
                 line.push('\n');
-                w.write_all(line.as_bytes()).await.map_err(|e| t!("bluez-messaged daemon: {0}", e))?;
+                write_half.write_all(line.as_bytes()).await.map_err(|error| t!("bluez-messaged daemon: {0}", error))?;
             }
         }
     }
@@ -110,20 +110,20 @@ async fn session(s: UnixStream, cmds: &mut mpsc::UnboundedReceiver<Cmd>, on: &mu
 pub fn forward_open(number: Option<String>) -> std::io::Result<()> {
     use std::io::Write;
     let sock = crate::core::config::socket_path().map_err(std::io::Error::other)?;
-    let mut s = std::os::unix::net::UnixStream::connect(sock)?;
+    let mut stream = std::os::unix::net::UnixStream::connect(sock)?;
     let wait = Some(std::time::Duration::from_secs(2));
-    s.set_write_timeout(wait)?;
-    s.set_read_timeout(wait)?;
+    stream.set_write_timeout(wait)?;
+    stream.set_read_timeout(wait)?;
     let mut lines = Vec::new();
     for cmd in [Cmd::Open { number }, Cmd::Quit] {
         serde_json::to_writer(&mut lines, &cmd).map_err(std::io::Error::other)?;
         lines.push(b'\n');
     }
-    s.write_all(&lines)?;
-    match std::io::copy(&mut s, &mut std::io::sink()) {
+    stream.write_all(&lines)?;
+    match std::io::copy(&mut stream, &mut std::io::sink()) {
         // Already delivered: a daemon slow to close the connection is no failure.
-        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(()),
-        r => r.map(drop),
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Ok(()),
+        outcome => outcome.map(drop),
     }
 }
 

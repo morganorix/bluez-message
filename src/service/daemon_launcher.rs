@@ -37,7 +37,7 @@ impl Starter {
 
     /// Service manager command; `None` for the direct launch.
     fn command(&self) -> Option<(&'static str, Vec<OsString>)> {
-        let args = |a: &[&str]| a.iter().map(OsString::from).collect();
+        let args = |list: &[&str]| list.iter().map(OsString::from).collect();
         match self {
             Self::Systemd => Some(("systemctl", args(&["--user", "start", "--no-block", "bluez-messaged.service"]))),
             // Run by a user, `dinitctl` addresses the user instance. Waits for the start (bounded by
@@ -51,24 +51,24 @@ impl Starter {
 
 /// Steps in their order: runit only with a supervised service directory.
 fn steps(runit: Option<PathBuf>) -> Vec<Starter> {
-    let mut v = vec![Starter::Systemd, Starter::Dinit];
-    v.extend(runit.map(Starter::Runit));
-    v.push(Starter::Direct);
-    v
+    let mut list = vec![Starter::Systemd, Starter::Dinit];
+    list.extend(runit.map(Starter::Runit));
+    list.push(Starter::Direct);
+    list
 }
 
 /// First `<dir>/bluez-messaged` holding `supervise/ok`, see [`Starter::Runit`].
 fn runit_service(dirs: &[PathBuf]) -> Option<PathBuf> {
-    dirs.iter().map(|d| d.join(SERVICE)).find(|s| s.join("supervise").join("ok").exists())
+    dirs.iter().map(|directory| directory.join(SERVICE)).find(|service| service.join("supervise").join("ok").exists())
 }
 
 /// User service directories: `$SVDIR`, `~/.config/service` (turnstile), `~/service` (Void handbook).
 fn runit_dirs() -> Vec<PathBuf> {
-    let absolute = |p: PathBuf| p.is_absolute().then_some(p);
-    let mut v: Vec<PathBuf> = std::env::var_os("SVDIR").map(PathBuf::from).and_then(absolute).into_iter().collect();
-    v.extend(crate::core::paths::config_dir().map(|d| d.join("service")));
-    v.extend(std::env::var_os("HOME").map(PathBuf::from).and_then(absolute).map(|h| h.join("service")));
-    v
+    let absolute = |path: PathBuf| path.is_absolute().then_some(path);
+    let mut list: Vec<PathBuf> = std::env::var_os("SVDIR").map(PathBuf::from).and_then(absolute).into_iter().collect();
+    list.extend(crate::core::paths::config_dir().map(|directory| directory.join("service")));
+    list.extend(std::env::var_os("HOME").map(PathBuf::from).and_then(absolute).map(|home| home.join("service")));
+    list
 }
 
 /// Runs the steps until one succeeds; returns it, `None` if all failed.
@@ -79,7 +79,7 @@ async fn first_success(steps: Vec<Starter>, mut run: impl AsyncFnMut(&Starter) -
                 tracing::info!("bluez-messaged start requested through {}", step.name());
                 return Some(step);
             }
-            Err(e) => tracing::debug!("bluez-messaged start through {}: {e}", step.name()),
+            Err(error) => tracing::debug!("bluez-messaged start through {}: {error}", step.name()),
         }
     }
     tracing::warn!("bluez-messaged could not be started (systemd, dinit, runit, direct launch)");
@@ -104,7 +104,7 @@ async fn run(step: &Starter) -> Result<(), String> {
         Err(_) => Err("timed out".into()),
         Ok(Ok(st)) if st.success() => Ok(()),
         Ok(Ok(st)) => Err(st.to_string()),
-        Ok(Err(e)) => Err(format!("{program}: {e}")),
+        Ok(Err(error)) => Err(format!("{program}: {error}")),
     }
 }
 
@@ -112,14 +112,14 @@ async fn run(step: &Starter) -> Result<(), String> {
 /// appended to [`daemon_log_path`](crate::core::config::daemon_log_path). Not awaited: the tokio runtime reaps it
 /// if it exits while the window is open.
 fn spawn_direct() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(SERVICE);
-    let (out, err) = match crate::core::config::daemon_log_path().map(|p| open_log(&p)) {
-        Some(Ok(f)) => {
-            let copy = f.try_clone().map_err(|e| e.to_string())?;
-            (Stdio::from(f), Stdio::from(copy))
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?.with_file_name(SERVICE);
+    let (out, err) = match crate::core::config::daemon_log_path().map(|path| open_log(&path)) {
+        Some(Ok(file)) => {
+            let copy = file.try_clone().map_err(|error| error.to_string())?;
+            (Stdio::from(file), Stdio::from(copy))
         }
-        Some(Err(e)) => {
-            tracing::debug!("bluez-messaged log: {e}");
+        Some(Err(error)) => {
+            tracing::debug!("bluez-messaged log: {error}");
             (Stdio::null(), Stdio::null())
         }
         None => (Stdio::null(), Stdio::null()),
@@ -132,7 +132,7 @@ fn spawn_direct() -> Result<(), String> {
     unsafe {
         cmd.pre_exec(|| if libc::setsid() == -1 { Err(std::io::Error::last_os_error()) } else { Ok(()) });
     }
-    cmd.spawn().map(drop).map_err(|e| format!("{}: {e}", exe.display()))
+    cmd.spawn().map(drop).map_err(|error| format!("{}: {error}", exe.display()))
 }
 
 /// Log file opened for appending, created 0600 (its directory too if missing); a symbolic link is refused.
@@ -152,9 +152,9 @@ mod tests {
     fn try_steps(steps: Vec<Starter>, ok: Option<&Starter>) -> (Vec<&'static str>, Option<Starter>) {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let mut tried = Vec::new();
-        let won = rt.block_on(first_success(steps, async |s| {
-            tried.push(s.name());
-            if Some(s) == ok { Ok(()) } else { Err("failed".to_string()) }
+        let won = rt.block_on(first_success(steps, async |step| {
+            tried.push(step.name());
+            if Some(step) == ok { Ok(()) } else { Err("failed".to_string()) }
         }));
         (tried, won)
     }

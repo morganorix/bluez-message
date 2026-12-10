@@ -5,8 +5,8 @@ use crate::model::sms::Folder;
     use crate::model::sms::Sms;
 
 
-pub(super) fn sms(h: &str, new: bool) -> Out {
-    Out::Sms { sms: Sms { handle: h.into(), text: "t".into(), ..Default::default() }, folder: Folder::Inbox, new }
+pub(super) fn sms(handle: &str, new: bool) -> Out {
+    Out::Sms { sms: Sms { handle: handle.into(), text: "t".into(), ..Default::default() }, folder: Folder::Inbox, new }
 }
 
 pub(super) fn ind(name: &str, value: u8) -> Out {

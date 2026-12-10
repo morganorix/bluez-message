@@ -37,7 +37,7 @@ type Objects = HashMap<OwnedObjectPath, HashMap<String, Props>>;
 /// AG whose `Address` matches `addr` (case ignored: the address read is normalised).
 fn pick_ag(objs: &Objects, addr: &BtAddr) -> Option<OwnedObjectPath> {
     objs.iter()
-        .find(|(_, ifs)| ifs.get(AG_IFACE).and_then(|p| prop_str(p, "Address")).is_some_and(|a| a.parse::<BtAddr>().is_ok_and(|a| a == *addr)))
+        .find(|(_, ifs)| ifs.get(AG_IFACE).and_then(|properties| prop_str(properties, "Address")).is_some_and(|first| first.parse::<BtAddr>().is_ok_and(|first| first == *addr)))
         .map(|(path, _)| path.clone())
 }
 
@@ -55,8 +55,8 @@ enum CallState {
 }
 
 impl CallState {
-    fn parse(s: &str) -> Self {
-        match s {
+    fn parse(state: &str) -> Self {
+        match state {
             "incoming" => Self::Incoming,
             "dialing" => Self::Dialing,
             "alerting" => Self::Alerting,
@@ -64,7 +64,7 @@ impl CallState {
             "held" => Self::Held,
             "waiting" => Self::Waiting,
             "disconnected" => Self::Disconnected,
-            _ => Self::Other(s.chars().take(MAX_NUMBER).collect()),
+            _ => Self::Other(state.chars().take(MAX_NUMBER).collect()),
         }
     }
 
@@ -157,7 +157,7 @@ impl Tracker {
     }
 
     fn owns_call(&self, path: &str) -> bool {
-        self.ag.as_ref().is_some_and(|ag| path.strip_prefix(ag.as_str()).is_some_and(|r| r.starts_with('/')))
+        self.ag.as_ref().is_some_and(|ag| path.strip_prefix(ag.as_str()).is_some_and(|rest| rest.starts_with('/')))
     }
 
     /// Events of the switch from the previous displayed call to the current priority call.
@@ -165,28 +165,28 @@ impl Tracker {
         let cur = self
             .calls
             .values()
-            .filter(|c| !c.app)
-            .filter_map(|c| c.state.rank().map(|r| (r, c)))
-            .min_by(|(ra, a), (rb, b)| ra.cmp(rb).then_with(|| a.number.cmp(&b.number)))
-            .map(|(_, c)| c.clone());
+            .filter(|call| !call.app)
+            .filter_map(|call| call.state.rank().map(|rank| (rank, call)))
+            .min_by(|(ra, first), (rb, second)| ra.cmp(rb).then_with(|| first.number.cmp(&second.number)))
+            .map(|(_, call)| call.clone());
         // Secondary: a call put on hold behind the displayed call, a second ringing call.
-        let other = |state: CallState| self.calls.values().filter(|c| !c.app && c.state == state).map(|c| c.number.clone()).min();
+        let other = |state: CallState| self.calls.values().filter(|call| !call.app && call.state == state).map(|call| call.number.clone()).min();
         let lines = match &cur {
-            Some(c) if c.state == CallState::Held => Lines { hold: true, held: None, waiting: other(CallState::Waiting) },
+            Some(call) if call.state == CallState::Held => Lines { hold: true, held: None, waiting: other(CallState::Waiting) },
             Some(_) => Lines { hold: false, held: other(CallState::Held), waiting: other(CallState::Waiting) },
             None => Lines::default(),
         };
         let mut evs = vec![];
         if cur != self.shown {
-            let up = |c: &Option<Call>| c.as_ref().is_some_and(|c| c.state.is_up());
+            let up = |call: &Option<Call>| call.as_ref().is_some_and(|call| call.state.is_up());
             evs = match &cur {
                 // No call in conversation any more, another rings or dials: close the old one first.
-                Some(c) if up(&self.shown) && !up(&cur) => {
-                    let mut e = end_events();
-                    e.extend(call_events(&c.state, &c.number).unwrap_or_default());
-                    e
+                Some(call) if up(&self.shown) && !up(&cur) => {
+                    let mut events = end_events();
+                    events.extend(call_events(&call.state, &call.number).unwrap_or_default());
+                    events
                 }
-                Some(c) => call_events(&c.state, &c.number).unwrap_or_default(),
+                Some(call) => call_events(&call.state, &call.number).unwrap_or_default(),
                 None => end_events(),
             };
             self.shown = cur;
@@ -219,22 +219,22 @@ impl Tracker {
         evs
     }
 
-    fn upsert_call(&mut self, path: &OwnedObjectPath, p: &Props) -> Vec<HfEvent> {
+    fn upsert_call(&mut self, path: &OwnedObjectPath, properties: &Props) -> Vec<HfEvent> {
         if !self.owns_call(path.as_str()) {
             return vec![];
         }
-        let state = prop_str(p, "State");
+        let state = prop_str(properties, "State");
         // Unknown call: created only on a real state, otherwise an `Other("")` entry would never be removed.
         if !self.calls.contains_key(path) && (matches!(state, None | Some("disconnected")) || self.calls.len() >= MAX_CALLS) {
             return vec![];
         }
         let app = matches!(state, Some("active" | "held"));
         let call = self.calls.entry(path.clone()).or_insert_with(|| Call { state: CallState::Other(String::new()), number: String::new(), app });
-        if let Some(n) = prop_str(p, "LineIdentification") {
-            call.number = clean(n, false).chars().take(MAX_NUMBER).collect();
+        if let Some(number) = prop_str(properties, "LineIdentification") {
+            call.number = clean(number, false).chars().take(MAX_NUMBER).collect();
         }
-        if let Some(s) = state {
-            call.state = CallState::parse(s);
+        if let Some(state) = state {
+            call.state = CallState::parse(state);
         }
         tracing::debug!(path = path.as_str(), state = ?call.state, number = mask(&call.number), app = call.app, "call");
         if call.state == CallState::Disconnected {
@@ -250,14 +250,14 @@ impl Tracker {
         self.emit()
     }
 
-    fn on_signal(&mut self, m: &Message, addr: &BtAddr) -> Vec<HfEvent> {
-        let h = m.header();
-        let (Some(iface), Some(member), Some(path)) = (h.interface(), h.member(), h.path()) else { return vec![] };
+    fn on_signal(&mut self, message: &Message, addr: &BtAddr) -> Vec<HfEvent> {
+        let header = message.header();
+        let (Some(iface), Some(member), Some(path)) = (header.interface(), header.member(), header.path()) else { return vec![] };
         match (iface.as_str(), member.as_str()) {
             (OM_IFACE, "InterfacesAdded") => {
-                let Ok((obj, ifs)) = m.body().deserialize::<(OwnedObjectPath, HashMap<String, Props>)>() else { return vec![] };
-                if let Some(p) = ifs.get(CALL_IFACE) {
-                    return self.upsert_call(&obj, p);
+                let Ok((obj, ifs)) = message.body().deserialize::<(OwnedObjectPath, HashMap<String, Props>)>() else { return vec![] };
+                if let Some(properties) = ifs.get(CALL_IFACE) {
+                    return self.upsert_call(&obj, properties);
                 }
                 if self.ag.is_none() && pick_ag(&HashMap::from([(obj.clone(), ifs)]), addr).is_some() {
                     return self.set_ag(obj);
@@ -265,7 +265,7 @@ impl Tracker {
                 vec![]
             }
             (OM_IFACE, "InterfacesRemoved") => {
-                let Ok((obj, ifs)) = m.body().deserialize::<(OwnedObjectPath, Vec<String>)>() else { return vec![] };
+                let Ok((obj, ifs)) = message.body().deserialize::<(OwnedObjectPath, Vec<String>)>() else { return vec![] };
                 if self.ag.as_ref() == Some(&obj) && ifs.iter().any(|i| i == AG_IFACE) {
                     self.lose_ag()
                 } else if ifs.iter().any(|i| i == CALL_IFACE) {
@@ -275,7 +275,7 @@ impl Tracker {
                 }
             }
             ("org.freedesktop.DBus.Properties", "PropertiesChanged") => {
-                let Ok((changed_iface, props, _)) = m.body().deserialize::<(String, Props, Vec<String>)>() else { return vec![] };
+                let Ok((changed_iface, props, _)) = message.body().deserialize::<(String, Props, Vec<String>)>() else { return vec![] };
                 if changed_iface != CALL_IFACE {
                     return vec![];
                 }
@@ -298,22 +298,22 @@ impl Tracker {
         let Some(ag) = self.ag.clone() else { return Ok(evs) };
         match managed(conn, ag.as_str()).await {
             Ok(objs) => {
-                self.calls.retain(|p, _| objs.get(p).is_some_and(|ifs| ifs.contains_key(CALL_IFACE)));
+                self.calls.retain(|path, _| objs.get(path).is_some_and(|ifs| ifs.contains_key(CALL_IFACE)));
                 for (path, ifs) in objs {
-                    if let Some(p) = ifs.get(CALL_IFACE) {
-                        evs.extend(self.upsert_call(&path, p));
+                    if let Some(properties) = ifs.get(CALL_IFACE) {
+                        evs.extend(self.upsert_call(&path, properties));
                     }
                 }
                 evs.extend(self.emit());
             }
-            Err(e) => tracing::warn!("calls of {} unreadable: {e}", ag.as_str()),
+            Err(error) => tracing::warn!("calls of {} unreadable: {error}", ag.as_str()),
         }
         Ok(evs)
     }
 
     /// First call found in the priority order `states` (not the table order).
     fn find(&self, states: &[CallState]) -> Option<OwnedObjectPath> {
-        states.iter().find_map(|s| self.calls.iter().filter(|(_, c)| !c.app && c.state == *s).map(|(p, _)| p).min_by_key(|p| p.as_str()).cloned())
+        states.iter().find_map(|state| self.calls.iter().filter(|(_, call)| !call.app && call.state == *state).map(|(path, _)| path).min_by_key(|path| path.as_str()).cloned())
     }
 
     async fn exec(&self, conn: &Connection, cmd: HfCmd) -> Result<()> {
@@ -321,20 +321,20 @@ impl Tracker {
         let ag = || self.ag.clone().ok_or_else(|| Error::Hfp(t!("no phone").into()));
         let (path, iface, method) = match cmd {
             HfCmd::Answer => match self.find(&[CallState::Incoming]) {
-                Some(p) => (p, CALL_IFACE, "Answer"),
+                Some(path) => (path, CALL_IFACE, "Answer"),
                 None => return none(t!("no incoming call")),
             },
             HfCmd::Reject => match self.find(&[CallState::Waiting, CallState::Incoming]) {
-                Some(p) => (p, CALL_IFACE, "Hangup"),
+                Some(path) => (path, CALL_IFACE, "Hangup"),
                 None => return none(t!("no call to reject")),
             },
             HfCmd::Hangup => match self.find(&[CallState::Active, CallState::Dialing, CallState::Alerting, CallState::Held, CallState::Incoming]) {
-                Some(p) => (p, CALL_IFACE, "Hangup"),
+                Some(path) => (path, CALL_IFACE, "Hangup"),
                 None => (ag()?, AG_IFACE, "HangupAll"),
             },
             HfCmd::HoldAnswer => (ag()?, AG_IFACE, "HoldAndAnswer"),
             HfCmd::Swap => (ag()?, AG_IFACE, "SwapCalls"),
-            HfCmd::Dial(n) => return call_with(conn, ag()?.as_str(), AG_IFACE, "Dial", &(n.as_str(),)).await.map(drop),
+            HfCmd::Dial(number) => return call_with(conn, ag()?.as_str(), AG_IFACE, "Dial", &(number.as_str(),)).await.map(drop),
         };
         call(conn, path.as_str(), iface, method).await?;
         Ok(())
@@ -382,15 +382,15 @@ pub async fn run(
     let mut retry = tokio::time::interval(RETRY);
     retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
-    let mut t = Tracker::default();
+    let mut tracker = Tracker::default();
     let mut owner: Option<String> = None;
     let (mut need_sync, mut present, mut warned) = (true, false, false);
-    let r = loop {
+    let outcome = loop {
         if need_sync {
             need_sync = false;
-            owner = dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked(SERVICE).into()).await.ok().map(|o| o.to_string());
+            owner = dbus.get_name_owner(zbus::names::WellKnownName::from_static_str_unchecked(SERVICE).into()).await.ok().map(|owner_name| owner_name.to_string());
             let synced = match owner {
-                Some(_) => t.sync(&conn, addr).await,
+                Some(_) => tracker.sync(&conn, addr).await,
                 None => Err(Error::Hfp(t!("service missing").into())),
             };
             match synced {
@@ -399,10 +399,10 @@ pub async fn run(
                     warned = false;
                     evs.iter().for_each(&mut on_event);
                 }
-                Err(e) => {
+                Err(error) => {
                     present = false;
                     retry.reset();
-                    tracing::debug!("Telephony: {e}");
+                    tracing::debug!("Telephony: {error}");
                     if !warned {
                         warned = true;
                         on_warn(t!("org.pipewire.Telephony service missing: enable bluez5.roles hfp_hf and bluez5.telephony-dbus-service in WirePlumber").to_owned());
@@ -411,36 +411,36 @@ pub async fn run(
             }
         }
         tokio::select! {
-            m = signals.next() => match m {
-                Some(Ok(m)) if m.header().sender().map(zbus::names::UniqueName::as_str) == owner.as_deref() => {
-                    t.on_signal(&m, addr).iter().for_each(&mut on_event);
+            signal_message = signals.next() => match signal_message {
+                Some(Ok(signal_message)) if signal_message.header().sender().map(zbus::names::UniqueName::as_str) == owner.as_deref() => {
+                    tracker.on_signal(&signal_message, addr).iter().for_each(&mut on_event);
                 }
                 Some(Ok(_)) => {}
-                Some(Err(e)) => tracing::debug!("D-Bus signal: {e}"),
+                Some(Err(error)) => tracing::debug!("D-Bus signal: {error}"),
                 None => break Err(Error::Hfp(t!("D-Bus stream closed").into())),
             },
-            o = owners.next() => {
-                if o.is_none() {
+            owner_change = owners.next() => {
+                if owner_change.is_none() {
                     break Err(Error::Hfp(t!("D-Bus stream closed").into()));
                 }
-                t.lose_ag().iter().for_each(&mut on_event);
+                tracker.lose_ag().iter().for_each(&mut on_event);
                 need_sync = true;
             }
-            c = cmds.recv() => match c {
+            command = cmds.recv() => match command {
                 None => break Ok(()),
-                Some(c) => if let Err(e) = t.exec(&conn, c).await {
-                    tracing::warn!("call command: {e}");
-                    on_warn(t!("call command: {0}", e));
+                Some(command) => if let Err(error) = tracker.exec(&conn, command).await {
+                    tracing::warn!("call command: {error}");
+                    on_warn(t!("call command: {0}", error));
                 },
             },
             // Resync is a diff: it emits only what changed since the last known state.
-            _ = retry.tick(), if !present || t.busy() => need_sync = true,
+            _ = retry.tick(), if !present || tracker.busy() => need_sync = true,
         }
     };
-    if r.is_err() {
-        t.lose_ag().iter().for_each(&mut on_event);
+    if outcome.is_err() {
+        tracker.lose_ag().iter().for_each(&mut on_event);
     }
-    r
+    outcome
 }
 
 #[cfg(test)]
@@ -448,12 +448,12 @@ mod tests {
     use super::*;
     use zbus::Variant;
 
-    fn path(s: &str) -> OwnedObjectPath {
-        OwnedObjectPath::try_from(s).unwrap()
+    fn path(text: &str) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(text).unwrap()
     }
 
     fn props(kv: &[(&str, &str)]) -> Props {
-        kv.iter().map(|(k, v)| ((*k).to_owned(), OwnedVariant::try_from(Variant::from(*v)).unwrap())).collect()
+        kv.iter().map(|(key, value)| ((*key).to_owned(), OwnedVariant::try_from(Variant::from(*value)).unwrap())).collect()
     }
 
     fn ind(name: &str, value: u8) -> HfEvent {
@@ -466,14 +466,14 @@ mod tests {
             (path("/org/pipewire/Telephony/ag1"), HashMap::from([(AG_IFACE.to_owned(), props(&[("Address", "11:22:33:44:55:66")]))])),
             (path("/org/pipewire/Telephony/ag2"), HashMap::from([(AG_IFACE.to_owned(), props(&[("Address", "AA:BB:CC:DD:00:70")]))])),
         ]);
-        let addr = |a: &str| a.parse::<BtAddr>().unwrap();
+        let addr = |text: &str| text.parse::<BtAddr>().unwrap();
         assert_eq!(pick_ag(&objs, &addr("aa:bb:cc:dd:00:70")), Some(path("/org/pipewire/Telephony/ag2")));
         assert_eq!(pick_ag(&objs, &addr("00:00:00:00:00:00")), None);
     }
 
     #[test]
     fn maps_call_states() {
-        let ev = |s: &str, n: &str| call_events(&CallState::parse(s), n);
+        let ev = |state: &str, number: &str| call_events(&CallState::parse(state), number);
         assert_eq!(ev("incoming", "+331"), Some(vec![HfEvent::IncomingCall, HfEvent::Clip { number: "+331".into() }]));
         assert_eq!(ev("incoming", ""), Some(vec![HfEvent::IncomingCall]));
         assert_eq!(ev("alerting", ""), Some(vec![ind("callsetup", 3)]));
@@ -486,90 +486,90 @@ mod tests {
 
     #[test]
     fn call_lifecycle() {
-        let mut t = Tracker::default();
-        assert_eq!(t.set_ag(path("/org/pipewire/Telephony/ag1")), [HfEvent::Connected, HfEvent::SlcReady]);
+        let mut tracker = Tracker::default();
+        assert_eq!(tracker.set_ag(path("/org/pipewire/Telephony/ag1")), [HfEvent::Connected, HfEvent::SlcReady]);
         // Call from another AG: ignored.
-        assert!(t.upsert_call(&path("/org/pipewire/Telephony/ag10/call1"), &props(&[("State", "incoming")])).is_empty());
-        let c = path("/org/pipewire/Telephony/ag1/call1");
-        let evs = t.upsert_call(&c, &props(&[("LineIdentification", "+331"), ("State", "incoming")]));
+        assert!(tracker.upsert_call(&path("/org/pipewire/Telephony/ag10/call1"), &props(&[("State", "incoming")])).is_empty());
+        let call_path = path("/org/pipewire/Telephony/ag1/call1");
+        let evs = tracker.upsert_call(&call_path, &props(&[("LineIdentification", "+331"), ("State", "incoming")]));
         assert_eq!(evs, [HfEvent::IncomingCall, HfEvent::Clip { number: "+331".into() }]);
-        assert_eq!(t.upsert_call(&c, &props(&[("State", "active")])), [ind("call", 1), ind("callsetup", 0), HfEvent::Clip { number: "+331".into() }]);
-        assert_eq!(t.upsert_call(&c, &props(&[("State", "disconnected")])), end_events());
+        assert_eq!(tracker.upsert_call(&call_path, &props(&[("State", "active")])), [ind("call", 1), ind("callsetup", 0), HfEvent::Clip { number: "+331".into() }]);
+        assert_eq!(tracker.upsert_call(&call_path, &props(&[("State", "disconnected")])), end_events());
         // Removal after `disconnected`: no second end event.
-        assert!(t.remove_call(&c).is_empty());
-        assert_eq!(t.lose_ag(), [HfEvent::Disconnected]);
-        assert!(t.lose_ag().is_empty());
+        assert!(tracker.remove_call(&call_path).is_empty());
+        assert_eq!(tracker.lose_ag(), [HfEvent::Disconnected]);
+        assert!(tracker.lose_ag().is_empty());
     }
 
     #[test]
     fn shows_highest_priority_call() {
-        let mut t = Tracker::default();
-        t.set_ag(path("/org/pipewire/Telephony/ag1"));
-        let (a, b) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
-        t.upsert_call(&a, &props(&[("State", "dialing")]));
-        t.upsert_call(&a, &props(&[("State", "active")]));
+        let mut tracker = Tracker::default();
+        tracker.set_ag(path("/org/pipewire/Telephony/ag1"));
+        let (first, second) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
+        tracker.upsert_call(&first, &props(&[("State", "dialing")]));
+        tracker.upsert_call(&first, &props(&[("State", "active")]));
         // Second incoming call: the active call stays displayed, nothing is emitted.
-        assert!(t.upsert_call(&b, &props(&[("LineIdentification", "+332"), ("State", "incoming")])).is_empty());
+        assert!(tracker.upsert_call(&second, &props(&[("LineIdentification", "+332"), ("State", "incoming")])).is_empty());
         // Property unchanged: no re-emission.
-        assert!(t.upsert_call(&a, &props(&[("State", "active")])).is_empty());
+        assert!(tracker.upsert_call(&first, &props(&[("State", "active")])).is_empty());
         let mut want = end_events();
         want.extend([HfEvent::IncomingCall, HfEvent::Clip { number: "+332".into() }]);
-        assert_eq!(t.remove_call(&a), want);
+        assert_eq!(tracker.remove_call(&first), want);
         // Unknown end: ignored.
-        assert!(t.upsert_call(&path("/org/pipewire/Telephony/ag1/call9"), &props(&[("State", "disconnected")])).is_empty());
+        assert!(tracker.upsert_call(&path("/org/pipewire/Telephony/ag1/call9"), &props(&[("State", "disconnected")])).is_empty());
         // Property without state on an unknown call: no phantom entry.
-        assert!(t.upsert_call(&path("/org/pipewire/Telephony/ag1/call8"), &props(&[("LineIdentification", "+338")])).is_empty());
-        assert!(!t.calls.contains_key(&path("/org/pipewire/Telephony/ag1/call8")));
+        assert!(tracker.upsert_call(&path("/org/pipewire/Telephony/ag1/call8"), &props(&[("LineIdentification", "+338")])).is_empty());
+        assert!(!tracker.calls.contains_key(&path("/org/pipewire/Telephony/ag1/call8")));
     }
 
     #[test]
     fn losing_ag_ends_call() {
-        let mut t = Tracker::default();
-        t.set_ag(path("/org/pipewire/Telephony/ag1"));
-        let c = path("/org/pipewire/Telephony/ag1/call1");
-        t.upsert_call(&c, &props(&[("State", "incoming")]));
-        t.upsert_call(&c, &props(&[("State", "active")]));
+        let mut tracker = Tracker::default();
+        tracker.set_ag(path("/org/pipewire/Telephony/ag1"));
+        let call_path = path("/org/pipewire/Telephony/ag1/call1");
+        tracker.upsert_call(&call_path, &props(&[("State", "incoming")]));
+        tracker.upsert_call(&call_path, &props(&[("State", "active")]));
         let mut want = end_events();
         want.push(HfEvent::Disconnected);
-        assert_eq!(t.lose_ag(), want);
+        assert_eq!(tracker.lose_ag(), want);
     }
 
     #[test]
     fn app_call_ignored() {
-        let mut t = Tracker::default();
-        t.set_ag(path("/org/pipewire/Telephony/ag1"));
-        let (a, b) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
+        let mut tracker = Tracker::default();
+        tracker.set_ag(path("/org/pipewire/Telephony/ag1"));
+        let (first, second) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
         // Discord through CallKit: active at once, flapping, no event.
         for _ in 0..2 {
-            assert!(t.upsert_call(&a, &props(&[("LineIdentification", "+33600000001"), ("State", "active")])).is_empty());
-            assert!(t.upsert_call(&a, &props(&[("State", "disconnected")])).is_empty());
+            assert!(tracker.upsert_call(&first, &props(&[("LineIdentification", "+33600000001"), ("State", "active")])).is_empty());
+            assert!(tracker.upsert_call(&first, &props(&[("State", "disconnected")])).is_empty());
         }
-        assert!(t.upsert_call(&a, &props(&[("State", "active")])).is_empty());
-        assert_eq!(t.find(&[CallState::Active]), None, "never targeted by a command");
+        assert!(tracker.upsert_call(&first, &props(&[("State", "active")])).is_empty());
+        assert_eq!(tracker.find(&[CallState::Active]), None, "never targeted by a command");
         // A cellular call meanwhile: shown as usual.
-        assert_eq!(t.upsert_call(&b, &props(&[("LineIdentification", "+332"), ("State", "incoming")])), [HfEvent::IncomingCall, HfEvent::Clip { number: "+332".into() }]);
-        assert_eq!(t.upsert_call(&b, &props(&[("State", "active")])), [ind("call", 1), ind("callsetup", 0), HfEvent::Clip { number: "+332".into() }]);
+        assert_eq!(tracker.upsert_call(&second, &props(&[("LineIdentification", "+332"), ("State", "incoming")])), [HfEvent::IncomingCall, HfEvent::Clip { number: "+332".into() }]);
+        assert_eq!(tracker.upsert_call(&second, &props(&[("State", "active")])), [ind("call", 1), ind("callsetup", 0), HfEvent::Clip { number: "+332".into() }]);
     }
 
     #[test]
     fn second_call_lines() {
-        let mut t = Tracker::default();
-        t.set_ag(path("/org/pipewire/Telephony/ag1"));
-        let (a, b) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
-        t.upsert_call(&a, &props(&[("LineIdentification", "+331"), ("State", "incoming")]));
-        t.upsert_call(&a, &props(&[("State", "active")]));
+        let mut tracker = Tracker::default();
+        tracker.set_ag(path("/org/pipewire/Telephony/ag1"));
+        let (first, second) = (path("/org/pipewire/Telephony/ag1/call1"), path("/org/pipewire/Telephony/ag1/call2"));
+        tracker.upsert_call(&first, &props(&[("LineIdentification", "+331"), ("State", "incoming")]));
+        tracker.upsert_call(&first, &props(&[("State", "active")]));
         let lines = |hold, held: Option<&str>, waiting: Option<&str>| HfEvent::Lines { hold, held: held.map(Into::into), waiting: waiting.map(Into::into) };
-        assert_eq!(t.upsert_call(&b, &props(&[("LineIdentification", "+332"), ("State", "waiting")])), [lines(false, None, Some("+332"))]);
-        assert_eq!(t.find(&[CallState::Waiting, CallState::Incoming]), Some(b.clone()));
+        assert_eq!(tracker.upsert_call(&second, &props(&[("LineIdentification", "+332"), ("State", "waiting")])), [lines(false, None, Some("+332"))]);
+        assert_eq!(tracker.find(&[CallState::Waiting, CallState::Incoming]), Some(second.clone()));
         // Hold + answer: a goes on hold, b in conversation.
-        t.upsert_call(&a, &props(&[("State", "held")]));
-        let evs = t.upsert_call(&b, &props(&[("State", "active")]));
+        tracker.upsert_call(&first, &props(&[("State", "held")]));
+        let evs = tracker.upsert_call(&second, &props(&[("State", "active")]));
         assert_eq!(evs.last(), Some(&lines(false, Some("+331"), None)));
         assert!(evs.contains(&HfEvent::Clip { number: "+332".into() }));
         // Hanging up targets the active call, not the one on hold.
-        assert_eq!(t.find(&[CallState::Active, CallState::Dialing, CallState::Alerting, CallState::Held, CallState::Incoming]), Some(b.clone()));
-        let evs = t.remove_call(&b);
+        assert_eq!(tracker.find(&[CallState::Active, CallState::Dialing, CallState::Alerting, CallState::Held, CallState::Incoming]), Some(second.clone()));
+        let evs = tracker.remove_call(&second);
         assert_eq!(evs.last(), Some(&lines(true, None, None)));
-        assert_eq!(t.remove_call(&a).last(), Some(&lines(false, None, None)));
+        assert_eq!(tracker.remove_call(&first).last(), Some(&lines(false, None, None)));
     }
 }

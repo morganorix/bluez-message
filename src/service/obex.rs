@@ -76,15 +76,15 @@ impl Session {
                     "error" => return Err(Error::TransferFailed),
                     _ => {}
                 }
-                let Some(c) = changes.next().await else { return Err(Error::TransferFailed) };
-                status = c.get().await.map_err(|_| Error::TransferFailed)?;
+                let Some(change) = changes.next().await else { return Err(Error::TransferFailed) };
+                status = change.get().await.map_err(|_| Error::TransferFailed)?;
             }
         };
-        let r = tokio::time::timeout(max, done).await;
-        if r.is_err() {
+        let outcome = tokio::time::timeout(max, done).await;
+        if outcome.is_err() {
             // Abandoned: stopped on the obexd side too, so that the next request does not find it busy.
             let _ = tokio::time::timeout(Duration::from_secs(2), transfer.cancel()).await;
         }
-        r.map_err(|_| Error::TransferTimeout)?
+        outcome.map_err(|_| Error::TransferTimeout)?
     }
 }

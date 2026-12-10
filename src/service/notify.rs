@@ -23,8 +23,8 @@ const PATH: &str = "/org/freedesktop/Notifications";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The text of an SMS is controlled by the sender: neutralises the body markup of servers that support it.
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// Ringing bubble refresh: a replacement restarts the pleamar card's delay.
@@ -35,24 +35,24 @@ const KEPT: usize = 64;
 /// Ends once every sender is dropped and the pending effects are applied.
 pub fn spawn(effects: Receiver<Effect>, on_cmd: impl Fn(Cmd) + Clone + Send + 'static) -> thread::JoinHandle<()> {
     thread::spawn(move || {
-        let mut n = Notifier { link: None, markup: false, shared: Arc::default(), on_cmd, ringing: None };
+        let mut notifier = Notifier { link: None, markup: false, shared: Arc::default(), on_cmd, ringing: None };
         loop {
             match effects.recv_timeout(TICK) {
-                Ok(Effect::Sms { from, text, reply }) => n.sms(&from, &text, reply),
-                Ok(Effect::Unsent { to, error, reply }) => n.sms(&t!("SMS not sent to {0}", to), &error, reply),
-                Ok(Effect::Call(c)) => n.ring(&c, None),
-                Ok(Effect::Ring(c, reply)) => n.ring(&c, reply),
-                Ok(Effect::CallEnd(_)) => n.hang_up(),
-                Ok(Effect::Exported(r)) => exported(&r),
+                Ok(Effect::Sms { from, text, reply }) => notifier.sms(&from, &text, reply),
+                Ok(Effect::Unsent { to, error, reply }) => notifier.sms(&t!("SMS not sent to {0}", to), &error, reply),
+                Ok(Effect::Call(call)) => notifier.ring(&call, None),
+                Ok(Effect::Ring(call, reply)) => notifier.ring(&call, reply),
+                Ok(Effect::CallEnd(_)) => notifier.hang_up(),
+                Ok(Effect::Exported(result)) => exported(&result),
                 Ok(Effect::CloseAll) => {
-                    n.hang_up();
-                    n.close_all();
+                    notifier.hang_up();
+                    notifier.close_all();
                 }
-                Err(RecvTimeoutError::Timeout) => n.tick(),
+                Err(RecvTimeoutError::Timeout) => notifier.tick(),
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
-        n.hang_up();
+        notifier.hang_up();
     })
 }
 
@@ -101,7 +101,7 @@ impl Cards {
 
     /// Card `id` closed (action, expiry, ×): forgotten; returns the number of its "Reply" action, if any.
     fn closed(&mut self, id: u32) -> Option<String> {
-        let i = self.shown.iter().position(|(c, _)| *c == id)?;
+        let i = self.shown.iter().position(|(card_id, _)| *card_id == id)?;
         self.shown.remove(i).and_then(|(_, reply)| reply)
     }
 }
@@ -125,7 +125,7 @@ impl Shared {
         // Bubble closed (button or ×): released before the command, the resulting state creates a new one.
         if id != 0 && self.bubble.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             let reply = self.reply.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            return action.map(|a| bubble_cmds(a, reply)).unwrap_or_default();
+            return action.map(|action| bubble_cmds(action, reply)).unwrap_or_default();
         }
         let number = self.cards.lock().unwrap_or_else(PoisonError::into_inner).closed(id);
         match (action, number) {
@@ -162,38 +162,38 @@ struct Notifier<F> {
 impl<F: Fn(Cmd) + Clone + Send + 'static> Notifier<F> {
     /// Session connection, opened with its listener if needed.
     fn conn(&mut self) -> zbus::Result<Connection> {
-        if let Some(c) = &self.link {
-            return Ok(c.clone());
+        if let Some(link) = &self.link {
+            return Ok(link.clone());
         }
-        let c = session()?;
-        listen(&c, Arc::clone(&self.shared), self.on_cmd.clone())?;
-        self.markup = markup(&c);
-        self.link = Some(c.clone());
-        Ok(c)
+        let connection = session()?;
+        listen(&connection, Arc::clone(&self.shared), self.on_cmd.clone())?;
+        self.markup = markup(&connection);
+        self.link = Some(connection.clone());
+        Ok(connection)
     }
 
     /// Shows `card`; returns its id.
     fn show(&mut self, card: &Card<'_>) -> zbus::Result<u32> {
-        let r = self.conn().and_then(|c| card.show(&c, self.markup));
-        match r {
+        let shown = self.conn().and_then(|connection| card.show(&connection, self.markup));
+        match shown {
             Ok((id, server)) => {
                 *self.shared.server.lock().unwrap_or_else(PoisonError::into_inner) = server;
                 Ok(id)
             }
-            Err(e) => Err(self.failed(e)),
+            Err(error) => Err(self.failed(error)),
         }
     }
 
     /// A broken connection is closed, which ends its listener, and reopened at the next card; a server's
     /// error reply (no notification server, timeout) keeps it: no new connection or listener per card.
-    fn failed(&mut self, e: zbus::Error) -> zbus::Error {
-        if !matches!(e, zbus::Error::MethodError(..) | zbus::Error::FDO(_))
-            && let Some(c) = self.link.take()
-            && let Err(close) = block_on(c.close())
+    fn failed(&mut self, error: zbus::Error) -> zbus::Error {
+        if !matches!(error, zbus::Error::MethodError(..) | zbus::Error::FDO(_))
+            && let Some(link) = self.link.take()
+            && let Err(close) = block_on(link.close())
         {
             tracing::debug!("notification connection close: {close}");
         }
-        e
+        error
     }
 
     /// Shows the card; with `reply`, a "Reply" action that opens the conversation.
@@ -207,7 +207,7 @@ impl<F: Fn(Cmd) + Clone + Send + 'static> Notifier<F> {
                     self.close(old);
                 }
             }
-            Err(e) => tracing::warn!("SMS notification: {e}"),
+            Err(error) => tracing::warn!("SMS notification: {error}"),
         }
     }
 
@@ -218,12 +218,12 @@ impl<F: Fn(Cmd) + Clone + Send + 'static> Notifier<F> {
         }
     }
 
-    fn ring(&mut self, c: &Call, reply: Option<String>) {
-        if c.phase != Phase::Incoming {
+    fn ring(&mut self, call: &Call, reply: Option<String>) {
+        if call.phase != Phase::Incoming {
             self.hang_up();
             return;
         }
-        let number = c.caller("\n");
+        let number = call.caller("\n");
         *self.shared.reply.lock().unwrap_or_else(PoisonError::into_inner) = reply;
         self.display(&number);
         self.ringing = Some(number);
@@ -231,10 +231,10 @@ impl<F: Fn(Cmd) + Clone + Send + 'static> Notifier<F> {
 
     /// Keeps the bubble displayed; a closed one (button, ×) is not recreated.
     fn tick(&mut self) {
-        if let Some(n) = self.ringing.clone()
+        if let Some(number) = self.ringing.clone()
             && self.shared.bubble.load(Ordering::Acquire) != 0
         {
-            self.display(&n);
+            self.display(&number);
         }
     }
 
@@ -260,15 +260,15 @@ impl<F: Fn(Cmd) + Clone + Send + 'static> Notifier<F> {
             Ok(id) => {
                 let _ = self.shared.bubble.compare_exchange(replaces, id, Ordering::AcqRel, Ordering::Acquire);
             }
-            Err(e) => tracing::warn!("call notification: {e}"),
+            Err(error) => tracing::warn!("call notification: {error}"),
         }
     }
 
     /// Already closed (expired, dismissed): the server ignores it. Reconnects if needed: a ringing bubble
     /// must not outlive the call.
     fn close(&mut self, id: u32) {
-        if let Err(e) = self.conn().and_then(|c| close_on(&c, id)) {
-            tracing::debug!("closing notification: {}", self.failed(e));
+        if let Err(error) = self.conn().and_then(|connection| close_on(&connection, id)) {
+            tracing::debug!("closing notification: {}", self.failed(error));
         }
     }
 }
@@ -283,18 +283,18 @@ fn listen(conn: &Connection, shared: Arc<Shared>, on_cmd: impl Fn(Cmd) + Send + 
         let mut signals = std::pin::pin!(signals.take_until(closing.closed()));
         while let Some(msg) = signals.next().await {
             let msg = match msg {
-                Ok(m) => m,
-                Err(e) => {
-                    tracing::debug!("notification signal: {e}");
+                Ok(message) => message,
+                Err(error) => {
+                    tracing::debug!("notification signal: {error}");
                     continue;
                 }
             };
-            let h = msg.header();
+            let header = msg.header();
             let server = shared.server.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            if server.is_none() || h.sender().map(ToString::to_string) != server {
+            if server.is_none() || header.sender().map(ToString::to_string) != server {
                 continue;
             }
-            let cmds = match h.member().map(zbus::names::MemberName::as_str) {
+            let cmds = match header.member().map(zbus::names::MemberName::as_str) {
                 Some("ActionInvoked") => match msg.body().deserialize::<(u32, &str)>() {
                     Ok((id, action)) => shared.signal(id, Some(action)),
                     Err(_) => continue,
@@ -314,14 +314,14 @@ fn listen(conn: &Connection, shared: Arc<Shared>, on_cmd: impl Fn(Cmd) + Send + 
 }
 
 /// Plain card for the result of a history export, on its own connection (GUI or daemon).
-pub fn exported(r: &Result<String, String>) {
-    let (summary, body, icon) = match r {
+pub fn exported(result: &Result<String, String>) {
+    let (summary, body, icon) = match result {
         Ok(path) => (t!("History exported"), path, "document-save"),
         Err(msg) => (t!("History not exported"), msg, "dialog-error"),
     };
     let card = Card { summary, body, icon, actions: vec![], replaces: 0, critical: false };
-    if let Err(e) = session().and_then(|c| card.show(&c, markup(&c))) {
-        tracing::warn!("export notification: {e}");
+    if let Err(error) = session().and_then(|connection| card.show(&connection, markup(&connection))) {
+        tracing::warn!("export notification: {error}");
     }
 }
 
@@ -331,14 +331,14 @@ fn session() -> zbus::Result<Connection> {
 }
 
 /// The server announces `body-markup`; without an answer, plain text: entities would show literally.
-fn markup(c: &Connection) -> bool {
-    block_on(c.call_method(Some(DEST), PATH, Some(DEST), "GetCapabilities", &()))
-        .and_then(|m| m.body().deserialize::<Vec<String>>())
-        .is_ok_and(|caps| caps.iter().any(|c| c == "body-markup"))
+fn markup(connection: &Connection) -> bool {
+    block_on(connection.call_method(Some(DEST), PATH, Some(DEST), "GetCapabilities", &()))
+        .and_then(|reply| reply.body().deserialize::<Vec<String>>())
+        .is_ok_and(|caps| caps.iter().any(|capability| capability == "body-markup"))
 }
 
-fn close_on(c: &Connection, id: u32) -> zbus::Result<()> {
-    block_on(c.call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,)))?;
+fn close_on(connection: &Connection, id: u32) -> zbus::Result<()> {
+    block_on(connection.call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,)))?;
     Ok(())
 }
 
@@ -353,59 +353,59 @@ mod tests {
 
     #[test]
     fn caller_name() {
-        let mut c = Call::default();
-        assert_eq!(c.caller("\n"), t!("Hidden number"));
-        c.number = Some(String::new());
-        assert_eq!(c.caller("\n"), t!("Hidden number"));
-        c.number = Some("+331".into());
-        assert_eq!(c.caller("\n"), "+331");
-        c.name = Some("Bob".into());
-        assert_eq!(c.caller("\n"), "Bob\n+331");
+        let mut call = Call::default();
+        assert_eq!(call.caller("\n"), t!("Hidden number"));
+        call.number = Some(String::new());
+        assert_eq!(call.caller("\n"), t!("Hidden number"));
+        call.number = Some("+331".into());
+        assert_eq!(call.caller("\n"), "+331");
+        call.name = Some("Bob".into());
+        assert_eq!(call.caller("\n"), "Bob\n+331");
     }
 
     #[test]
     fn cards_map_ids_to_numbers_within_bounds() {
-        let mut c = Cards::default();
-        assert_eq!(c.push(1, Some("+33600000001".into())), None);
-        assert_eq!(c.push(2, None), None);
-        assert_eq!(c.closed(2), None);
+        let mut cards = Cards::default();
+        assert_eq!(cards.push(1, Some("+33600000001".into())), None);
+        assert_eq!(cards.push(2, None), None);
+        assert_eq!(cards.closed(2), None);
         // Reply action then close signal: opened once.
-        assert_eq!(c.closed(1).as_deref(), Some("+33600000001"));
-        assert_eq!(c.closed(1), None);
+        assert_eq!(cards.closed(1).as_deref(), Some("+33600000001"));
+        assert_eq!(cards.closed(1), None);
         for id in 10..10 + u32::try_from(KEPT).unwrap() {
-            assert_eq!(c.push(id, Some("+33600000002".into())), None);
+            assert_eq!(cards.push(id, Some("+33600000002".into())), None);
         }
         // Beyond KEPT, the oldest is forgotten and handed back to close.
-        assert_eq!(c.push(99, None), Some(10));
-        assert_eq!(c.closed(10), None);
-        assert_eq!(c.shown.len(), KEPT);
+        assert_eq!(cards.push(99, None), Some(10));
+        assert_eq!(cards.closed(10), None);
+        assert_eq!(cards.shown.len(), KEPT);
     }
 
     #[test]
     fn bubble_buttons_reject_first() {
-        let n = || Some("+33600000001".to_owned());
-        assert_eq!(bubble_cmds("answer", n()), vec![Cmd::Answer]);
-        assert_eq!(bubble_cmds("reject", n()), vec![Cmd::Reject]);
-        assert_eq!(bubble_cmds("quick_reply", n()), vec![Cmd::Reject, Cmd::Open { number: n() }]);
+        let number = || Some("+33600000001".to_owned());
+        assert_eq!(bubble_cmds("answer", number()), vec![Cmd::Answer]);
+        assert_eq!(bubble_cmds("reject", number()), vec![Cmd::Reject]);
+        assert_eq!(bubble_cmds("quick_reply", number()), vec![Cmd::Reject, Cmd::Open { number: number() }]);
         // Number unknown when pressed: the call is still declined.
         assert_eq!(bubble_cmds("quick_reply", None), vec![Cmd::Reject]);
-        assert_eq!(bubble_cmds("unknown", n()), vec![]);
+        assert_eq!(bubble_cmds("unknown", number()), vec![]);
     }
 
     #[test]
     fn signals_route_bubble_then_cards() {
-        let s = Shared::default();
-        s.bubble.store(7, Ordering::Release);
-        s.cards.lock().unwrap().push(8, Some("+33600000002".into()));
+        let shared = Shared::default();
+        shared.bubble.store(7, Ordering::Release);
+        shared.cards.lock().unwrap().push(8, Some("+33600000002".into()));
         // Button then close signal: one command only, the bubble is released.
-        assert_eq!(s.signal(7, Some("answer")), vec![Cmd::Answer]);
-        assert_eq!(s.signal(7, None), vec![]);
-        assert_eq!(s.bubble.load(Ordering::Acquire), 0);
+        assert_eq!(shared.signal(7, Some("answer")), vec![Cmd::Answer]);
+        assert_eq!(shared.signal(7, None), vec![]);
+        assert_eq!(shared.bubble.load(Ordering::Acquire), 0);
         // A bubble closed by × sends nothing.
-        s.bubble.store(9, Ordering::Release);
-        assert_eq!(s.signal(9, None), vec![]);
-        assert_eq!(s.signal(8, Some("reply")), vec![Cmd::Open { number: Some("+33600000002".into()) }]);
-        assert_eq!(s.signal(8, Some("reply")), vec![]);
-        assert_eq!(s.signal(0, Some("reply")), vec![]);
+        shared.bubble.store(9, Ordering::Release);
+        assert_eq!(shared.signal(9, None), vec![]);
+        assert_eq!(shared.signal(8, Some("reply")), vec![Cmd::Open { number: Some("+33600000002".into()) }]);
+        assert_eq!(shared.signal(8, Some("reply")), vec![]);
+        assert_eq!(shared.signal(0, Some("reply")), vec![]);
     }
 }

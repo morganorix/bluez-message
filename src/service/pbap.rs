@@ -42,9 +42,9 @@ pub struct Phonebook {
 /// Session refused (iOS authorisation), D-Bus error or failed transfer.
 pub async fn pull(addr: &BtAddr) -> Result<Phonebook> {
     let session = Session::open(addr, "pbap").await?;
-    let r = pull_in(&session).await;
+    let outcome = pull_in(&session).await;
     let _ = session.close().await;
-    r
+    outcome
 }
 
 /// Number of entries of the internal phonebook: a cheap change probe (additions and removals only,
@@ -54,13 +54,13 @@ pub async fn pull(addr: &BtAddr) -> Result<Phonebook> {
 /// iPhone unreachable, session refused, D-Bus error or timeout.
 pub async fn size(addr: &BtAddr) -> Result<u16> {
     let session = bounded(PROBE_TIMEOUT, Session::open(addr, "pbap")).await?;
-    let r = bounded(PROBE_TIMEOUT, async {
+    let outcome = bounded(PROBE_TIMEOUT, async {
         let pb = select_pb(&session).await?;
         pb.get_size().await
     })
     .await;
     let _ = session.close().await;
-    r
+    outcome
 }
 
 async fn select_pb(session: &Session) -> zbus::Result<PhonebookAccessProxy<'_>> {
@@ -82,11 +82,11 @@ async fn pull_in(session: &Session) -> Result<Phonebook> {
     let done = session.wait_transfer(transfer, Duration::from_secs(120)).await;
     let Some(file) = file else { return done.map(|()| Phonebook { contacts: vec![], size }) };
     // The temporary file (phonebook in clear) is removed whatever the outcome of the transfer.
-    let text = done.and_then(|()| Ok(read_bounded(&file).map(|b| String::from_utf8_lossy(&b).into_owned())?));
-    if let Err(e) = std::fs::remove_file(&file)
-        && e.kind() != std::io::ErrorKind::NotFound
+    let text = done.and_then(|()| Ok(read_bounded(&file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())?));
+    if let Err(error) = std::fs::remove_file(&file)
+        && error.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!("PBAP temporary file not removed: {e}");
+        tracing::warn!("PBAP temporary file not removed: {error}");
     }
     Ok(Phonebook { contacts: parse_vcards(&text?), size })
 }
@@ -94,14 +94,14 @@ async fn pull_in(session: &Session) -> Result<Phonebook> {
 /// Reads `MAX_VCF_BYTES` at most: beyond that, the end is ignored (the last truncated card has no `END`).
 fn read_bounded(file: &str) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
-    let mut b = Vec::new();
+    let mut bytes = Vec::new();
     let limit = u64::try_from(MAX_VCF_BYTES).unwrap_or(u64::MAX);
-    std::fs::File::open(file)?.take(limit.saturating_add(1)).read_to_end(&mut b)?;
-    if b.len() > MAX_VCF_BYTES {
+    std::fs::File::open(file)?.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_VCF_BYTES {
         tracing::warn!("PBAP phonebook larger than {MAX_VCF_BYTES} bytes: truncated");
-        b.truncate(MAX_VCF_BYTES);
+        bytes.truncate(MAX_VCF_BYTES);
     }
-    Ok(b)
+    Ok(bytes)
 }
 
 /// Minimal vCard 3.0: unfolded lines, `FN` (otherwise `N`), each `TEL`.
@@ -109,15 +109,15 @@ pub fn parse_vcards(src: &str) -> Vec<(String, String)> {
     let mut out = vec![];
     let (mut name, mut tels) = (String::new(), Vec::<String>::new());
     let mut lines: Vec<String> = vec![];
-    for l in src.lines() {
-        let l = l.trim_end_matches('\r');
-        match (l.strip_prefix(' ').or_else(|| l.strip_prefix('\t')), lines.last_mut()) {
+    for line in src.lines() {
+        let line = line.trim_end_matches('\r');
+        match (line.strip_prefix(' ').or_else(|| line.strip_prefix('\t')), lines.last_mut()) {
             (Some(rest), Some(prev)) => prev.push_str(rest),
-            _ => lines.push(l.to_owned()),
+            _ => lines.push(line.to_owned()),
         }
     }
-    for l in &lines {
-        let Some((prop, value)) = l.split_once(':') else { continue };
+    for line in &lines {
+        let Some((prop, value)) = line.split_once(':') else { continue };
         // `item1.TEL;TYPE=CELL` → `TEL`
         let base = prop.split(';').next().unwrap_or("");
         let base = base.rsplit('.').next().unwrap_or(base).to_ascii_uppercase();
@@ -126,14 +126,14 @@ pub fn parse_vcards(src: &str) -> Vec<(String, String)> {
             "FN" => name = unescape(value),
             "N" if name.is_empty() => {
                 let parts: Vec<String> = value.split(';').map(unescape).collect();
-                name = [parts.get(1), parts.first()].into_iter().flatten().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" ");
+                name = [parts.get(1), parts.first()].into_iter().flatten().filter(|part| !part.is_empty()).cloned().collect::<Vec<_>>().join(" ");
             }
             "TEL" if !value.trim().is_empty() => tels.push(clean(value.trim(), false).chars().take(MAX_TEL).collect()),
             "END" => {
-                let n = clean(name.trim(), false);
-                let n: String = n.trim().chars().take(MAX_NAME).collect();
-                if !n.is_empty() {
-                    out.extend(tels.drain(..).map(|t| (t, n.clone())).take(MAX_CONTACTS - out.len()));
+                let name = clean(name.trim(), false);
+                let name: String = name.trim().chars().take(MAX_NAME).collect();
+                if !name.is_empty() {
+                    out.extend(tels.drain(..).map(|telephone| (telephone, name.clone())).take(MAX_CONTACTS - out.len()));
                     if out.len() >= MAX_CONTACTS {
                         tracing::warn!("PBAP phonebook capped at {MAX_CONTACTS} numbers");
                         break;
@@ -146,21 +146,21 @@ pub fn parse_vcards(src: &str) -> Vec<(String, String)> {
     out
 }
 
-fn unescape(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    let mut it = s.chars();
-    while let Some(c) = it.next() {
-        if c == '\\' {
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut it = text.chars();
+    while let Some(character) = it.next() {
+        if character == '\\' {
             match it.next() {
-                Some('n' | 'N') => o.push(' '),
-                Some(x) => o.push(x),
+                Some('n' | 'N') => out.push(' '),
+                Some(x) => out.push(x),
                 None => {}
             }
         } else {
-            o.push(c);
+            out.push(character);
         }
     }
-    o
+    out
 }
 
 #[cfg(test)]
@@ -189,9 +189,9 @@ mod tests {
     fn caps_size() {
         let long = "x".repeat(MAX_NAME + 10);
         let card = format!("BEGIN:VCARD\r\nFN:{long}\r\nTEL:{}\r\nEND:VCARD\r\n", "1".repeat(MAX_TEL + 10));
-        let v = parse_vcards(&card.repeat(MAX_CONTACTS + 5));
-        assert_eq!(v.len(), MAX_CONTACTS);
-        assert_eq!(v[0].1.chars().count(), MAX_NAME);
-        assert_eq!(v[0].0.len(), MAX_TEL);
+        let contacts = parse_vcards(&card.repeat(MAX_CONTACTS + 5));
+        assert_eq!(contacts.len(), MAX_CONTACTS);
+        assert_eq!(contacts[0].1.chars().count(), MAX_NAME);
+        assert_eq!(contacts[0].0.len(), MAX_TEL);
     }
 }

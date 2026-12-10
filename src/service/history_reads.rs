@@ -43,7 +43,7 @@ impl Reads {
     /// # Errors
     /// Queue full or read task stopped.
     pub fn submit(&self, job: Job, reply: mpsc::Sender<Out>) -> Result<(), Refused> {
-        self.0.try_send((job, reply)).map_err(|e| match e {
+        self.0.try_send((job, reply)).map_err(|error| match error {
             mpsc::error::TrySendError::Full(_) => Refused::Busy,
             mpsc::error::TrySendError::Closed(_) => Refused::Stopped,
         })
@@ -73,27 +73,27 @@ fn run(reader: &Reader, job: Job) -> Out {
     match job {
         Job::Search { query, before } => match reader.search(&query, before.as_ref()) {
             Ok((items, next)) => Out::Hits { query, items, next },
-            Err(e) => failed("search", &e),
+            Err(error) => failed("search", &error),
         },
         Job::Older { key, before, limit } => match reader.older(&key, &before, limit) {
             Ok((items, next)) => Out::Older { key, items, next },
-            Err(e) => failed("older", &e),
+            Err(error) => failed("older", &error),
         },
         Job::Export { key, dir, device } => match reader.export_to(&dir, key.as_deref(), device.as_deref()) {
             Ok(path) => {
                 tracing::info!("history exported");
                 Out::Exported { path: path.display().to_string() }
             }
-            Err(e) => {
-                tracing::warn!("history (export): {e}");
+            Err(error) => {
+                tracing::warn!("history (export): {error}");
                 Out::ExportFailed { msg: t!("cannot export the history").to_owned() }
             }
         },
     }
 }
 
-fn failed(what: &str, e: &rusqlite::Error) -> Out {
-    tracing::warn!("history ({what}): {e}");
+fn failed(what: &str, error: &rusqlite::Error) -> Out {
+    tracing::warn!("history ({what}): {error}");
     Out::Error { msg: t!("cannot read the history").to_owned() }
 }
 
@@ -105,27 +105,27 @@ mod tests {
     use crate::service::history::History;
 
     fn history() -> History {
-        let h = History::memory(&"00:11:22:33:44:55".parse::<BtAddr>().unwrap()).unwrap();
-        h.add_sms(&sms("20261015T100000", "été"), false).unwrap();
-        h
+        let history = History::memory(&"00:11:22:33:44:55".parse::<BtAddr>().unwrap()).unwrap();
+        history.add_sms(&sms("20261015T100000", "été"), false).unwrap();
+        history
     }
 
     fn sms(ts: &str, text: &str) -> Sms {
         Sms { handle: ts.into(), address: "+33600000001".into(), timestamp: ts.into(), text: text.into(), ..Default::default() }
     }
 
-    fn search(q: &str) -> Job {
-        Job::Search { query: q.into(), before: None }
+    fn search(query: &str) -> Job {
+        Job::Search { query: query.into(), before: None }
     }
 
     #[tokio::test]
     async fn answers_the_requester_while_the_writer_goes_on() {
-        let h = history();
-        let reads = Reads::spawn(h.reader().unwrap());
+        let history = history();
+        let reads = Reads::spawn(history.reader().unwrap());
         let (tx, mut rx) = mpsc::channel(1);
         reads.submit(search("ete"), tx).unwrap();
         // Queued without waiting: the writer is free at once.
-        assert!(h.add_sms(&sms("20261015T110000", "encore l'été"), false).unwrap());
+        assert!(history.add_sms(&sms("20261015T110000", "encore l'été"), false).unwrap());
         let Some(Out::Hits { query, items, .. }) = rx.recv().await else { panic!("no hits") };
         assert_eq!(query, "ete");
         assert!(!items.is_empty());
@@ -133,8 +133,8 @@ mod tests {
 
     #[tokio::test]
     async fn full_queue_is_refused() {
-        let h = history();
-        let reads = Reads::spawn(h.reader().unwrap());
+        let history = history();
+        let reads = Reads::spawn(history.reader().unwrap());
         let (tx, _rx) = mpsc::channel(8);
         // Single-threaded runtime: the task has not run yet, nothing is dequeued.
         for _ in 0..QUEUE {
@@ -145,8 +145,8 @@ mod tests {
 
     #[tokio::test]
     async fn read_errors_become_a_message() {
-        let h = history();
-        let reads = Reads::spawn(h.reader().unwrap());
+        let history = history();
+        let reads = Reads::spawn(history.reader().unwrap());
         let (tx, mut rx) = mpsc::channel(1);
         reads.submit(Job::Export { key: None, dir: "/nonexistent/bluez-message".into(), device: None }, tx).unwrap();
         assert!(matches!(rx.recv().await, Some(Out::ExportFailed { .. })));

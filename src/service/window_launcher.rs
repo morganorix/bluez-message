@@ -34,13 +34,13 @@ impl Popin {
 /// Starts a window binary installed next to the daemon, with the display variables and `env`, and waits for it
 /// (blocking: to be called from a dedicated thread).
 fn run_ui(bin: &str, env: &[(&str, &str)]) {
-    let exe = std::env::current_exe().map(|p| p.with_file_name(bin));
-    let child = exe.and_then(|p| std::process::Command::new(p).envs(display_env()).envs(env.iter().copied()).stdin(std::process::Stdio::null()).spawn());
+    let exe = std::env::current_exe().map(|path| path.with_file_name(bin));
+    let child = exe.and_then(|path| std::process::Command::new(path).envs(display_env()).envs(env.iter().copied()).stdin(std::process::Stdio::null()).spawn());
     match child {
-        Ok(mut c) => {
-            let _ = c.wait();
+        Ok(mut child) => {
+            let _ = child.wait();
         }
-        Err(e) => tracing::warn!("{bin}: {e}"),
+        Err(error) => tracing::warn!("{bin}: {error}"),
     }
 }
 
@@ -51,10 +51,10 @@ pub(crate) fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> c
     // One launch at a time: repeated `Open` before the window subscribes start nothing more.
     static LAUNCHING: AtomicBool = AtomicBool::new(false);
     let number = number
-        .map(|n| {
-            let n = crate::model::phone::strip_separators(n);
-            crate::model::bmessage::validate_number(&n)?;
-            Ok::<_, Error>(n)
+        .map(|number| {
+            let number = crate::model::phone::strip_separators(number);
+            crate::model::bmessage::validate_number(&number)?;
+            Ok::<_, Error>(number)
         })
         .transpose()?;
     if windows.deliver(number.as_deref()) {
@@ -66,7 +66,7 @@ pub(crate) fn open_window(number: Option<&str>, windows: &mut ipc::Windows) -> c
     }
     // Number in the environment, not in argv (visible to all in `/proc`).
     std::thread::spawn(move || {
-        let env: Vec<_> = number.iter().map(|n| (ipc::OPEN_ENV, n.as_str())).collect();
+        let env: Vec<_> = number.iter().map(|number| (ipc::OPEN_ENV, number.as_str())).collect();
         run_ui("bluez-message", &env);
         LAUNCHING.store(false, Ordering::Release);
     });
@@ -82,16 +82,16 @@ fn display_env() -> Vec<(String, String)> {
     }
     let out = match show_environment() {
         Ok(out) => out,
-        Err(e) => {
-            tracing::warn!("systemctl show-environment: {e}");
+        Err(error) => {
+            tracing::warn!("systemctl show-environment: {error}");
             return vec![];
         }
     };
     String::from_utf8_lossy(&out)
         .lines()
-        .filter_map(|l| l.split_once('='))
-        .filter(|(k, _)| KEYS.contains(k))
-        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| KEYS.contains(key))
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect()
 }
 
@@ -109,15 +109,15 @@ fn show_environment() -> std::io::Result<Vec<u8>> {
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let mut out = Vec::new();
-        let r = stdout.take(SHOW_ENV_MAX).read_to_end(&mut out).map(|_| out);
-        let _ = tx.send(r);
+        let outcome = stdout.take(SHOW_ENV_MAX).read_to_end(&mut out).map(|_| out);
+        let _ = tx.send(outcome);
     });
     let out = match rx.recv_timeout(SHOW_ENV_TIMEOUT) {
         Ok(out) => out,
-        Err(e) => {
+        Err(error) => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(match e {
+            return Err(match error {
                 std::sync::mpsc::RecvTimeoutError::Timeout => std::io::ErrorKind::TimedOut.into(),
                 std::sync::mpsc::RecvTimeoutError::Disconnected => std::io::Error::other("reader thread ended"),
             });

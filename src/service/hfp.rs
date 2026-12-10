@@ -68,17 +68,17 @@ impl Slc {
     }
 
     fn parse_ciev(&self, rest: &str) -> Option<HfEvent> {
-        let (i, v) = rest.trim().split_once(',')?;
+        let (i, raw_value) = rest.trim().split_once(',')?;
         let idx: usize = i.trim().parse().ok()?;
-        let value: u8 = v.trim().parse().ok()?;
+        let value: u8 = raw_value.trim().parse().ok()?;
         let name = self.indicators.get(idx.checked_sub(1)?)?.clone();
         Some(HfEvent::Indicator { name, value })
     }
 }
 
 /// `"service",(0,1)),("call",(0,1))...` → names in order (CIEV index = position + 1).
-fn parse_indicator_names(s: &str) -> Vec<Indicator> {
-    s.split('"').skip(1).step_by(2).map(Indicator::from).collect()
+fn parse_indicator_names(text: &str) -> Vec<Indicator> {
+    text.split('"').skip(1).step_by(2).map(Indicator::from).collect()
 }
 
 pub use crate::core::log::mask;
@@ -97,8 +97,8 @@ impl Agent {
         if device.as_str().ends_with(&self.device_suffix) {
             // Never awaits: a blocked handler would stall every BlueZ call on this connection.
             // Queue full: the error reply makes BlueZ drop the link, so the phone reconnects instead of hanging.
-            if let Err(e) = self.tx.try_send(fd.into()) {
-                tracing::warn!("HFP connection refused: {e}");
+            if let Err(events) = self.tx.try_send(fd.into()) {
+                tracing::warn!("HFP connection refused: {events}");
                 return Err(zbus::fdo::Error::LimitsExceeded("HFP connection queue full".into()));
             }
         } // otherwise: fd closed on drop, foreign device ignored
@@ -134,19 +134,19 @@ impl Rfcomm {
             return Err(std::io::Error::last_os_error().into());
         }
         // SAFETY: the File owns the fd, which stays open and stable until the AsyncFd is dropped.
-        let afd = unsafe { AsyncFd::register(std::fs::File::from(fd)) }.map_err(|e| e.into_parts().1)?;
+        let afd = unsafe { AsyncFd::register(std::fs::File::from(fd)) }.map_err(|events| events.into_parts().1)?;
         Ok(Self(afd))
     }
 
     /// `Ok(None)` = closed by the peer.
     async fn read(&self, buf: &mut [u8]) -> std::io::Result<Option<usize>> {
         loop {
-            let mut g = self.0.readable().await?;
-            let r = g.try_io(|f| std::io::Read::read(&mut f.get_ref(), buf));
-            match r {
+            let mut guard = self.0.readable().await?;
+            let outcome = guard.try_io(|file| std::io::Read::read(&mut file.get_ref(), buf));
+            match outcome {
                 Ok(Ok(0)) => return Ok(None),
-                Ok(Ok(n)) => return Ok(Some(n)),
-                Ok(Err(e)) => return Err(e),
+                Ok(Ok(count)) => return Ok(Some(count)),
+                Ok(Err(events)) => return Err(events),
                 Err(_would_block) => {}
             }
         }
@@ -156,17 +156,17 @@ impl Rfcomm {
         let data = format!("{cmd}\r");
         let mut rest = data.as_bytes();
         while !rest.is_empty() {
-            let mut g = self.0.writable().await?;
-            let r = g.try_io(|f| std::io::Write::write(&mut f.get_ref(), rest));
-            match r {
+            let mut guard = self.0.writable().await?;
+            let outcome = guard.try_io(|file| std::io::Write::write(&mut file.get_ref(), rest));
+            match outcome {
                 Ok(Ok(0)) => return Err(std::io::ErrorKind::WriteZero.into()),
-                Ok(Ok(n)) => rest = rest.get(n..).unwrap_or_default(),
-                Ok(Err(e)) => return Err(e),
+                Ok(Ok(count)) => rest = rest.get(count..).unwrap_or_default(),
+                Ok(Err(events)) => return Err(events),
                 Err(_would_block) => {}
             }
         }
         // ATD<number>: dialled number masked.
-        if let Some(n) = cmd.strip_prefix("ATD") { tracing::debug!(number = mask(n.trim_end_matches(';')), "TX ATD") } else { tracing::debug!(cmd, "TX") }
+        if let Some(dialed) = cmd.strip_prefix("ATD") { tracing::debug!(number = mask(dialed.trim_end_matches(';')), "TX ATD") } else { tracing::debug!(cmd, "TX") }
         Ok(())
     }
 }
@@ -194,7 +194,7 @@ impl HfCmd {
             HfCmd::Reject => "AT+CHLD=0".into(),
             HfCmd::HoldAnswer | HfCmd::Swap => "AT+CHLD=2".into(),
             // Safeguard: nothing but a number goes into the AT command.
-            HfCmd::Dial(n) => format!("ATD{};", n.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect::<String>()),
+            HfCmd::Dial(number) => format!("ATD{};", number.chars().filter(|character| character.is_ascii_digit() || *character == '+').collect::<String>()),
         }
     }
 }
@@ -227,16 +227,16 @@ pub async fn run(addr: &BtAddr, mut cmds: mpsc::Receiver<HfCmd>, mut on_event: i
 
     let result = loop {
         let fd = tokio::select! {
-            f = rx.recv() => match f { Some(f) => f, None => break Err(Error::Hfp(t!("channel closed").into())) },
-            c = cmds.recv() => match c { Some(_) => continue, None => break Ok(()) },
+            received = rx.recv() => match received { Some(received) => received, None => break Err(Error::Hfp(t!("channel closed").into())) },
+            command = cmds.recv() => match command { Some(_) => continue, None => break Ok(()) },
         };
         on_event(&HfEvent::Connected);
-        let r = session(fd, &mut cmds, &mut on_event).await;
+        let outcome = session(fd, &mut cmds, &mut on_event).await;
         on_event(&HfEvent::Disconnected);
-        match r {
+        match outcome {
             Ok(true) => {}
             Ok(false) => break Ok(()),
-            Err(e) => tracing::warn!("HFP session ended: {e}"),
+            Err(events) => tracing::warn!("HFP session ended: {events}"),
         }
     };
     let _ = pm.unregister_profile(&path).await;
@@ -247,24 +247,24 @@ pub async fn run(addr: &BtAddr, mut cmds: mpsc::Receiver<HfCmd>, mut on_event: i
 async fn session(fd: OwnedFd, cmds: &mut mpsc::Receiver<HfCmd>, on_event: &mut impl FnMut(&HfEvent)) -> Result<bool> {
     let io = Rfcomm::new(fd)?;
     let mut slc = Slc::default();
-    for c in slc.start() {
-        io.write_cmd(&c).await?;
+    for command in slc.start() {
+        io.write_cmd(&command).await?;
     }
     let (mut buf, mut acc) = ([0u8; 1024], Vec::<u8>::new());
     loop {
-        let n = tokio::select! {
-            r = io.read(&mut buf) => r?,
-            c = cmds.recv() => match c {
-                Some(c) => { io.write_cmd(&c.at()).await?; continue }
+        let count = tokio::select! {
+            received = io.read(&mut buf) => received?,
+            command = cmds.recv() => match command {
+                Some(command) => { io.write_cmd(&command.at()).await?; continue }
                 None => return Ok(false),
             },
         };
-        let Some(n) = n else { return Ok(true) };
+        let Some(count) = count else { return Ok(true) };
         // `n` is what `read` wrote into `buf`: never longer, otherwise the link is not trusted.
-        let Some(read) = buf.get(..n) else { return Err(std::io::Error::other("HFP read longer than its buffer").into()) };
+        let Some(read) = buf.get(..count) else { return Err(std::io::Error::other("HFP read longer than its buffer").into()) };
         acc.extend_from_slice(read);
-        while let Some(p) = acc.windows(2).position(|w| w == b"\r\n") {
-            let raw: Vec<u8> = acc.drain(..p + 2).collect();
+        while let Some(position) = acc.windows(2).position(|pair| pair == b"\r\n") {
+            let raw: Vec<u8> = acc.drain(..position + 2).collect();
             let line = String::from_utf8_lossy(raw.strip_suffix(b"\r\n").unwrap_or(&raw)).trim().to_owned();
             if line.is_empty() {
                 continue;
@@ -276,8 +276,8 @@ async fn session(fd: OwnedFd, cmds: &mut mpsc::Receiver<HfCmd>, on_event: &mut i
                 None => tracing::debug!(%line, "RX"),
             }
             let (out, evs) = slc.on_line(&line);
-            for c in out {
-                io.write_cmd(&c).await?;
+            for command in out {
+                io.write_cmd(&command).await?;
             }
             for ev in &evs {
                 on_event(ev);
@@ -294,29 +294,29 @@ mod tests {
     use super::*;
 
     fn feed(slc: &mut Slc, lines: &[&str]) -> (Vec<String>, Vec<HfEvent>) {
-        let (mut c, mut e) = (vec![], vec![]);
-        for l in lines {
-            let (cc, ee) = slc.on_line(l);
-            c.extend(cc);
-            e.extend(ee);
+        let (mut commands, mut events) = (vec![], vec![]);
+        for line in lines {
+            let (cc, ee) = slc.on_line(line);
+            commands.extend(cc);
+            events.extend(ee);
         }
-        (c, e)
+        (commands, events)
     }
 
     #[test]
     fn slc_sequence_then_ready() {
-        let mut s = Slc::default();
-        assert_eq!(s.start(), ["AT+BRSF=4"]);
-        let (cmds, evs) = feed(&mut s, &["+BRSF: 1", "OK", "OK", "OK", "OK", "OK"]);
+        let mut handshake = Slc::default();
+        assert_eq!(handshake.start(), ["AT+BRSF=4"]);
+        let (cmds, evs) = feed(&mut handshake, &["+BRSF: 1", "OK", "OK", "OK", "OK", "OK"]);
         assert_eq!(cmds, ["AT+CIND=?", "AT+CIND?", "AT+CMER=3,0,0,1", "AT+CLIP=1"]);
         assert_eq!(evs, [HfEvent::SlcReady]);
     }
 
     #[test]
     fn ciev_mapped_by_indicator_name() {
-        let mut s = Slc::default();
-        feed(&mut s, &[r#"+CIND: ("service",(0,1)),("call",(0,1)),("callsetup",(0-3))"#]);
-        let (_, evs) = feed(&mut s, &["+CIEV: 3,1", "+CIEV: 9,1", "+CIEV: x"]);
+        let mut handshake = Slc::default();
+        feed(&mut handshake, &[r#"+CIND: ("service",(0,1)),("call",(0,1)),("callsetup",(0-3))"#]);
+        let (_, evs) = feed(&mut handshake, &["+CIEV: 3,1", "+CIEV: 9,1", "+CIEV: x"]);
         assert_eq!(
             evs,
             [HfEvent::IncomingCall, HfEvent::Indicator { name: Indicator::CallSetup, value: 1 }]
@@ -325,8 +325,8 @@ mod tests {
 
     #[test]
     fn clip_ring_error() {
-        let mut s = Slc::default();
-        let (_, evs) = feed(&mut s, &["RING", r#"+CLIP: "+33712345601",145"#, "ERROR"]);
+        let mut handshake = Slc::default();
+        let (_, evs) = feed(&mut handshake, &["RING", r#"+CLIP: "+33712345601",145"#, "ERROR"]);
         assert_eq!(evs, [HfEvent::Ring, HfEvent::Clip { number: "+33712345601".into() }, HfEvent::Error]);
     }
 

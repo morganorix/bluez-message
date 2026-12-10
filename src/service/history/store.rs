@@ -23,21 +23,21 @@ impl History {
         let (number, _) = sms_peer(sms, sent);
         let key = numbering::key(number, self.home);
         if sent {
-            let n = self
+            let count = self
                 .db
                 .prepare_cached(
                     "UPDATE OR IGNORE messages SET ts = ?4, local = 0 WHERE id = \
                      (SELECT id FROM messages WHERE device = ?1 AND key = ?2 AND text = ?3 AND outgoing = 1 AND local = 1 ORDER BY ts LIMIT 1)",
                 )?
                 .execute(params![self.device, key, sms.text, sms.timestamp])?;
-            if n == 1 {
+            if count == 1 {
                 return Ok(false);
             }
             // Return of a send from the app, cut or cleaned by the phone (tabs, invisible characters…):
             // the local send, as typed, takes the phone timestamp.
-            if let Some(local) = self.nearby(&key, &sms.timestamp, true, SENT_ECHO_SECS)?.into_iter().find(|r| {
-                let sent = as_phone(&r.text);
-                r.local && (sent == sms.text || is_cut_of(&sms.text, &sent))
+            if let Some(local) = self.nearby(&key, &sms.timestamp, true, SENT_ECHO_SECS)?.into_iter().find(|row| {
+                let sent = as_phone(&row.text);
+                row.local && (sent == sms.text || is_cut_of(&sms.text, &sent))
             }) {
                 self.db.prepare_cached("UPDATE OR IGNORE messages SET ts = ?2, local = 0 WHERE id = ?1")?.execute(params![local.id, sms.timestamp])?;
                 return Ok(false);
@@ -45,7 +45,7 @@ impl History {
         }
         let near = self.nearby(&key, &sms.timestamp, sent, SAME_SMS_SECS)?;
         // Recorded cut (earlier listing), now listed in full: completed in place (deleted state kept).
-        if let Some(row) = near.iter().find(|r| !r.local && is_cut_of(&r.text, &sms.text)) {
+        if let Some(row) = near.iter().find(|row| !row.local && is_cut_of(&row.text, &sms.text)) {
             self.db
                 .prepare_cached("UPDATE OR IGNORE messages SET text = ?2, folded = ?3 WHERE id = ?1")?
                 .execute(params![row.id, sms.text, fold(&sms.text)])?;
@@ -55,7 +55,7 @@ impl History {
             return Ok(false);
         }
         // Cut again (full text not obtained this time) while the history already has it in full.
-        if near.iter().any(|r| is_cut_of(&sms.text, &r.text)) {
+        if near.iter().any(|row| is_cut_of(&sms.text, &row.text)) {
             return Ok(false);
         }
         // iOS may shift the timestamp of the same SMS by one second from one listing to the next.
@@ -67,15 +67,15 @@ impl History {
 
     /// SMS of conversation `key` in direction `outgoing`, hidden ones included, within `secs` of `ts`.
     fn nearby(&self, key: &str, ts: &str, outgoing: bool, secs: i64) -> rusqlite::Result<Vec<Row>> {
-        let Some(t) = timestamp::secs(ts) else { return Ok(vec![]) };
+        let Some(sent_at) = timestamp::secs(ts) else { return Ok(vec![]) };
         let mut st = self.db.prepare_cached("SELECT id, ts, text, local, hidden FROM messages WHERE device = ?1 AND key = ?2 AND outgoing = ?3")?;
-        let rows = st.query_map(params![self.device, key, outgoing], |r| {
-            Ok((Row { id: r.get(0)?, text: r.get(2)?, local: r.get(3)?, hidden: r.get(4)? }, r.get::<_, String>(1)?))
+        let rows = st.query_map(params![self.device, key, outgoing], |row| {
+            Ok((Row { id: row.get(0)?, text: row.get(2)?, local: row.get(3)?, hidden: row.get(4)? }, row.get::<_, String>(1)?))
         })?;
         let mut out = vec![];
         for row in rows {
             let (row, at) = row?;
-            if timestamp::secs(&at).is_some_and(|u| (u - t).abs() <= secs) {
+            if timestamp::secs(&at).is_some_and(|other_at| (other_at - sent_at).abs() <= secs) {
                 out.push(row);
             }
         }
@@ -101,11 +101,11 @@ impl History {
 
     /// An SMS with the same correspondent, direction and text within `secs`; `extra`: additional SQL condition.
     fn near(&self, number: &str, ts: &str, text: &str, outgoing: bool, secs: i64, extra: &'static str) -> rusqlite::Result<bool> {
-        let Some(t) = timestamp::secs(ts) else { return Ok(false) };
+        let Some(sent_at) = timestamp::secs(ts) else { return Ok(false) };
         let mut st = self.db.prepare_cached(&format!("SELECT ts FROM messages WHERE device = ?1 AND key = ?2 AND text = ?3 AND outgoing = ?4{extra}"))?;
         // A row error is propagated, not read as "no duplicate" (it would record the SMS twice).
-        for ts in st.query_map(params![self.device, numbering::key(number, self.home), text, outgoing], |r| r.get::<_, String>(0))? {
-            if timestamp::secs(&ts?).is_some_and(|u| (u - t).abs() <= secs) {
+        for ts in st.query_map(params![self.device, numbering::key(number, self.home), text, outgoing], |row| row.get::<_, String>(0))? {
+            if timestamp::secs(&ts?).is_some_and(|other_at| (other_at - sent_at).abs() <= secs) {
                 return Ok(true);
             }
         }
@@ -133,27 +133,27 @@ impl History {
     /// # Errors
     /// SQLite error.
     pub fn delete(&self, key: &str, item: Option<&crate::model::protocol::Item>) -> rusqlite::Result<usize> {
-        let d = &self.device;
-        let n = match item {
+        let device = &self.device;
+        let count = match item {
             None => {
                 let tx = self.db.unchecked_transaction()?;
-                let n = tx.execute("UPDATE messages SET hidden = 1 WHERE device = ?1 AND key = ?2", [d, key])?
-                    + tx.execute("DELETE FROM calls WHERE device = ?1 AND key = ?2", [d, key])?;
-                tx.execute("DELETE FROM reads WHERE device = ?1 AND key = ?2", [d, key])?;
-                tx.execute("DELETE FROM convs WHERE device = ?1 AND key = ?2", [d, key])?;
+                let count = tx.execute("UPDATE messages SET hidden = 1 WHERE device = ?1 AND key = ?2", [device, key])?
+                    + tx.execute("DELETE FROM calls WHERE device = ?1 AND key = ?2", [device, key])?;
+                tx.execute("DELETE FROM reads WHERE device = ?1 AND key = ?2", [device, key])?;
+                tx.execute("DELETE FROM convs WHERE device = ?1 AND key = ?2", [device, key])?;
                 tx.commit()?;
-                n
+                count
             }
             Some(i) if i.call => self.db.execute(
                 "DELETE FROM calls WHERE id = (SELECT id FROM calls WHERE device = ?1 AND key = ?2 AND ts = ?3 AND (kind = 'out') = ?4 LIMIT 1)",
-                params![d, key, i.timestamp, i.outgoing],
+                params![device, key, i.timestamp, i.outgoing],
             )?,
             Some(i) => self.db.execute(
                 "UPDATE messages SET hidden = 1 WHERE device = ?1 AND key = ?2 AND ts = ?3 AND text = ?4 AND outgoing = ?5",
-                params![d, key, i.timestamp, i.text, i.outgoing],
+                params![device, key, i.timestamp, i.text, i.outgoing],
             )?,
         };
-        Ok(n)
+        Ok(count)
     }
 
     /// Erases the SMS and calls of every device older than `before` (MAP timestamp; retention is a
@@ -164,12 +164,12 @@ impl History {
     /// SQLite error.
     pub fn purge_before(&mut self, before: &str) -> rusqlite::Result<usize> {
         let tx = self.db.transaction()?;
-        let n = tx.execute("DELETE FROM messages WHERE ts < ?1", [before])? + tx.execute("DELETE FROM calls WHERE ts < ?1", [before])?;
+        let count = tx.execute("DELETE FROM messages WHERE ts < ?1", [before])? + tx.execute("DELETE FROM calls WHERE ts < ?1", [before])?;
         tx.execute("UPDATE meta SET v = max(v, ?1) WHERE k LIKE 'since:%'", [before])?;
-        let since: String = tx.query_row("SELECT v FROM meta WHERE k = ?1", [since_key(&self.device)], |r| r.get(0))?;
+        let since: String = tx.query_row("SELECT v FROM meta WHERE k = ?1", [since_key(&self.device)], |row| row.get(0))?;
         tx.commit()?;
         self.since = since;
-        Ok(n)
+        Ok(count)
     }
 
     /// Erases the text of hidden SMS (deleted from the app), for every device. The row stays, empty,
@@ -180,10 +180,10 @@ impl History {
     /// SQLite error.
     pub fn purge_hidden(&self) -> rusqlite::Result<usize> {
         let tx = self.db.unchecked_transaction()?;
-        let n = tx.execute("UPDATE OR REPLACE messages SET text = '', folded = '' WHERE hidden = 1 AND text <> ''", [])?;
+        let count = tx.execute("UPDATE OR REPLACE messages SET text = '', folded = '' WHERE hidden = 1 AND text <> ''", [])?;
         tx.execute("DELETE FROM messages WHERE hidden = 1 AND ts < (SELECT v FROM meta WHERE k = 'since:' || messages.device)", [])?;
         tx.commit()?;
-        Ok(n)
+        Ok(count)
     }
 
     /// Clears the active device's history (SMS, calls, read marks) and the `.bak` copies, which hold
@@ -194,21 +194,21 @@ impl History {
     /// SQLite error.
     pub fn clear(&mut self) -> rusqlite::Result<()> {
         let now = timestamp::now();
-        let d = &self.device;
+        let device = &self.device;
         let tx = self.db.transaction()?;
-        tx.execute("DELETE FROM messages WHERE device = ?1", [d])?;
-        tx.execute("DELETE FROM calls WHERE device = ?1", [d])?;
-        tx.execute("DELETE FROM reads WHERE device = ?1", [d])?;
-        tx.execute("DELETE FROM convs WHERE device = ?1", [d])?;
-        tx.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(d), &now])?;
+        tx.execute("DELETE FROM messages WHERE device = ?1", [device])?;
+        tx.execute("DELETE FROM calls WHERE device = ?1", [device])?;
+        tx.execute("DELETE FROM reads WHERE device = ?1", [device])?;
+        tx.execute("DELETE FROM convs WHERE device = ?1", [device])?;
+        tx.execute("UPDATE meta SET v = ?2 WHERE k = ?1", [&since_key(device), &now])?;
         tx.commit()?;
         self.since = now;
         for suffix in [KEYS_BAK, V3_BAK, V4_BAK, CUT_BAK] {
             if let Some(bak) = backup_path(self.path.as_deref(), suffix)
-                && let Err(e) = std::fs::remove_file(&bak)
-                && e.kind() != std::io::ErrorKind::NotFound
+                && let Err(error) = std::fs::remove_file(&bak)
+                && error.kind() != std::io::ErrorKind::NotFound
             {
-                tracing::warn!("history backup not removed: {e}");
+                tracing::warn!("history backup not removed: {error}");
             }
         }
         if is_empty(&self.db)? {
@@ -220,13 +220,13 @@ impl History {
     }
 
     pub(super) fn insert_msg(&self, number: &str, ts: &str, text: &str, outgoing: bool, local: bool) -> rusqlite::Result<bool> {
-        let n = self
+        let count = self
             .db
             .prepare_cached(
                 "INSERT OR IGNORE INTO messages (device, key, number, ts, text, outgoing, local, folded) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![self.device, numbering::key(number, self.home), number, ts, text, outgoing, local, fold(text)])?;
-        Ok(n == 1)
+        Ok(count == 1)
     }
 
     /// Records a call (`secs`: conversation duration); the same call recorded twice is kept once.
@@ -291,7 +291,7 @@ impl History {
 
     fn contacts(&self) -> rusqlite::Result<Vec<(String, String)>> {
         let mut st = self.db.prepare_cached("SELECT number, name FROM contacts WHERE device = ?1")?;
-        st.query_map([&self.device], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+        st.query_map([&self.device], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
     }
 
     /// What the daemon replays at startup: contacts, the last `limit` SMS and calls, then the read
@@ -301,25 +301,25 @@ impl History {
     /// SQLite error.
     pub fn load(&self, limit: usize) -> rusqlite::Result<Vec<Out>> {
         let tx = self.db.unchecked_transaction()?;
-        let v = self.snapshot(&tx, limit)?;
+        let events = self.snapshot(&tx, limit)?;
         tx.commit()?;
-        Ok(v)
+        Ok(events)
     }
 
     fn snapshot(&self, tx: &Transaction<'_>, limit: usize) -> rusqlite::Result<Vec<Out>> {
-        let mut v = vec![];
+        let mut events = vec![];
         let names = self.contacts()?;
         if !names.is_empty() {
-            v.push(Out::Contacts { names });
+            events.push(Out::Contacts { names });
         }
-        let d = &self.device;
+        let device = &self.device;
         let lim = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut st = tx.prepare(
             "SELECT id, number, ts, text, outgoing FROM \
              (SELECT * FROM messages WHERE device = ?1 AND hidden = 0 ORDER BY ts DESC, id DESC LIMIT ?2) ORDER BY ts, id",
         )?;
-        let msgs = st.query_map(params![d, lim], |r| {
-            let (id, number, ts, text, out): (i64, String, String, String, bool) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?);
+        let msgs = st.query_map(params![device, lim], |row| {
+            let (id, number, ts, text, out): (i64, String, String, String, bool) = (row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
             // Unread by default: the `reads` table (replayed afterwards) sets what has been read.
             let mut sms = Sms { handle: format!("db{id}"), timestamp: ts, text, read: out, ..Default::default() };
             if out {
@@ -329,28 +329,28 @@ impl History {
             }
             Ok(Out::Sms { sms, folder: if out { Folder::Sent } else { Folder::Inbox }, new: false })
         })?;
-        for m in msgs {
-            v.push(m?);
+        for message in msgs {
+            events.push(message?);
         }
         let mut st = tx.prepare(
             "SELECT number, ts, kind, secs FROM (SELECT * FROM calls WHERE device = ?1 ORDER BY ts DESC, id DESC LIMIT ?2) ORDER BY ts, id",
         )?;
-        let calls = st.query_map(params![d, lim], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?)))?;
-        for c in calls {
-            let (number, timestamp, kind, secs) = c?;
+        let calls = st.query_map(params![device, lim], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, i64>(3)?)))?;
+        for call in calls {
+            let (number, timestamp, kind, secs) = call?;
             if let Some(kind) = CallKind::parse(&kind) {
-                v.push(Out::CallLog { number, timestamp, kind, secs: u64::try_from(secs).unwrap_or(0), read: false });
+                events.push(Out::CallLog { number, timestamp, kind, secs: u64::try_from(secs).unwrap_or(0), read: false });
             }
         }
         let mut st = tx.prepare("SELECT key, until FROM reads WHERE device = ?1")?;
-        for r in st.query_map([d], |r| Ok(Out::Read { key: r.get(0)?, until: r.get(1)? }))? {
-            v.push(r?);
+        for row in st.query_map([device], |row| Ok(Out::Read { key: row.get(0)?, until: row.get(1)? }))? {
+            events.push(row?);
         }
         let mut st = tx.prepare("SELECT key, muted, archived FROM convs WHERE device = ?1")?;
-        for r in st.query_map([d], |r| Ok(Out::Conv { key: r.get(0)?, flags: ConvFlags { muted: r.get(1)?, archived: r.get(2)? } }))? {
-            v.push(r?);
+        for row in st.query_map([device], |row| Ok(Out::Conv { key: row.get(0)?, flags: ConvFlags { muted: row.get(1)?, archived: row.get(2)? } }))? {
+            events.push(row?);
         }
-        Ok(v)
+        Ok(events)
     }
 }
 
@@ -388,107 +388,107 @@ mod tests {
 
     #[test]
     fn conv_flags_kept_per_device_and_replayed() {
-        let h = History::memory(&dev()).unwrap();
-        let conv = |h: &History| h.load(10).unwrap().into_iter().filter(|o| matches!(o, Out::Conv { .. })).collect::<Vec<_>>();
+        let history = History::memory(&dev()).unwrap();
+        let conv = |history: &History| history.load(10).unwrap().into_iter().filter(|event| matches!(event, Out::Conv { .. })).collect::<Vec<_>>();
         let muted = ConvFlags { muted: true, archived: false };
-        h.set_conv("600000001", ConvFlags { muted: true, archived: true }).unwrap();
-        h.set_conv("600000001", muted).unwrap();
-        h.db.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '600000002', 1)", [OTHER]).unwrap();
-        assert_eq!(conv(&h), [Out::Conv { key: "600000001".into(), flags: muted }], "upsert, other device left out");
-        h.set_conv("600000001", ConvFlags::default()).unwrap();
-        assert!(conv(&h).is_empty());
-        assert_eq!(count(&h.db, "convs"), 1, "row removed when both flags are off");
-        h.set_conv("600000001", muted).unwrap();
-        h.delete("600000001", None).unwrap();
-        assert!(conv(&h).is_empty(), "deleted with the conversation");
+        history.set_conv("600000001", ConvFlags { muted: true, archived: true }).unwrap();
+        history.set_conv("600000001", muted).unwrap();
+        history.db.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '600000002', 1)", [OTHER]).unwrap();
+        assert_eq!(conv(&history), [Out::Conv { key: "600000001".into(), flags: muted }], "upsert, other device left out");
+        history.set_conv("600000001", ConvFlags::default()).unwrap();
+        assert!(conv(&history).is_empty());
+        assert_eq!(count(&history.db, "convs"), 1, "row removed when both flags are off");
+        history.set_conv("600000001", muted).unwrap();
+        history.delete("600000001", None).unwrap();
+        assert!(conv(&history).is_empty(), "deleted with the conversation");
     }
 
     #[test]
     fn dedupes_and_reloads_in_order() {
-        let mut h = History::memory(&dev()).unwrap();
-        h.set_since("20261001T000000");
-        assert_eq!(h.since(), "20261001T000000");
-        assert!(h.add_sms(&sms("+33612345678", "20261015T100000", "a"), false).unwrap());
-        assert!(!h.add_sms(&sms("06 12 34 56 78", "20261015T100000", "a"), false).unwrap(), "same message, number written differently");
-        assert!(!h.add_sms(&sms("+33612345678", "20261015T095959", "a"), false).unwrap(), "timestamp off by one second");
-        assert!(h.add_sms(&sms("+33612345678", "20261015T100100", "a"), false).unwrap(), "same text one minute later: new");
-        assert!(h.add_local_sent("0612345678", "20261015T090000", "b").unwrap());
+        let mut history = History::memory(&dev()).unwrap();
+        history.set_since("20261001T000000");
+        assert_eq!(history.since(), "20261001T000000");
+        assert!(history.add_sms(&sms("+33612345678", "20261015T100000", "a"), false).unwrap());
+        assert!(!history.add_sms(&sms("06 12 34 56 78", "20261015T100000", "a"), false).unwrap(), "same message, number written differently");
+        assert!(!history.add_sms(&sms("+33612345678", "20261015T095959", "a"), false).unwrap(), "timestamp off by one second");
+        assert!(history.add_sms(&sms("+33612345678", "20261015T100100", "a"), false).unwrap(), "same text one minute later: new");
+        assert!(history.add_local_sent("0612345678", "20261015T090000", "b").unwrap());
         // Return through the `sent` folder: replaces the local send, no duplicate.
         let back = Sms { recipient_address: "+33612345678".into(), timestamp: "20261015T090003".into(), text: "b".into(), ..Default::default() };
-        assert!(!h.add_sms(&back, true).unwrap());
-        h.add_call("0612345678", "20261015T110000", CallKind::Missed, 0).unwrap();
-        let names = h.replace_contacts(&[("+33 6 12 34 56 78".into(), "Bob".into())]).unwrap();
+        assert!(!history.add_sms(&back, true).unwrap());
+        history.add_call("0612345678", "20261015T110000", CallKind::Missed, 0).unwrap();
+        let names = history.replace_contacts(&[("+33 6 12 34 56 78".into(), "Bob".into())]).unwrap();
         assert_eq!(names, [("+33 6 12 34 56 78".to_owned(), "Bob".to_owned())]);
-        let v = h.load(10).unwrap();
-        assert!(matches!(&v[0], Out::Contacts { names } if names.len() == 1));
-        let texts: Vec<_> = v.iter().filter_map(|o| if let Out::Sms { sms, folder, .. } = o { Some((sms.text.as_str(), folder.as_str())) } else { None }).collect();
+        let events = history.load(10).unwrap();
+        assert!(matches!(&events[0], Out::Contacts { names } if names.len() == 1));
+        let texts: Vec<_> = events.iter().filter_map(|event| if let Out::Sms { sms, folder, .. } = event { Some((sms.text.as_str(), folder.as_str())) } else { None }).collect();
         assert_eq!(texts, [("b", "sent"), ("a", "inbox"), ("a", "inbox")]);
-        assert!(matches!(v.last(), Some(Out::CallLog { kind: CallKind::Missed, .. })));
+        assert!(matches!(events.last(), Some(Out::CallLog { kind: CallKind::Missed, .. })));
         // Read mark: does not go backwards, replayed at the end of loading.
-        h.mark_read("612345678", "20261015T120000").unwrap();
-        h.mark_read("612345678", "20261015T100000").unwrap();
-        assert_eq!(h.load(10).unwrap().last(), Some(&Out::Read { key: "612345678".into(), until: "20261015T120000".into() }));
-        h.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap();
+        history.mark_read("612345678", "20261015T120000").unwrap();
+        history.mark_read("612345678", "20261015T100000").unwrap();
+        assert_eq!(history.load(10).unwrap().last(), Some(&Out::Read { key: "612345678".into(), until: "20261015T120000".into() }));
+        history.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap();
         // Return through `sent` arrived before the end of the transfer: the local send is not recorded in addition.
-        assert!(h.add_sms(&Sms { recipient_address: "0612345678".into(), timestamp: "20261015T140001".into(), text: "d".into(), ..Default::default() }, true).unwrap());
-        assert!(!h.add_local_sent("+33612345678", "20261015T140000", "d").unwrap());
-        assert!(h.add_local_sent("+33612345678", "20261015T150000", "d").unwrap(), "resent later: recorded");
+        assert!(history.add_sms(&Sms { recipient_address: "0612345678".into(), timestamp: "20261015T140001".into(), text: "d".into(), ..Default::default() }, true).unwrap());
+        assert!(!history.add_local_sent("+33612345678", "20261015T140000", "d").unwrap());
+        assert!(history.add_local_sent("+33612345678", "20261015T150000", "d").unwrap(), "resent later: recorded");
         // Deletion: hidden, does not come back at the MAP relisting.
         let item = crate::model::protocol::Item { timestamp: "20261015T130000".into(), text: "c".into(), outgoing: false, call: false };
-        assert_eq!(h.delete("612345678", Some(&item)).unwrap(), 1);
-        assert!(!h.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap());
+        assert_eq!(history.delete("612345678", Some(&item)).unwrap(), 1);
+        assert!(!history.add_sms(&sms("+33612345678", "20261015T130000", "c"), false).unwrap());
         let call = crate::model::protocol::Item { timestamp: "20261015T110000".into(), text: String::new(), outgoing: false, call: true };
-        assert_eq!(h.delete("612345678", Some(&call)).unwrap(), 1);
-        assert!(!h.load(10).unwrap().iter().any(|o| matches!(o, Out::CallLog { .. }) || matches!(o, Out::Sms { sms: Sms { text, .. }, .. } if text == "c")));
-        h.delete("612345678", None).unwrap();
+        assert_eq!(history.delete("612345678", Some(&call)).unwrap(), 1);
+        assert!(!history.load(10).unwrap().iter().any(|event| matches!(event, Out::CallLog { .. }) || matches!(event, Out::Sms { sms: Sms { text, .. }, .. } if text == "c")));
+        history.delete("612345678", None).unwrap();
         // Whole conversation: messages hidden and its read mark dropped.
-        assert!(!h.load(10).unwrap().iter().any(|o| matches!(o, Out::Sms { .. } | Out::Read { .. })));
+        assert!(!history.load(10).unwrap().iter().any(|event| matches!(event, Out::Sms { .. } | Out::Read { .. })));
         // Limit: only the most recent ones.
-        h.add_sms(&sms("+33700000000", "20261015T160000", "e"), false).unwrap();
-        h.add_sms(&sms("+33700000000", "20261015T160100", "f"), false).unwrap();
-        assert_eq!(h.load(1).unwrap().iter().filter(|o| matches!(o, Out::Sms { .. })).count(), 1);
+        history.add_sms(&sms("+33700000000", "20261015T160000", "e"), false).unwrap();
+        history.add_sms(&sms("+33700000000", "20261015T160100", "f"), false).unwrap();
+        assert_eq!(history.load(1).unwrap().iter().filter(|event| matches!(event, Out::Sms { .. })).count(), 1);
     }
 
     #[test]
     fn completes_cut_received_sms() {
-        let h = History::memory(&dev()).unwrap();
+        let history = History::memory(&dev()).unwrap();
         let (short, full) = cut(SUBJECT_CAP);
-        assert!(h.add_sms(&sms("+33612345678", "20261015T100000", &short), false).unwrap());
+        assert!(history.add_sms(&sms("+33612345678", "20261015T100000", &short), false).unwrap());
         // Listed again in full (timestamp off by one second): the row is completed, not republished.
-        assert!(!h.add_sms(&sms("06 12 34 56 78", "20261015T100001", &full), false).unwrap());
-        assert_eq!(visible(&h), [("20261015T100000".to_owned(), full.clone(), false, false)]);
-        assert_eq!(h.db.query_row("SELECT folded FROM messages", [], |r| r.get::<_, String>(0)).unwrap(), fold(&full), "searchable in full");
+        assert!(!history.add_sms(&sms("06 12 34 56 78", "20261015T100001", &full), false).unwrap());
+        assert_eq!(visible(&history), [("20261015T100000".to_owned(), full.clone(), false, false)]);
+        assert_eq!(history.db.query_row("SELECT folded FROM messages", [], |row| row.get::<_, String>(0)).unwrap(), fold(&full), "searchable in full");
         // Idempotent: a later listing changes nothing.
-        assert!(!h.add_sms(&sms("+33612345678", "20261015T100000", &full), false).unwrap());
-        assert_eq!(count(&h.db, "messages"), 1);
+        assert!(!history.add_sms(&sms("+33612345678", "20261015T100000", &full), false).unwrap());
+        assert_eq!(count(&history.db, "messages"), 1);
         // A short text is never a preview: the same start in a longer SMS is another message.
-        assert!(h.add_sms(&sms("+33612345678", "20261015T110000", "ok"), false).unwrap());
-        assert!(h.add_sms(&sms("+33612345678", "20261015T110001", "ok merci"), false).unwrap());
+        assert!(history.add_sms(&sms("+33612345678", "20261015T110000", "ok"), false).unwrap());
+        assert!(history.add_sms(&sms("+33612345678", "20261015T110001", "ok merci"), false).unwrap());
     }
 
     #[test]
     fn completed_sms_stays_deleted() {
-        let h = History::memory(&dev()).unwrap();
+        let history = History::memory(&dev()).unwrap();
         let (short, full) = cut(SUBJECT_CAP - 3);
-        h.add_sms(&sms("+33612345678", "20261015T100000", &short), false).unwrap();
+        history.add_sms(&sms("+33612345678", "20261015T100000", &short), false).unwrap();
         let item = crate::model::protocol::Item { timestamp: "20261015T100000".into(), text: short, outgoing: false, call: false };
-        assert_eq!(h.delete("612345678", Some(&item)).unwrap(), 1);
-        assert!(!h.add_sms(&sms("+33612345678", "20261015T100000", &full), false).unwrap());
-        assert!(visible(&h).is_empty(), "still deleted");
-        assert_eq!(count(&h.db, "messages"), 1);
+        assert_eq!(history.delete("612345678", Some(&item)).unwrap(), 1);
+        assert!(!history.add_sms(&sms("+33612345678", "20261015T100000", &full), false).unwrap());
+        assert!(visible(&history).is_empty(), "still deleted");
+        assert_eq!(count(&history.db, "messages"), 1);
     }
 
     #[test]
     fn long_send_has_no_duplicate() {
-        let h = History::memory(&dev()).unwrap();
+        let history = History::memory(&dev()).unwrap();
         let (short, full) = cut(SUBJECT_CAP);
-        assert!(h.add_local_sent("0612345678", "20261015T100000", &full).unwrap());
+        assert!(history.add_local_sent("0612345678", "20261015T100000", &full).unwrap());
         // `sent` listed with the preview, then in full: one visible row, the full text.
         let back = |text: &str| Sms { recipient_address: "+33612345678".into(), timestamp: "20261015T100001".into(), text: text.into(), ..Default::default() };
-        assert!(!h.add_sms(&back(&short), true).unwrap(), "preview of the local send: not a new message");
-        assert_eq!(visible(&h), [("20261015T100001".to_owned(), full.clone(), true, false)]);
-        assert!(!h.add_sms(&back(&full), true).unwrap());
-        assert_eq!(visible(&h), [("20261015T100001".to_owned(), full, true, false)]);
+        assert!(!history.add_sms(&back(&short), true).unwrap(), "preview of the local send: not a new message");
+        assert_eq!(visible(&history), [("20261015T100001".to_owned(), full.clone(), true, false)]);
+        assert!(!history.add_sms(&back(&full), true).unwrap());
+        assert_eq!(visible(&history), [("20261015T100001".to_owned(), full, true, false)]);
     }
 
     #[test]
@@ -496,42 +496,42 @@ mod tests {
         let typed = "a\tb\r\nc";
         let back = Sms { recipient_address: "+33612345678".into(), timestamp: "20261015T100002".into(), text: "ab\nc".into(), ..Default::default() };
         // Local record first, then the return cleaned by the phone.
-        let h = History::memory(&dev()).unwrap();
-        assert!(h.add_local_sent("+33612345678", "20261015T100000", typed).unwrap());
-        assert!(!h.add_sms(&back, true).unwrap());
-        assert_eq!(visible(&h).len(), 1, "{:?}", visible(&h));
+        let history = History::memory(&dev()).unwrap();
+        assert!(history.add_local_sent("+33612345678", "20261015T100000", typed).unwrap());
+        assert!(!history.add_sms(&back, true).unwrap());
+        assert_eq!(visible(&history).len(), 1, "{:?}", visible(&history));
         // Return first (it sometimes precedes the end of the transfer).
-        let h = History::memory(&dev()).unwrap();
-        h.add_sms(&back, true).unwrap();
-        assert!(!h.add_local_sent("+33612345678", "20261015T100000", typed).unwrap());
-        assert_eq!(visible(&h).len(), 1);
+        let history = History::memory(&dev()).unwrap();
+        history.add_sms(&back, true).unwrap();
+        assert!(!history.add_local_sent("+33612345678", "20261015T100000", typed).unwrap());
+        assert_eq!(visible(&history).len(), 1);
     }
 
     #[test]
     fn purge_and_clear() {
-        let mut h = History::memory(&dev()).unwrap();
-        h.set_since("20261001T000000");
-        h.add_sms(&sms("+33612345678", "20261002T100000", "old"), false).unwrap();
-        h.add_sms(&sms("+33612345678", "20261015T100000", "new"), false).unwrap();
-        h.add_call("0612345678", "20261002T110000", CallKind::Missed, 0).unwrap();
-        assert_eq!(h.purge_before("20261010T000000").unwrap(), 2);
+        let mut history = History::memory(&dev()).unwrap();
+        history.set_since("20261001T000000");
+        history.add_sms(&sms("+33612345678", "20261002T100000", "old"), false).unwrap();
+        history.add_sms(&sms("+33612345678", "20261015T100000", "new"), false).unwrap();
+        history.add_call("0612345678", "20261002T110000", CallKind::Missed, 0).unwrap();
+        assert_eq!(history.purge_before("20261010T000000").unwrap(), 2);
         // The stale SMS still on the iPhone does not come back: `since` has advanced.
-        assert_eq!(h.since(), "20261010T000000");
+        assert_eq!(history.since(), "20261010T000000");
         let item = crate::model::protocol::Item { timestamp: "20261015T100000".into(), text: "new".into(), outgoing: false, call: false };
-        h.delete("612345678", Some(&item)).unwrap();
-        assert_eq!(h.purge_hidden().unwrap(), 1);
-        assert_eq!(h.purge_hidden().unwrap(), 0);
+        history.delete("612345678", Some(&item)).unwrap();
+        assert_eq!(history.purge_hidden().unwrap(), 1);
+        assert_eq!(history.purge_hidden().unwrap(), 0);
         // Text erased, but the marker prevents the deleted SMS from coming back.
-        assert!(!h.add_sms(&sms("+33612345678", "20261015T100001", "new"), false).unwrap());
-        let text: String = h.db.query_row("SELECT text FROM messages WHERE hidden = 1", [], |r| r.get(0)).unwrap();
+        assert!(!history.add_sms(&sms("+33612345678", "20261015T100001", "new"), false).unwrap());
+        let text: String = history.db.query_row("SELECT text FROM messages WHERE hidden = 1", [], |row| row.get(0)).unwrap();
         assert_eq!(text, "");
-        h.replace_contacts(&[("+33612345678".into(), "Bob".into())]).unwrap();
-        assert!(h.add_sms(&sms("+33612345678", "20261015T120000", "x"), false).unwrap());
-        h.mark_read("612345678", "20261015T100000").unwrap();
-        h.clear().unwrap();
-        assert!(h.since() > "20261015T100000");
-        let v = h.load(10).unwrap();
-        assert!(matches!(v.as_slice(), [Out::Contacts { .. }]), "contacts kept, the rest cleared: {v:?}");
+        history.replace_contacts(&[("+33612345678".into(), "Bob".into())]).unwrap();
+        assert!(history.add_sms(&sms("+33612345678", "20261015T120000", "x"), false).unwrap());
+        history.mark_read("612345678", "20261015T100000").unwrap();
+        history.clear().unwrap();
+        assert!(history.since() > "20261015T100000");
+        let events = history.load(10).unwrap();
+        assert!(matches!(events.as_slice(), [Out::Contacts { .. }]), "contacts kept, the rest cleared: {events:?}");
     }
 
     #[test]
@@ -540,42 +540,42 @@ mod tests {
         let db = dir.join("history.db");
         let other: BtAddr = OTHER.parse().unwrap();
         {
-            let mut a = History::open(&db, &dev()).unwrap();
-            a.set_since("20261001T000000");
-            a.add_sms(&sms("+33600000001", "20261015T100000", "a"), false).unwrap();
-            a.add_call("+33600000001", "20261015T110000", CallKind::Missed, 0).unwrap();
-            a.replace_contacts(&[("+33600000001".into(), "Bob".into())]).unwrap();
-            a.mark_read("600000001", "20261015T100000").unwrap();
+            let mut first_history = History::open(&db, &dev()).unwrap();
+            first_history.set_since("20261001T000000");
+            first_history.add_sms(&sms("+33600000001", "20261015T100000", "a"), false).unwrap();
+            first_history.add_call("+33600000001", "20261015T110000", CallKind::Missed, 0).unwrap();
+            first_history.replace_contacts(&[("+33600000001".into(), "Bob".into())]).unwrap();
+            first_history.mark_read("600000001", "20261015T100000").unwrap();
         }
-        let mut b = History::open(&db, &other).unwrap();
-        assert!(b.since() > "20261015T110000", "own history start");
-        assert!(b.load(10).unwrap().is_empty(), "nothing from the other device");
+        let mut second_history = History::open(&db, &other).unwrap();
+        assert!(second_history.since() > "20261015T110000", "own history start");
+        assert!(second_history.load(10).unwrap().is_empty(), "nothing from the other device");
         // Same SMS on the other device: recorded there too.
-        b.set_since("20261001T000000");
-        assert!(b.add_sms(&sms("+33600000001", "20261015T100000", "a"), false).unwrap());
-        assert_eq!(b.delete("600000001", None).unwrap(), 1, "only its own SMS");
-        b.replace_contacts(&[]).unwrap();
-        b.clear().unwrap();
-        drop(b);
-        let a = History::open(&db, &dev()).unwrap();
-        assert_eq!(a.since(), "20261001T000000");
-        let v = a.load(10).unwrap();
-        assert!(matches!(v.as_slice(), [Out::Contacts { .. }, Out::Sms { .. }, Out::CallLog { .. }, Out::Read { .. }]), "untouched: {v:?}");
+        second_history.set_since("20261001T000000");
+        assert!(second_history.add_sms(&sms("+33600000001", "20261015T100000", "a"), false).unwrap());
+        assert_eq!(second_history.delete("600000001", None).unwrap(), 1, "only its own SMS");
+        second_history.replace_contacts(&[]).unwrap();
+        second_history.clear().unwrap();
+        drop(second_history);
+        let first_history = History::open(&db, &dev()).unwrap();
+        assert_eq!(first_history.since(), "20261001T000000");
+        let events = first_history.load(10).unwrap();
+        assert!(matches!(events.as_slice(), [Out::Contacts { .. }, Out::Sms { .. }, Out::CallLog { .. }, Out::Read { .. }]), "untouched: {events:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn clear_drops_flags_and_folded_purged() {
-        let mut h = History::memory(&dev()).unwrap();
-        h.set_since("20261001T000000");
-        h.add_sms(&sms("06 00 00 00 01", "20261015T100000", "Déjà"), false).unwrap();
-        h.db.execute("UPDATE messages SET hidden = 1", []).unwrap();
-        h.purge_hidden().unwrap();
-        let f: String = h.db.query_row("SELECT folded FROM messages", [], |r| r.get(0)).unwrap();
-        assert_eq!(f, "", "erased text not searchable");
-        h.db.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '+33600000001', 1), ('66:77:88:99:AA:BB', 'x', 1)", [DEV]).unwrap();
-        h.clear().unwrap();
-        assert_eq!(count(&h.db, "convs"), 1, "other device kept");
+        let mut history = History::memory(&dev()).unwrap();
+        history.set_since("20261001T000000");
+        history.add_sms(&sms("06 00 00 00 01", "20261015T100000", "Déjà"), false).unwrap();
+        history.db.execute("UPDATE messages SET hidden = 1", []).unwrap();
+        history.purge_hidden().unwrap();
+        let folded_text: String = history.db.query_row("SELECT folded FROM messages", [], |row| row.get(0)).unwrap();
+        assert_eq!(folded_text, "", "erased text not searchable");
+        history.db.execute("INSERT INTO convs (device, key, muted) VALUES (?1, '+33600000001', 1), ('66:77:88:99:AA:BB', 'x', 1)", [DEV]).unwrap();
+        history.clear().unwrap();
+        assert_eq!(count(&history.db, "convs"), 1, "other device kept");
     }
 
     /// History loaded at startup, replayed into a fresh state: unread up to the recorded read mark,
@@ -584,15 +584,15 @@ mod tests {
     fn replayed_history_keeps_the_read_mark() {
         use crate::model::state::State;
         let sms = |ts: &str, text: &str| Sms { handle: "h".into(), address: "+33612345678".into(), timestamp: ts.into(), text: text.into(), ..Default::default() };
-        let h = History::memory(&"00:11:22:33:44:55".parse().unwrap()).unwrap();
-        assert!(h.add_sms(&sms("20261015T100000", "a"), false).unwrap());
-        assert!(h.add_sms(&sms("20261015T100100", "a"), false).unwrap());
-        assert!(h.add_local_sent("0612345678", "20261015T090000", "b").unwrap());
-        h.add_call("0612345678", "20261015T110000", CallKind::Missed, 0).unwrap();
-        h.mark_read("612345678", "20261015T120000").unwrap();
-        assert!(h.add_sms(&sms("20261015T130000", "c"), false).unwrap());
+        let history = History::memory(&"00:11:22:33:44:55".parse().unwrap()).unwrap();
+        assert!(history.add_sms(&sms("20261015T100000", "a"), false).unwrap());
+        assert!(history.add_sms(&sms("20261015T100100", "a"), false).unwrap());
+        assert!(history.add_local_sent("0612345678", "20261015T090000", "b").unwrap());
+        history.add_call("0612345678", "20261015T110000", CallKind::Missed, 0).unwrap();
+        history.mark_read("612345678", "20261015T120000").unwrap();
+        assert!(history.add_sms(&sms("20261015T130000", "c"), false).unwrap());
         let mut st = State::default();
-        h.load(10).unwrap().into_iter().for_each(|o| drop(st.apply(o)));
-        assert_eq!(st.conv("612345678").map(|c| c.unread), Some(1));
+        history.load(10).unwrap().into_iter().for_each(|event| drop(st.apply(event)));
+        assert_eq!(st.conv("612345678").map(|conversation| conversation.unread), Some(1));
     }
 }

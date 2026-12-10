@@ -37,10 +37,10 @@ pub struct Hub {
 
 impl Hub {
     /// Snapshot and broadcast under the same lock: a connecting client neither loses nor duplicates anything.
-    pub fn publish(&self, o: Out, call_idle: bool) {
-        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        g.0.record(&o, call_idle);
-        let _ = g.1.send(o);
+    pub fn publish(&self, event: Out, call_idle: bool) {
+        let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.0.record(&event, call_idle);
+        let _ = guard.1.send(event);
     }
 
     /// Counter of connected clients, usable outside the hub (the search stops when none is left).
@@ -57,7 +57,7 @@ pub struct Clients(broadcast::WeakSender<Out>);
 impl Clients {
     #[must_use]
     pub fn count(&self) -> usize {
-        self.0.upgrade().map_or(0, |s| s.receiver_count())
+        self.0.upgrade().map_or(0, |sender| sender.receiver_count())
     }
 }
 
@@ -78,11 +78,11 @@ pub fn lock_file(path: &Path) -> io::Result<File> {
 
 /// Exclusive non-blocking lock: two daemons started together cannot steal each other's socket.
 fn lock(path: &Path) -> io::Result<File> {
-    let f = lock_file(path)?;
-    match f.try_lock() {
-        Ok(()) => Ok(f),
+    let file = lock_file(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => Err(io::Error::new(io::ErrorKind::AddrInUse, t!("daemon already running (lock {0})", path.display()))),
-        Err(TryLockError::Error(e)) => Err(e),
+        Err(TryLockError::Error(error)) => Err(error),
     }
 }
 
@@ -90,11 +90,11 @@ fn lock(path: &Path) -> io::Result<File> {
 /// before the `chmod`, or replace the socket and the lock.
 fn private_parent(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let m = std::fs::metadata(dir)?;
+    let dir = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let metadata = std::fs::metadata(dir)?;
     // SAFETY: geteuid has no precondition and cannot fail.
     let me = unsafe { libc::geteuid() };
-    if m.uid() != me || m.mode() & 0o077 != 0 {
+    if metadata.uid() != me || metadata.mode() & 0o077 != 0 {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("{0} must belong to you and be closed to others (0700)", dir.display())));
     }
     Ok(())
@@ -111,10 +111,10 @@ pub async fn bind(path: &Path) -> io::Result<Bound> {
         return Err(io::Error::new(io::ErrorKind::AddrInUse, t!("daemon already running ({0})", path.display())));
     }
     match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_socket() => std::fs::remove_file(path)?,
+        Ok(metadata) if metadata.file_type().is_socket() => std::fs::remove_file(path)?,
         Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, t!("{0} is not a socket", path.display()))),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
     }
     let listener = UnixListener::bind(path)?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
@@ -131,7 +131,7 @@ pub fn spawn_server(bound: Bound, requests: mpsc::Sender<Request>) -> Hub {
     tokio::spawn(async move {
         loop {
             match listener.accept().await {
-                Ok((s, _)) => {
+                Ok((stream, _)) => {
                     // Beyond MAX_CLIENTS, the connection is closed immediately.
                     let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
                         tracing::warn!("too many clients: connection refused");
@@ -139,12 +139,12 @@ pub fn spawn_server(bound: Bound, requests: mpsc::Sender<Request>) -> Hub {
                     };
                     let (shared, requests) = (Arc::clone(&shared), requests.clone());
                     tokio::spawn(async move {
-                        serve_client(s, shared, requests).await;
+                        serve_client(stream, shared, requests).await;
                         drop(permit);
                     });
                 }
-                Err(e) => {
-                    tracing::warn!("socket: {e}");
+                Err(error) => {
+                    tracing::warn!("socket: {error}");
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
             }
@@ -153,42 +153,42 @@ pub fn spawn_server(bound: Bound, requests: mpsc::Sender<Request>) -> Hub {
     Hub { inner, _lock: lock }
 }
 
-async fn write(w: &mut OwnedWriteHalf, o: &Out) -> io::Result<()> {
-    let mut line = serde_json::to_string(o).map_err(io::Error::other)?;
+async fn write(write_half: &mut OwnedWriteHalf, event: &Out) -> io::Result<()> {
+    let mut line = serde_json::to_string(event).map_err(io::Error::other)?;
     line.push('\n');
-    tokio::time::timeout(WRITE_TIMEOUT, w.write_all(line.as_bytes()))
+    tokio::time::timeout(WRITE_TIMEOUT, write_half.write_all(line.as_bytes()))
         .await
         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "client stuck"))?
 }
 
 async fn serve_client(stream: UnixStream, shared: Shared, requests: mpsc::Sender<Request>) {
     let (replay, mut events) = {
-        let g = shared.lock().unwrap_or_else(PoisonError::into_inner);
-        (g.0.replay(), g.1.subscribe())
+        let guard = shared.lock().unwrap_or_else(PoisonError::into_inner);
+        (guard.0.replay(), guard.1.subscribe())
     };
-    let (r, mut w) = stream.into_split();
+    let (read_half, mut write_half) = stream.into_split();
     // The reader holds the only reply sender: its end (EOF, line too long) closes writing.
     let (reply_tx, mut replies) = mpsc::channel::<Out>(8);
-    let reader = tokio::spawn(read_commands(BufReader::new(r), reply_tx, requests));
+    let reader = tokio::spawn(read_commands(BufReader::new(read_half), reply_tx, requests));
     let _abort = AbortOnDrop(reader);
-    for o in &replay {
-        if write(&mut w, o).await.is_err() {
+    for event in &replay {
+        if write(&mut write_half, event).await.is_err() {
             return;
         }
     }
     loop {
-        let o = tokio::select! {
-            e = events.recv() => match e {
-                Ok(o) => o,
+        let event = tokio::select! {
+            received = events.recv() => match received {
+                Ok(event) => event,
                 // Client too slow: it reconnects and starts again from the snapshot.
                 Err(_) => return,
             },
-            r = replies.recv() => match r {
-                Some(o) => o,
+            received = replies.recv() => match received {
+                Some(event) => event,
                 None => return,
             },
         };
-        if write(&mut w, &o).await.is_err() {
+        if write(&mut write_half, &event).await.is_err() {
             return;
         }
     }
@@ -203,11 +203,11 @@ impl Drop for AbortOnDrop {
     }
 }
 
-async fn read_commands(mut r: BufReader<tokio::net::unix::OwnedReadHalf>, reply: mpsc::Sender<Out>, requests: mpsc::Sender<Request>) {
+async fn read_commands(mut reader: BufReader<tokio::net::unix::OwnedReadHalf>, reply: mpsc::Sender<Out>, requests: mpsc::Sender<Request>) {
     let mut buf = Vec::new();
     loop {
         buf.clear();
-        match (&mut r).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf).await {
+        match (&mut reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf).await {
             Ok(0) | Err(_) => return,
             Ok(_) if buf.last() != Some(&b'\n') && buf.len() > MAX_LINE => {
                 let _ = reply.send(Out::Error { msg: t!("line longer than {0} bytes rejected", MAX_LINE) }).await;
@@ -227,8 +227,8 @@ async fn read_commands(mut r: BufReader<tokio::net::unix::OwnedReadHalf>, reply:
                     return;
                 }
             }
-            Err(e) => {
-                let _ = reply.send(Out::Error { msg: e.to_string() }).await;
+            Err(error) => {
+                let _ = reply.send(Out::Error { msg: error.to_string() }).await;
             }
         }
     }
@@ -251,8 +251,8 @@ mod tests {
     use super::*;
 
     async fn next(lines: &mut tokio::io::Lines<BufReader<tokio::net::unix::OwnedReadHalf>>) -> Option<Out> {
-        let l = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await.ok()?.ok()??;
-        Some(serde_json::from_str(&l).unwrap())
+        let line = tokio::time::timeout(Duration::from_secs(2), lines.next_line()).await.ok()?.ok()??;
+        Some(serde_json::from_str(&line).unwrap())
     }
 
     /// Directory like `$XDG_RUNTIME_DIR`: 0700 (the `tempdir` default follows the umask).
@@ -274,22 +274,22 @@ mod tests {
         assert_eq!(bind(&path).await.unwrap_err().kind(), io::ErrorKind::AddrInUse);
         hub.publish(sms("1", true), true);
 
-        let (r, mut w) = UnixStream::connect(&path).await.unwrap().into_split();
-        let mut lines = BufReader::new(r).lines();
+        let (read_half, mut write_half) = UnixStream::connect(&path).await.unwrap().into_split();
+        let mut lines = BufReader::new(read_half).lines();
         assert_eq!(next(&mut lines).await, Some(sms("1", false)));
         hub.publish(Out::Status { link: Profile::Map, up: true }, true);
         assert_eq!(next(&mut lines).await, Some(Out::Status { link: Profile::Map, up: true }));
 
-        w.write_all(b"{\"cmd\":\"answer\"}\n").await.unwrap();
+        write_half.write_all(b"{\"cmd\":\"answer\"}\n").await.unwrap();
         let (cmd, reply) = req_rx.recv().await.unwrap();
         assert_eq!(cmd, Cmd::Answer);
         reply.unwrap().send(Out::Error { msg: "busy".into() }).await.unwrap();
         assert_eq!(next(&mut lines).await, Some(Out::Error { msg: "busy".into() }));
 
-        w.write_all(b"not json\n").await.unwrap();
+        write_half.write_all(b"not json\n").await.unwrap();
         assert!(matches!(next(&mut lines).await, Some(Out::Error { .. })));
 
-        w.write_all(&vec![b'a'; MAX_LINE + 10]).await.unwrap();
+        write_half.write_all(&vec![b'a'; MAX_LINE + 10]).await.unwrap();
         assert!(matches!(next(&mut lines).await, Some(Out::Error { .. })));
         assert_eq!(next(&mut lines).await, None, "connection closed after an over-long line");
     }

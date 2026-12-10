@@ -14,13 +14,13 @@ use crate::model::address::{ADAPTER, BtAddr};
 use crate::model::protocol::Device;
 
 /// Textual D-Bus property of an `a{sv}` dictionary.
-pub(crate) fn prop_str<'a>(p: &'a HashMap<String, OwnedVariant>, k: &str) -> Option<&'a str> {
-    p.get(k).and_then(|v| <&str>::try_from(v).ok())
+pub(crate) fn prop_str<'a>(properties: &'a HashMap<String, OwnedVariant>, key: &str) -> Option<&'a str> {
+    properties.get(key).and_then(|value| <&str>::try_from(value).ok())
 }
 
 /// Boolean D-Bus property; absent: false.
-pub(crate) fn prop_bool(p: &HashMap<String, OwnedVariant>, k: &str) -> bool {
-    p.get(k).and_then(|v| bool::try_from(v).ok()).unwrap_or(false)
+pub(crate) fn prop_bool(properties: &HashMap<String, OwnedVariant>, key: &str) -> bool {
+    properties.get(key).and_then(|value| bool::try_from(value).ok()).unwrap_or(false)
 }
 
 /// Bounds a BlueZ call: past `limit`, `Error::Io(TimedOut)`.
@@ -35,8 +35,8 @@ pub(crate) async fn bounded<T, E: Into<Error>>(limit: Duration, call: impl Futur
 }
 
 /// D-Bus error named `name` (`org.bluez.Error.…`) returned by a method.
-pub(crate) fn is_error(e: &Error, name: &str) -> bool {
-    matches!(e, Error::Dbus(zbus::Error::MethodError(n, _, _)) if n.as_str() == name)
+pub(crate) fn is_error(error: &Error, name: &str) -> bool {
+    matches!(error, Error::Dbus(zbus::Error::MethodError(error_name, _, _)) if error_name.as_str() == name)
 }
 
 #[proxy(interface = "org.bluez.Device1", default_service = "org.bluez")]
@@ -52,7 +52,7 @@ pub(crate) trait Device {
     #[zbus(property)]
     fn alias(&self) -> zbus::Result<String>;
     #[zbus(property)]
-    fn set_trusted(&self, v: bool) -> zbus::Result<()>;
+    fn set_trusted(&self, value: bool) -> zbus::Result<()>;
 }
 
 #[proxy(interface = "org.bluez.Adapter1", default_service = "org.bluez", default_path = "/org/bluez/hci0")]
@@ -153,9 +153,9 @@ impl Phone {
     /// (`Battery1` absent: link down or HFP not mounted) or the value is out of range.
     pub async fn battery(&self) -> Option<u8> {
         match bounded(BATTERY_TIMEOUT, self.battery.percentage()).await {
-            Ok(p) => (p <= 100).then_some(p),
-            Err(e) => {
-                tracing::debug!("battery level: {e}");
+            Ok(percent) => (percent <= 100).then_some(percent),
+            Err(error) => {
+                tracing::debug!("battery level: {error}");
                 None
             }
         }
@@ -191,10 +191,10 @@ impl Phone {
         })
         .await?;
         Ok(futures_util::StreamExt::filter_map(changes, move |sig| {
-            let hit = sig.args().is_ok_and(|a| {
+            let hit = sig.args().is_ok_and(|arguments| {
                 watched
                     .iter()
-                    .any(|(iface, keys)| a.interface_name() == *iface && keys.iter().any(|k| a.changed_properties().contains_key(k)))
+                    .any(|(iface, keys)| arguments.interface_name() == *iface && keys.iter().any(|key| arguments.changed_properties().contains_key(key)))
             });
             std::future::ready(hit.then_some(()))
         }))
@@ -215,15 +215,15 @@ impl Phone {
     /// # Errors
     /// `Disconnect`/`Connect` failed, or [`crate::core::error::Error::Timeout`].
     pub async fn reconnect(&self, limit: std::time::Duration) -> crate::core::error::Result<()> {
-        let r = tokio::time::timeout(limit, async {
+        let outcome = tokio::time::timeout(limit, async {
             // Already disconnected: `Disconnect` fails harmlessly.
             let _ = self.disconnect().await;
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             self.connect().await
         })
         .await;
-        match r {
-            Ok(r) => r,
+        match outcome {
+            Ok(outcome) => outcome,
             Err(_) => Err(crate::core::error::Error::Timeout),
         }
     }
@@ -240,13 +240,13 @@ pub async fn alias(addr: &BtAddr) -> Option<String> {
         Ok::<_, Error>(device(&conn, addr).await?.alias().await?)
     };
     // The error may name the device path: not logged.
-    bounded(Duration::from_secs(3), read).await.ok().and_then(|a| named(&a))
+    bounded(Duration::from_secs(3), read).await.ok().and_then(|alias_value| named(&alias_value))
 }
 
 /// `alias` trimmed and bounded, unless empty or an address (BlueZ falls back to `XX-XX-…`).
 fn named(alias: &str) -> Option<String> {
-    let a = alias.trim();
-    (!a.is_empty() && a.replace('-', ":").parse::<BtAddr>().is_err()).then(|| a.chars().take(ALIAS_MAX).collect())
+    let trimmed = alias.trim();
+    (!trimmed.is_empty() && trimmed.replace('-', ":").parse::<BtAddr>().is_err()).then(|| trimmed.chars().take(ALIAS_MAX).collect())
 }
 
 /// HFP Audio Gateway, MAP Message Server.
@@ -268,10 +268,10 @@ async fn list_paired() -> Result<Vec<Device>> {
     let objs = managed(&conn).await?;
     let mut out: Vec<Device> = devices(&objs)
         // Phones only: hands-free gateway (HFP AG) or message server (MAP MSE).
-        .filter(|(_, d)| prop_bool(d, "Paired") && phone_profiles(d))
-        .map(|(addr, d)| Device { name: name(d, &addr), connected: prop_bool(d, "Connected"), addr })
+        .filter(|(_, device)| prop_bool(device, "Paired") && phone_profiles(device))
+        .map(|(addr, device)| Device { name: name(device, &addr), connected: prop_bool(device, "Connected"), addr })
         .collect();
-    out.sort_by_key(|d| d.name.to_lowercase());
+    out.sort_by_key(|device| device.name.to_lowercase());
     Ok(out)
 }
 
@@ -287,33 +287,33 @@ pub(crate) async fn managed(conn: &Connection) -> Result<ManagedObjects> {
 /// `Device1` properties of the devices of `hci0` whose address is valid.
 pub(crate) fn devices(objs: &ManagedObjects) -> impl Iterator<Item = (BtAddr, &HashMap<String, OwnedVariant>)> {
     objs.iter()
-        .filter(|(p, _)| p.as_str().strip_prefix(ADAPTER).is_some_and(|r| r.starts_with("/dev_")))
+        .filter(|(path, _)| path.as_str().strip_prefix(ADAPTER).is_some_and(|rest| rest.starts_with("/dev_")))
         .filter_map(|(_, ifs)| {
-            let d = ifs.get("org.bluez.Device1")?;
-            let raw = prop_str(d, "Address")?;
+            let device = ifs.get("org.bluez.Device1")?;
+            let raw = prop_str(device, "Address")?;
             let Ok(addr) = raw.parse::<BtAddr>() else {
                 tracing::debug!("device ignored: unreadable address");
                 return None;
             };
-            Some((addr, d))
+            Some((addr, device))
         })
 }
 
 /// Name shown for a device: `Alias`, otherwise `Name`, otherwise the address.
-pub(crate) fn name(d: &HashMap<String, OwnedVariant>, addr: &BtAddr) -> String {
-    prop_str(d, "Alias").or_else(|| prop_str(d, "Name")).map_or_else(|| addr.to_string(), str::to_owned)
+pub(crate) fn name(device: &HashMap<String, OwnedVariant>, addr: &BtAddr) -> String {
+    prop_str(device, "Alias").or_else(|| prop_str(device, "Name")).map_or_else(|| addr.to_string(), str::to_owned)
 }
 
 /// Device announcing the phone profiles (HFP AG or MAP MSE).
-fn phone_profiles(d: &HashMap<String, OwnedVariant>) -> bool {
-    let uuids = d.get("UUIDs").and_then(|v| <Vec<String>>::try_from(v.try_clone().ok()?).ok()).unwrap_or_default();
-    uuids.iter().any(|u| PHONE_UUIDS.iter().any(|p| u.eq_ignore_ascii_case(p)))
+fn phone_profiles(device: &HashMap<String, OwnedVariant>) -> bool {
+    let uuids = device.get("UUIDs").and_then(|value| <Vec<String>>::try_from(value.try_clone().ok()?).ok()).unwrap_or_default();
+    uuids.iter().any(|uuid| PHONE_UUIDS.iter().any(|profile| uuid.eq_ignore_ascii_case(profile)))
 }
 
 /// Phone by its profiles, its class or its icon (not yet paired: profiles often unknown).
-pub(crate) fn is_phone(d: &HashMap<String, OwnedVariant>) -> bool {
-    let class = d.get("Class").and_then(|v| u32::try_from(v).ok()).is_some_and(|c| c & 0x1F00 == CLASS_PHONE);
-    class || prop_str(d, "Icon").is_some_and(|i| i.starts_with("phone")) || phone_profiles(d)
+pub(crate) fn is_phone(device: &HashMap<String, OwnedVariant>) -> bool {
+    let class = device.get("Class").and_then(|value| u32::try_from(value).ok()).is_some_and(|class| class & 0x1F00 == CLASS_PHONE);
+    class || prop_str(device, "Icon").is_some_and(|i| i.starts_with("phone")) || phone_profiles(device)
 }
 
 #[cfg(test)]
@@ -322,7 +322,7 @@ mod tests {
     use zbus::Variant;
 
     fn props(kv: &[(&str, Variant<'_>)]) -> HashMap<String, OwnedVariant> {
-        kv.iter().map(|(k, v)| ((*k).to_owned(), OwnedVariant::try_from(v.try_clone().unwrap()).unwrap())).collect()
+        kv.iter().map(|(key, value)| ((*key).to_owned(), OwnedVariant::try_from(value.try_clone().unwrap()).unwrap())).collect()
     }
 
     #[test]
