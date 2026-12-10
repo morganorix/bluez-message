@@ -10,7 +10,7 @@ pub const ENV: &str = "BLUEZ_MESSAGE_LOG";
 
 /// Requested level; `Err` if the value is unreadable (falls back to `info`).
 fn level(raw: Option<&str>) -> Result<LevelFilter, ()> {
-    raw.map_or(Ok(LevelFilter::INFO), |v| v.trim().parse().map_err(|_| ()))
+    raw.map_or(Ok(LevelFilter::INFO), |value| value.trim().parse().map_err(|_| ()))
 }
 
 /// Last 4 characters only (`****5601`): numbers and invalid input in logs and errors; nothing of a
@@ -25,16 +25,16 @@ pub fn mask(value: &str) -> String {
 }
 
 /// Replaces each `AA:BB:CC:DD:EE:FF` or `AA_BB_CC_DD_EE_FF` address with `XX…`, same separator.
-fn redact(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
+fn redact(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
     let mut i = 0;
-    while i < b.len() {
-        if let Some(sep) = mac_at(b, i) {
+    while i < bytes.len() {
+        if let Some(sep) = mac_at(bytes, i) {
             out.push_str(&["XX"; 6].join(&char::from(sep).to_string()));
             i += 17;
         } else {
-            let ch = s.get(i..).and_then(|r| r.chars().next()).unwrap_or_default();
+            let ch = text.get(i..).and_then(|rest| rest.chars().next()).unwrap_or_default();
             out.push(ch);
             i += ch.len_utf8().max(1);
         }
@@ -43,15 +43,15 @@ fn redact(s: &str) -> String {
 }
 
 /// Separator of the address starting at `i`, if `b[i..i+17]` is one (bounded by non-hex characters).
-fn mac_at(b: &[u8], i: usize) -> Option<u8> {
-    let w = b.get(i..i + 17)?;
-    let sep = *w.get(2)?;
-    let hex_before = i.checked_sub(1).and_then(|p| b.get(p)).is_some_and(u8::is_ascii_hexdigit);
-    if !(sep == b':' || sep == b'_') || hex_before || b.get(i + 17).is_some_and(u8::is_ascii_hexdigit) {
+fn mac_at(bytes: &[u8], i: usize) -> Option<u8> {
+    let window = bytes.get(i..i + 17)?;
+    let sep = *window.get(2)?;
+    let hex_before = i.checked_sub(1).and_then(|position| bytes.get(position)).is_some_and(u8::is_ascii_hexdigit);
+    if !(sep == b':' || sep == b'_') || hex_before || bytes.get(i + 17).is_some_and(u8::is_ascii_hexdigit) {
         return None;
     }
-    w.chunks(3)
-        .all(|c| c.first().is_some_and(u8::is_ascii_hexdigit) && c.get(1).is_some_and(u8::is_ascii_hexdigit) && c.get(2).is_none_or(|&x| x == sep))
+    window.chunks(3)
+        .all(|group| group.first().is_some_and(u8::is_ascii_hexdigit) && group.get(1).is_some_and(u8::is_ascii_hexdigit) && group.get(2).is_none_or(|&x| x == sep))
         .then_some(sep)
 }
 

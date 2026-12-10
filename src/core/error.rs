@@ -137,19 +137,19 @@ impl Refused {
 /// Translated messages (`thiserror` only accepts literals); system details left as is.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            Self::InvalidNumber(n) => t!("invalid number: {0}", crate::core::log::mask(n)),
-            Self::InvalidAddress(a) => t!("invalid Bluetooth address: {0}", crate::core::log::mask(a)),
-            Self::InvalidFolder(d) => t!("invalid MAP folder: {0}", format!("{d:?}")),
+        let sentence = match self {
+            Self::InvalidNumber(text) => t!("invalid number: {0}", crate::core::log::mask(text)),
+            Self::InvalidAddress(address) => t!("invalid Bluetooth address: {0}", crate::core::log::mask(address)),
+            Self::InvalidFolder(folder) => t!("invalid MAP folder: {0}", format!("{folder:?}")),
             Self::NoHome => t!("HOME not set").to_owned(),
             Self::TransferFailed => t!("OBEX transfer failed").to_owned(),
             Self::TransferTimeout => t!("OBEX transfer timed out").to_owned(),
-            Self::Dbus(e) => format!("D-Bus: {e}"),
-            Self::Fdo(e) => format!("D-Bus: {e}"),
-            Self::Io(e) => t!("I/O: {0}", e),
-            Self::Db(e) => format!("SQLite: {e}"),
-            Self::Hfp(e) => format!("HFP: {e}"),
-            Self::DbVersion(v) => t!("history database version {0} is not supported", v),
+            Self::Dbus(error) => format!("D-Bus: {error}"),
+            Self::Fdo(error) => format!("D-Bus: {error}"),
+            Self::Io(error) => t!("I/O: {0}", error),
+            Self::Db(error) => format!("SQLite: {error}"),
+            Self::Hfp(error) => format!("HFP: {error}"),
+            Self::DbVersion(version) => t!("history database version {0} is not supported", version),
             Self::PairingBusy => t!("pairing already in progress").to_owned(),
             Self::NoConfirmation => t!("no pairing waiting for confirmation").to_owned(),
             Self::Invalid(Field::Text(max)) => t!("empty text or longer than {0} characters", max),
@@ -163,7 +163,7 @@ impl fmt::Display for Error {
             Self::Invalid(Field::Country) => t!("unknown country").to_owned(),
             Self::Invalid(Field::QuickReplies) => t!("invalid quick replies").to_owned(),
             // Kind and position only: serde quotes the offending value (number, address).
-            Self::BadCommand(e) => t!("unreadable command: {0}", format!("{:?} {}:{}", e.classify(), e.line(), e.column())),
+            Self::BadCommand(error) => t!("unreadable command: {0}", format!("{:?} {}:{}", error.classify(), error.line(), error.column())),
             Self::StaleSettings => t!("settings changed elsewhere, try again").to_owned(),
             Self::NoRuntimeDir => t!("XDG_RUNTIME_DIR missing or relative").to_owned(),
             Self::Busy(Queue::Send) => t!("send queue full").to_owned(),
@@ -186,13 +186,13 @@ impl fmt::Display for Error {
             Self::NotSaved(Store::Settings) => t!("cannot save settings").to_owned(),
             Self::NotSaved(Store::Purge) => t!("cannot purge the history").to_owned(),
             Self::NotSaved(Store::Clear) => t!("cannot clear the history").to_owned(),
-            Self::History(e) => t!("history: {0}", e),
-            Self::DeviceNotSaved(e) => t!("cannot save the device: {0}", e),
-            Self::Reads(e) => e.msg(),
+            Self::History(error) => t!("history: {0}", error),
+            Self::DeviceNotSaved(error) => t!("cannot save the device: {0}", error),
+            Self::Reads(error) => error.msg(),
             Self::Stopped(Channel::Engine) => t!("engine stopped").to_owned(),
             Self::Stopped(Channel::Commands) => t!("command channel closed").to_owned(),
         };
-        f.write_str(&s)
+        f.write_str(&sentence)
     }
 }
 
@@ -204,15 +204,15 @@ mod tests {
 
     #[test]
     fn bad_command_hides_value() {
-        let e = serde_json::from_str::<u8>("\"+33600000001\"").unwrap_err();
-        assert!(!Error::BadCommand(e).to_string().contains("336"));
+        let error = serde_json::from_str::<u8>("\"+33600000001\"").unwrap_err();
+        assert!(!Error::BadCommand(error).to_string().contains("336"));
     }
 
     #[test]
     fn invalid_input_masked() {
-        let n = Error::InvalidNumber("+33600000001x".into()).to_string();
-        assert!(!n.contains("33600000") && n.ends_with("****001x"), "{n}");
-        let a = Error::InvalidAddress("AA:BB:CC:DD:EE:FG".into()).to_string();
-        assert!(!a.contains("AA:BB") && a.ends_with("****E:FG"), "{a}");
+        let text = Error::InvalidNumber("+33600000001x".into()).to_string();
+        assert!(!text.contains("33600000") && text.ends_with("****001x"), "{text}");
+        let shown_address = Error::InvalidAddress("AA:BB:CC:DD:EE:FG".into()).to_string();
+        assert!(!shown_address.contains("AA:BB") && shown_address.ends_with("****E:FG"), "{shown_address}");
     }
 }

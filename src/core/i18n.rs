@@ -23,17 +23,17 @@ static TABLE: RwLock<Option<&'static Table>> = RwLock::new(None);
 /// Language code usable as a file name: letters, digits, `_`, `-` (no traversal).
 #[must_use]
 pub fn valid_lang(code: &str) -> bool {
-    !code.is_empty() && code.len() <= 16 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !code.is_empty() && code.len() <= 16 && code.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
 }
 
 /// Translation of `s` in the chosen language, or `s` itself.
-pub fn tr(s: &'static str) -> &'static str {
-    table().get(s).map_or(s, String::as_str)
+pub fn tr(text: &'static str) -> &'static str {
+    table().get(text).map_or(text, String::as_str)
 }
 
 fn table() -> &'static Table {
-    if let Some(t) = *TABLE.read().unwrap_or_else(PoisonError::into_inner) {
-        return t;
+    if let Some(table) = *TABLE.read().unwrap_or_else(PoisonError::into_inner) {
+        return table;
     }
     // First call: language of the saved setting, otherwise the system's.
     TABLE.write().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(|| Box::leak(Box::new(load(stored_lang()))))
@@ -43,9 +43,9 @@ fn table() -> &'static Table {
 /// Each language is loaded (and left in memory) only once.
 pub fn set_lang(lang: Option<&str>) {
     static LOADED: std::sync::Mutex<BTreeMap<Option<String>, &'static Table>> = std::sync::Mutex::new(BTreeMap::new());
-    let key = lang.filter(|l| valid_lang(l)).map(str::to_owned);
-    let t = *LOADED.lock().unwrap_or_else(PoisonError::into_inner).entry(key.clone()).or_insert_with(|| Box::leak(Box::new(load(key))));
-    *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(t);
+    let key = lang.filter(|locale| valid_lang(locale)).map(str::to_owned);
+    let table = *LOADED.lock().unwrap_or_else(PoisonError::into_inner).entry(key.clone()).or_insert_with(|| Box::leak(Box::new(load(key))));
+    *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(table);
 }
 
 /// Language of the saved setting, read without going through `t!` (called while the table is being initialised).
@@ -54,20 +54,20 @@ fn stored_lang() -> Option<String> {
     struct Only {
         lang: Option<String>,
     }
-    let p = crate::core::paths::config_dir()?.join("bluez-message/settings.json");
-    let only: Only = serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()?;
-    only.lang.filter(|l| valid_lang(l))
+    let path = crate::core::paths::config_dir()?.join("bluez-message/settings.json");
+    let only: Only = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    only.lang.filter(|locale| valid_lang(locale))
 }
 
 /// Available languages: English, embedded translations and the user's files.
 pub fn available() -> Vec<String> {
     let mut out = BTreeSet::from(["en".to_owned()]);
-    out.extend(EMBEDDED.iter().map(|(l, _)| (*l).to_owned()));
+    out.extend(EMBEDDED.iter().map(|(language, _)| (*language).to_owned()));
     if let Some(Ok(rd)) = user_dir().map(std::fs::read_dir) {
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.extension().is_some_and(|x| x == "json")
-                && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|x| x == "json")
+                && let Some(stem) = path.file_stem().and_then(|text| text.to_str())
                 && valid_lang(stem)
             {
                 out.insert(stem.to_owned());
@@ -105,8 +105,8 @@ pub fn fill(pattern: &str, args: &[&dyn std::fmt::Display]) -> String {
     let mut rest = pattern;
     while let Some((before, after)) = rest.split_once('{') {
         out.push_str(before);
-        if let Some((a, tail)) = marker(after).and_then(|(n, tail)| args.get(n).map(|a| (a, tail))) {
-            out.push_str(&a.to_string());
+        if let Some((argument, tail)) = marker(after).and_then(|(index, tail)| args.get(index).map(|argument| (argument, tail))) {
+            out.push_str(&argument.to_string());
             rest = tail;
         } else {
             out.push('{');
@@ -120,13 +120,13 @@ pub fn fill(pattern: &str, args: &[&dyn std::fmt::Display]) -> String {
 /// `n}` end of a `{n}` marker (ASCII digits only) at the start of `after`, the text following a
 /// `{`: number and text after the marker.
 fn marker(after: &str) -> Option<(usize, &str)> {
-    let end = after.find(|c: char| !c.is_ascii_digit())?;
+    let end = after.find(|character: char| !character.is_ascii_digit())?;
     let (digits, tail) = after.split_at_checked(end)?;
     let tail = tail.strip_prefix('}')?;
     if digits.is_empty() {
         return None;
     }
-    digits.parse().ok().map(|n| (n, tail))
+    digits.parse().ok().map(|index| (index, tail))
 }
 
 /// `t!("Text")` translates; `t!("Sent to {0}", who)` translates then replaces the markers.
@@ -141,13 +141,13 @@ macro_rules! t {
 }
 
 fn env(var: &str) -> Option<String> {
-    std::env::var(var).ok().filter(|s| !s.is_empty())
+    std::env::var(var).ok().filter(|value| !value.is_empty())
 }
 
 /// System locale of a category (`LC_MESSAGES`, `LC_TELEPHONE`…): `LC_ALL` > `category` > `LANG`.
 #[must_use]
 pub fn system_locale(category: &str) -> Option<String> {
-    ["LC_ALL", category, "LANG"].iter().find_map(|v| env(v))
+    ["LC_ALL", category, "LANG"].iter().find_map(|variable| env(variable))
 }
 
 /// Codes to try, from the most general to the most specific: `pt_BR.UTF-8@euro` → `["pt", "pt_BR"]`.
@@ -156,7 +156,7 @@ fn langs(pref: Option<String>) -> Vec<String> {
     let raw = env("BLUEZ_MESSAGE_LANG").or(pref).or_else(|| system_locale("LC_MESSAGES")).unwrap_or_default();
     let code = raw.split(['.', '@']).next().unwrap_or_default();
     // File name: letters, digits, `_` and `-` only (no path traversal).
-    if code.is_empty() || code == "C" || code == "POSIX" || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+    if code.is_empty() || code == "C" || code == "POSIX" || !code.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-') {
         return vec![];
     }
     let base = code.split(['_', '-']).next().unwrap_or(code).to_owned();
@@ -164,20 +164,20 @@ fn langs(pref: Option<String>) -> Vec<String> {
 }
 
 fn user_dir() -> Option<PathBuf> {
-    crate::core::paths::config_dir().map(|d| d.join("bluez-message/locales"))
+    crate::core::paths::config_dir().map(|directory| directory.join("bluez-message/locales"))
 }
 
 fn load(pref: Option<String>) -> Table {
     let mut table = HashMap::new();
     for lang in langs(pref) {
-        if let Some((_, json)) = EMBEDDED.iter().find(|(l, _)| *l == lang) {
+        if let Some((_, json)) = EMBEDDED.iter().find(|(locale, _)| *locale == lang) {
             merge(&mut table, json, &format!("embedded {lang}"));
         }
-        if let Some(path) = user_dir().map(|d| d.join(format!("{lang}.json"))) {
+        if let Some(path) = user_dir().map(|directory| directory.join(format!("{lang}.json"))) {
             match std::fs::read_to_string(&path) {
                 Ok(json) => merge(&mut table, &json, &path.display().to_string()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => tracing::warn!(path = %path.display(), "translation file unreadable: {e}"),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => tracing::warn!(path = %path.display(), "translation file unreadable: {error}"),
             }
         }
     }
@@ -188,32 +188,32 @@ fn load(pref: Option<String>) -> Table {
 /// the source rejected (the displayed text would lose or invent a value).
 fn merge(table: &mut HashMap<String, String>, json: &str, origin: &str) {
     let map: BTreeMap<String, String> = match serde_json::from_str(json) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(origin, "translation file ignored (invalid JSON): {e}");
+        Ok(entries) => entries,
+        Err(error) => {
+            tracing::warn!(origin, "translation file ignored (invalid JSON): {error}");
             return;
         }
     };
-    for (k, v) in map {
-        if v.is_empty() {
+    for (source, translation) in map {
+        if translation.is_empty() {
             continue;
         }
-        if markers(&k) != markers(&v) {
-            tracing::warn!(origin, key = %k, "translation ignored: {{n}} markers differ from the source");
+        if markers(&source) != markers(&translation) {
+            tracing::warn!(origin, key = %source, "translation ignored: {{n}} markers differ from the source");
             continue;
         }
-        table.insert(k, v);
+        table.insert(source, translation);
     }
 }
 
 /// Markers `{0}`, `{1}`… present in `s`.
 #[must_use]
-pub fn markers(s: &str) -> BTreeSet<usize> {
+pub fn markers(text: &str) -> BTreeSet<usize> {
     let mut out = BTreeSet::new();
-    let mut rest = s;
+    let mut rest = text;
     while let Some((_, after)) = rest.split_once('{') {
-        if let Some((n, _)) = marker(after) {
-            out.insert(n);
+        if let Some((index, _)) = marker(after) {
+            out.insert(index);
         }
         rest = after;
     }
@@ -223,7 +223,7 @@ pub fn markers(s: &str) -> BTreeSet<usize> {
 /// Template keys.
 #[must_use]
 pub fn template_keys() -> BTreeSet<String> {
-    serde_json::from_str::<BTreeMap<String, String>>(TEMPLATE).map(|m| m.into_keys().collect()).unwrap_or_default()
+    serde_json::from_str::<BTreeMap<String, String>>(TEMPLATE).map(|template| template.into_keys().collect()).unwrap_or_default()
 }
 
 /// Check of a translation file: missing keys, unknown keys, inconsistent markers.
@@ -231,19 +231,19 @@ pub fn template_keys() -> BTreeSet<String> {
 /// # Errors
 /// Translated message if the JSON is unreadable.
 pub fn check(json: &str) -> Result<Vec<String>, String> {
-    let map: BTreeMap<String, String> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let map: BTreeMap<String, String> = serde_json::from_str(json).map_err(|error| error.to_string())?;
     let keys = template_keys();
     let mut issues = vec![];
-    for k in &keys {
-        if map.get(k).is_none_or(String::is_empty) {
-            issues.push(crate::t!("missing: {0}", k));
+    for key in &keys {
+        if map.get(key).is_none_or(String::is_empty) {
+            issues.push(crate::t!("missing: {0}", key));
         }
     }
-    for (k, v) in &map {
-        if !keys.contains(k) {
-            issues.push(crate::t!("unknown key: {0}", k));
-        } else if !v.is_empty() && markers(k) != markers(v) {
-            issues.push(crate::t!("{n} markers differ: {0}", k));
+    for (key, translation) in &map {
+        if !keys.contains(key) {
+            issues.push(crate::t!("unknown key: {0}", key));
+        } else if !translation.is_empty() && markers(key) != markers(translation) {
+            issues.push(crate::t!("{n} markers differ: {0}", key));
         }
     }
     Ok(issues)
@@ -278,34 +278,34 @@ mod tests {
 
     #[test]
     fn merge_rejects_bad_markers_and_empty() {
-        let mut t = HashMap::new();
-        merge(&mut t, r#"{"A {0}": "B", "C": "", "D {0}": "E {0}"}"#, "test");
-        assert_eq!(t.len(), 1);
-        assert_eq!(t["D {0}"], "E {0}");
-        merge(&mut t, "not json", "test");
-        assert_eq!(t.len(), 1);
+        let mut table = HashMap::new();
+        merge(&mut table, r#"{"A {0}": "B", "C": "", "D {0}": "E {0}"}"#, "test");
+        assert_eq!(table.len(), 1);
+        assert_eq!(table["D {0}"], "E {0}");
+        merge(&mut table, "not json", "test");
+        assert_eq!(table.len(), 1);
     }
 
     /// `t!("…")` literals of the source code.
     fn source_keys() -> BTreeSet<String> {
         fn walk(dir: &std::path::Path, out: &mut BTreeSet<String>) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("i18n.rs") {
-                    let src = std::fs::read_to_string(&p).unwrap();
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|x| x == "rs") && !path.ends_with("i18n.rs") {
+                    let src = std::fs::read_to_string(&path).unwrap();
                     let mut rest = src.as_str();
                     while let Some(i) = rest.find("t!(\"") {
                         // `print!(`, `assert!(`… are not `t!(`.
-                        let ident = rest[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_');
+                        let ident = rest[..i].chars().next_back().is_some_and(|character| character.is_alphanumeric() || character == '_');
                         rest = &rest[i + 4..];
                         if ident {
                             continue;
                         }
                         let end = rest.find('"').unwrap();
                         let key = &rest[..end];
-                        assert!(!key.ends_with('\\'), "no escape in a key: {}", p.display());
+                        assert!(!key.ends_with('\\'), "no escape in a key: {}", path.display());
                         out.insert(key.to_owned());
                         rest = &rest[end..];
                     }
