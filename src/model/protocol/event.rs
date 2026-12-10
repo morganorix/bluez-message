@@ -188,39 +188,39 @@ mod tests {
         assert_eq!(serde_json::from_str::<Out>(r#"{"event":"open"}"#).unwrap(), Out::Open { number: None });
         assert_eq!(serde_json::to_string(&Cmd::Window).unwrap(), r#"{"cmd":"window"}"#);
         let sms = Sms { handle: "h".into(), text: "x".into(), ..Default::default() };
-        let o = Out::Sms { sms, folder: Folder::Inbox, new: true };
-        let line = serde_json::to_string(&o).unwrap();
-        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(v["event"], "sms");
-        assert_eq!(v["handle"], "h");
-        assert_eq!(v["folder"], "inbox");
-        assert_eq!(v["new"], true);
+        let sms_event = Out::Sms { sms, folder: Folder::Inbox, new: true };
+        let line = serde_json::to_string(&sms_event).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["event"], "sms");
+        assert_eq!(value["handle"], "h");
+        assert_eq!(value["folder"], "inbox");
+        assert_eq!(value["new"], true);
         // Round trip: the GUI rereads the daemon's lines.
-        assert_eq!(serde_json::from_str::<Out>(&line).unwrap(), o);
-        let c = Out::Call(HfEvent::Indicator { name: "call".into(), value: 1 });
-        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&c).unwrap()).unwrap(), c);
-        let s = Out::Sent { to: "+331".into(), text: "x".into(), ok: true, error: None, timestamp: "20261015T100000".into() };
-        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
+        assert_eq!(serde_json::from_str::<Out>(&line).unwrap(), sms_event);
+        let call_event = Out::Call(HfEvent::Indicator { name: "call".into(), value: 1 });
+        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&call_event).unwrap()).unwrap(), call_event);
+        let sent_event = Out::Sent { to: "+331".into(), text: "x".into(), ok: true, error: None, timestamp: "20261015T100000".into() };
+        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&sent_event).unwrap()).unwrap(), sent_event);
     }
 
     #[test]
     fn setup_events() {
         let addr: BtAddr = "00:11:22:33:44:55".parse().unwrap();
         let name = format!("\u{202E}iPhone\n{}", "x".repeat(100));
-        let d = Nearby::new(addr.clone(), &name, false, false, true);
-        assert_eq!(d.name.chars().count(), MAX_NAME);
-        assert!(d.name.starts_with("iPhonex"), "{}", d.name);
-        let Out::Found { devices } = Out::found(vec![d; MAX_FOUND + 3]) else { unreachable!() };
+        let nearby = Nearby::new(addr.clone(), &name, false, false, true);
+        assert_eq!(nearby.name.chars().count(), MAX_NAME);
+        assert!(nearby.name.starts_with("iPhonex"), "{}", nearby.name);
+        let Out::Found { devices } = Out::found(vec![nearby; MAX_FOUND + 3]) else { unreachable!() };
         assert_eq!(devices.len(), MAX_FOUND);
         assert_eq!(Out::confirm(addr.clone(), MAX_PASSKEY + 1), None);
-        let c = Out::confirm(addr.clone(), 42).unwrap();
-        let line = serde_json::to_string(&c).unwrap();
+        let confirm_event = Out::confirm(addr.clone(), 42).unwrap();
+        let line = serde_json::to_string(&confirm_event).unwrap();
         assert_eq!(line, r#"{"event":"confirm","addr":"00:11:22:33:44:55","passkey":42}"#);
-        assert_eq!(serde_json::from_str::<Out>(&line).unwrap(), c);
-        let p = Out::Paired { addr, ok: false, error: Some("e".into()) };
-        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&p).unwrap()).unwrap(), p);
-        let a = Out::Adapter { present: true, powered: false, discovering: false };
-        assert_eq!(serde_json::to_string(&a).unwrap(), r#"{"event":"adapter","present":true,"powered":false,"discovering":false}"#);
+        assert_eq!(serde_json::from_str::<Out>(&line).unwrap(), confirm_event);
+        let paired_event = Out::Paired { addr, ok: false, error: Some("e".into()) };
+        assert_eq!(serde_json::from_str::<Out>(&serde_json::to_string(&paired_event).unwrap()).unwrap(), paired_event);
+        let adapter_event = Out::Adapter { present: true, powered: false, discovering: false };
+        assert_eq!(serde_json::to_string(&adapter_event).unwrap(), r#"{"event":"adapter","present":true,"powered":false,"discovering":false}"#);
         // Internal event: cannot reach a client.
         assert!(serde_json::to_string(&Out::Flags { items: vec![] }).is_err());
         assert!(serde_json::from_str::<Out>(r#"{"event":"flags","items":[]}"#).is_err());

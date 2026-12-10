@@ -99,8 +99,8 @@ impl CallKind {
     }
 
     #[must_use]
-    pub fn parse(s: &str) -> Option<Self> {
-        match s {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
             "in" => Some(Self::In),
             "out" => Some(Self::Out),
             "missed" => Some(Self::Missed),
@@ -123,12 +123,12 @@ mod tests {
 
     #[test]
     fn conv_flags_round_trip() {
-        let c = parse_cmd(r#"{"cmd":"conv_flags","key":"600000001","muted":true}"#).ok();
-        assert_eq!(c, Some(Cmd::ConvFlags { key: "600000001".into(), flags: ConvFlags { muted: true, archived: false } }));
+        let command = parse_cmd(r#"{"cmd":"conv_flags","key":"600000001","muted":true}"#).ok();
+        assert_eq!(command, Some(Cmd::ConvFlags { key: "600000001".into(), flags: ConvFlags { muted: true, archived: false } }));
         assert!(parse_cmd(r#"{"cmd":"conv_flags","key":"","archived":true}"#).is_err());
         assert!(parse_cmd(&format!(r#"{{"cmd":"conv_flags","key":"{}"}}"#, "1".repeat(65))).is_err());
-        let o = Out::Conv { key: "600000001".into(), flags: ConvFlags { muted: false, archived: true } };
-        let back: Out = serde_json::from_str(&serde_json::to_string(&o).unwrap()).unwrap();
+        let event = Out::Conv { key: "600000001".into(), flags: ConvFlags { muted: false, archived: true } };
+        let back: Out = serde_json::from_str(&serde_json::to_string(&event).unwrap()).unwrap();
         assert!(matches!(back, Out::Conv { flags: ConvFlags { archived: true, muted: false }, .. }));
     }
 
@@ -216,18 +216,18 @@ mod tests {
     #[test]
     fn wire_format() {
         let (cmds, outs) = wire_samples();
-        let got: Vec<String> = cmds.iter().map(|c| serde_json::to_string(c).unwrap()).chain(outs.iter().map(|o| serde_json::to_string(o).unwrap())).collect();
+        let got: Vec<String> = cmds.iter().map(|command| serde_json::to_string(command).unwrap()).chain(outs.iter().map(|event| serde_json::to_string(event).unwrap())).collect();
         assert_eq!(got, WIRE);
         // Decoding gives the value back (`size` is never sent: it comes back at 0).
-        for (c, line) in cmds.iter().zip(WIRE) {
-            assert_eq!(&serde_json::from_str::<Cmd>(line).unwrap(), c, "{line}");
+        for (command, line) in cmds.iter().zip(WIRE) {
+            assert_eq!(&serde_json::from_str::<Cmd>(line).unwrap(), command, "{line}");
         }
-        for (o, line) in outs.iter().zip(WIRE.iter().skip(cmds.len())) {
-            let mut o = o.clone();
-            if let Out::Sms { sms, .. } = &mut o {
+        for (event, line) in outs.iter().zip(WIRE.iter().skip(cmds.len())) {
+            let mut event = event.clone();
+            if let Out::Sms { sms, .. } = &mut event {
                 sms.size = 0;
             }
-            assert_eq!(serde_json::from_str::<Out>(line).unwrap(), o, "{line}");
+            assert_eq!(serde_json::from_str::<Out>(line).unwrap(), event, "{line}");
         }
     }
 

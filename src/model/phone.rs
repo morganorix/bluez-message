@@ -4,18 +4,18 @@ use std::ops::Range;
 
 /// Number without its formatting separators (spaces, `-`, `.`, parentheses).
 #[must_use]
-pub fn strip_separators(n: &str) -> String {
-    n.chars().filter(|c| !matches!(c, ' ' | '-' | '.' | '(' | ')')).collect()
+pub fn strip_separators(number: &str) -> String {
+    number.chars().filter(|character| !matches!(character, ' ' | '-' | '.' | '(' | ')')).collect()
 }
 
 /// Lowercase without accents, to compare names.
-pub(crate) fn fold(s: &str) -> String {
-    s.chars().flat_map(fold_char).collect()
+pub(crate) fn fold(text: &str) -> String {
+    text.chars().flat_map(fold_char).collect()
 }
 
 /// [`fold`] of one character (lowercase may give several).
-fn fold_char(c: char) -> impl Iterator<Item = char> {
-    c.to_lowercase().map(|c| match c {
+fn fold_char(character: char) -> impl Iterator<Item = char> {
+    character.to_lowercase().map(|character| match character {
         'à' | 'â' | 'ä' | 'á' | 'ã' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',
         'î' | 'ï' | 'í' => 'i',
@@ -24,7 +24,7 @@ fn fold_char(c: char) -> impl Iterator<Item = char> {
         'ç' => 'c',
         'ÿ' => 'y',
         'ñ' => 'n',
-        c => c,
+        character => character,
     })
 }
 
@@ -33,14 +33,14 @@ fn fold_char(c: char) -> impl Iterator<Item = char> {
 /// Without a match: the start of the text, no range.
 #[must_use]
 pub fn excerpt(text: &str, query: &str, around: usize) -> (String, Option<Range<usize>>) {
-    let chars: Vec<char> = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let chars: Vec<char> = text.chars().map(|character| if character.is_control() { ' ' } else { character }).collect();
     // Folded characters, each with the index of the character it comes from.
-    let folded: Vec<(char, usize)> = chars.iter().enumerate().flat_map(|(i, c)| fold_char(*c).map(move |f| (f, i))).collect();
-    let q: Vec<char> = fold(query.trim()).chars().collect();
-    let hit = (!q.is_empty())
-        .then(|| folded.windows(q.len()).position(|w| w.iter().map(|(c, _)| c).eq(q.iter())))
+    let folded: Vec<(char, usize)> = chars.iter().enumerate().flat_map(|(i, character)| fold_char(*character).map(move |folded_character| (folded_character, i))).collect();
+    let query: Vec<char> = fold(query.trim()).chars().collect();
+    let hit = (!query.is_empty())
+        .then(|| folded.windows(query.len()).position(|window| window.iter().map(|(character, _)| character).eq(query.iter())))
         .flatten()
-        .and_then(|i| Some((folded.get(i)?.1, folded.get(i + q.len() - 1)?.1 + 1)));
+        .and_then(|i| Some((folded.get(i)?.1, folded.get(i + query.len() - 1)?.1 + 1)));
     let (from, to) = hit.unwrap_or((0, 0));
     let start = from.saturating_sub(around);
     let end = (to + around).max(start + 2 * around).min(chars.len());
@@ -49,13 +49,13 @@ pub fn excerpt(text: &str, query: &str, around: usize) -> (String, Option<Range<
         out.push('…');
     }
     let mut range = None;
-    for (i, c) in chars.iter().enumerate().take(end).skip(start) {
+    for (i, character) in chars.iter().enumerate().take(end).skip(start) {
         if hit.is_some() && i == from {
             range = Some(out.len()..out.len());
         }
-        out.push(*c);
-        if let Some(r) = range.as_mut().filter(|_| i + 1 == to) {
-            r.end = out.len();
+        out.push(*character);
+        if let Some(ranges) = range.as_mut().filter(|_| i + 1 == to) {
+            ranges.end = out.len();
         }
     }
     if end < chars.len() {
@@ -71,10 +71,10 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    pub(crate) fn new(q: &str) -> Self {
-        let q = q.trim();
-        let numeric = q.chars().all(|c| c.is_ascii_digit() || " +-.()".contains(c));
-        Self { name: fold(q), digits: numeric.then(|| digits(q)) }
+    pub(crate) fn new(query: &str) -> Self {
+        let query = query.trim();
+        let numeric = query.chars().all(|character| character.is_ascii_digit() || " +-.()".contains(character));
+        Self { name: fold(query), digits: numeric.then(|| digits(query)) }
     }
 
     /// `folded`: name already passed through `fold`.
@@ -91,15 +91,15 @@ impl Query {
     }
 }
 
-fn digits(s: &str) -> String {
-    s.chars().filter(char::is_ascii_digit).collect()
+fn digits(text: &str) -> String {
+    text.chars().filter(char::is_ascii_digit).collect()
 }
 
 /// `q` matches this correspondent: name fragment (case and accents ignored) or, if `q` is a number, run of
 /// digits of the number in its international or national form (`+33 6…` as well as `06…`).
 #[must_use]
-pub fn matches(q: &str, name: &str, number: &str) -> bool {
-    Query::new(q).hits(&fold(name), number)
+pub fn matches(query: &str, name: &str, number: &str) -> bool {
+    Query::new(query).hits(&fold(name), number)
 }
 
 /// Text coming from the phone or the network (sender, number, SMS, contact): removes control
@@ -108,15 +108,15 @@ pub fn matches(q: &str, name: &str, number: &str) -> bool {
 /// multiline. Kept on purpose (format characters with a visible role): ZWJ U+200D (composed emojis),
 /// ZWNJ U+200C (Persian, Indic scripts) and tags U+E0020-E007F (subdivision flags).
 #[must_use]
-pub fn clean(s: &str, multiline: bool) -> String {
-    s.chars()
-        .filter_map(|c| match c {
+pub fn clean(text: &str, multiline: bool) -> String {
+    text.chars()
+        .filter_map(|character| match character {
             '\u{2028}' | '\u{2029}' => multiline.then_some('\n'),
-            '\n' if multiline => Some(c),
+            '\n' if multiline => Some(character),
             '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' => None,
-            c if c.is_control() => None,
-            c => Some(c),
+            character if character.is_control() => None,
+            character => Some(character),
         })
         .collect()
 }
@@ -149,14 +149,14 @@ mod tests {
 
     #[test]
     fn excerpt_marks_the_folded_match() {
-        let (e, r) = excerpt("Un BEL ÉTÉ\nà Noël", "ete", 4);
-        assert_eq!(e, "…BEL ÉTÉ à N…");
-        assert_eq!(&e[r.unwrap()], "ÉTÉ");
+        let (excerpted, ranges) = excerpt("Un BEL ÉTÉ\nà Noël", "ete", 4);
+        assert_eq!(excerpted, "…BEL ÉTÉ à N…");
+        assert_eq!(&excerpted[ranges.unwrap()], "ÉTÉ");
         // Lowercase longer than the character (İ → i̇): range still on whole characters.
-        let (e, r) = excerpt("İstanbul", "stan", 10);
-        assert_eq!(&e[r.unwrap()], "stan");
-        let (e, r) = excerpt("abc", "zz", 10);
-        assert_eq!((e.as_str(), r), ("abc", None));
+        let (excerpted, ranges) = excerpt("İstanbul", "stan", 10);
+        assert_eq!(&excerpted[ranges.unwrap()], "stan");
+        let (excerpted, ranges) = excerpt("abc", "zz", 10);
+        assert_eq!((excerpted.as_str(), ranges), ("abc", None));
         assert_eq!(excerpt("abcdef", "", 1), ("ab…".to_owned(), None));
     }
 }

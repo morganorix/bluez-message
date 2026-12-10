@@ -93,8 +93,8 @@ pub fn sms_peer(sms: &Sms, sent: bool) -> (&str, &str) {
     if sent { (pick(&sms.recipient_address, &sms.recipient), &sms.recipient) } else { (pick(&sms.address, &sms.sender), &sms.sender) }
 }
 
-fn pick<'a>(a: &'a str, b: &'a str) -> &'a str {
-    if a.is_empty() { b } else { a }
+fn pick<'a>(first: &'a str, second: &'a str) -> &'a str {
+    if first.is_empty() { second } else { first }
 }
 
 #[cfg(test)]
@@ -106,9 +106,9 @@ mod tests {
     fn folder_whitelist() {
         assert_eq!("inbox".parse::<Folder>().unwrap().path(), "/telecom/msg/inbox");
         assert!("../x".parse::<Folder>().is_err());
-        for f in [Folder::Inbox, Folder::Sent, Folder::Outbox, Folder::Deleted] {
-            assert_eq!(f.as_str().parse::<Folder>().unwrap(), f);
-            assert_eq!(serde_json::to_string(&f).unwrap(), format!("\"{}\"", f.as_str()));
+        for folder in [Folder::Inbox, Folder::Sent, Folder::Outbox, Folder::Deleted] {
+            assert_eq!(folder.as_str().parse::<Folder>().unwrap(), folder);
+            assert_eq!(serde_json::to_string(&folder).unwrap(), format!("\"{}\"", folder.as_str()));
         }
     }
 }

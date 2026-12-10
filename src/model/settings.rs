@@ -92,7 +92,7 @@ impl Default for Settings {
 /// Quick reply as the settings keep it: trimmed, control characters removed, at most [`QUICK_REPLY_LEN`] characters.
 #[must_use]
 pub fn clean_reply(text: &str) -> String {
-    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text: String = text.chars().filter(|character| !character.is_control()).collect();
     text.trim().chars().take(QUICK_REPLY_LEN).collect::<String>().trim_end().to_owned()
 }
 
@@ -114,16 +114,16 @@ impl Settings {
     /// # Errors
     /// [`Error::Invalid`]: language, retention, country or quick replies.
     pub fn validate(&self) -> Result<()> {
-        if self.lang.as_deref().is_some_and(|l| !valid_lang(l)) {
+        if self.lang.as_deref().is_some_and(|language| !valid_lang(language)) {
             return Err(Error::Invalid(Field::Language));
         }
-        if self.retention_days.is_some_and(|d| !RETENTIONS.contains(&d)) {
+        if self.retention_days.is_some_and(|days| !RETENTIONS.contains(&days)) {
             return Err(Error::Invalid(Field::Retention));
         }
-        if self.country.as_deref().is_some_and(|c| crate::model::numbering::parse_code(c).is_none()) {
+        if self.country.as_deref().is_some_and(|code| crate::model::numbering::parse_code(code).is_none()) {
             return Err(Error::Invalid(Field::Country));
         }
-        if self.quick_replies.len() > QUICK_REPLIES_MAX || self.quick_replies.iter().any(|r| r.is_empty() || clean_reply(r) != *r) {
+        if self.quick_replies.len() > QUICK_REPLIES_MAX || self.quick_replies.iter().any(|reply| reply.is_empty() || clean_reply(reply) != *reply) {
             return Err(Error::Invalid(Field::QuickReplies));
         }
         Ok(())
@@ -145,11 +145,11 @@ mod tests {
 
     #[test]
     fn defaults_and_partial_json() {
-        let s: Settings = serde_json::from_str(r#"{"notify_sms": false}"#).unwrap();
-        assert_eq!(s, Settings { notify_sms: false, ..Settings::default() });
-        assert!(s.validate().is_ok());
-        let s: Settings = serde_json::from_str(r#"{"text_size": "extra_large"}"#).unwrap();
-        assert_eq!(s.text_size, TextSize::ExtraLarge);
+        let settings: Settings = serde_json::from_str(r#"{"notify_sms": false}"#).unwrap();
+        assert_eq!(settings, Settings { notify_sms: false, ..Settings::default() });
+        assert!(settings.validate().is_ok());
+        let settings: Settings = serde_json::from_str(r#"{"text_size": "extra_large"}"#).unwrap();
+        assert_eq!(settings.text_size, TextSize::ExtraLarge);
         assert!(serde_json::from_str::<Settings>(r#"{"text_size": "huge"}"#).is_err());
     }
 
@@ -177,9 +177,9 @@ mod tests {
         let cut = format!("{} x", "é".repeat(159));
         assert_eq!(clean_reply(&cut), clean_reply(&clean_reply(&cut)), "idempotent at the cut");
         // Older settings file: default texts.
-        let s: Settings = serde_json::from_str(r#"{"notify_sms": true}"#).unwrap();
-        assert_eq!(s.quick_replies.len(), 2);
-        let s: Settings = serde_json::from_str(r#"{"quick_replies": []}"#).unwrap();
-        assert!(s.quick_replies.is_empty() && s.validate().is_ok());
+        let settings: Settings = serde_json::from_str(r#"{"notify_sms": true}"#).unwrap();
+        assert_eq!(settings.quick_replies.len(), 2);
+        let settings: Settings = serde_json::from_str(r#"{"quick_replies": []}"#).unwrap();
+        assert!(settings.quick_replies.is_empty() && settings.validate().is_ok());
     }
 }

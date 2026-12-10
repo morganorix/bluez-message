@@ -62,19 +62,19 @@ pub struct Conv {
 impl Conv {
     #[must_use]
     pub fn last_stamp(&self) -> &str {
-        self.msgs.last().map_or("", |m| m.timestamp.as_str())
+        self.msgs.last().map_or("", |message| message.timestamp.as_str())
     }
 
     /// Last call, if any.
     #[must_use]
     pub fn last_call(&self) -> Option<&Msg> {
-        self.msgs.iter().rev().find(|m| m.call.is_some())
+        self.msgs.iter().rev().find(|message| message.call.is_some())
     }
 
     /// Belongs in the SMS list: at least one SMS, or a number able to receive one (not a sure
     /// landline of the `home` country, see [`numbering::is_landline`]).
     #[must_use]
     pub fn textable(&self, home: Option<Id>) -> bool {
-        self.msgs.iter().any(|m| m.call.is_none()) || !numbering::is_landline(&self.number, home)
+        self.msgs.iter().any(|message| message.call.is_none()) || !numbering::is_landline(&self.number, home)
     }
 }

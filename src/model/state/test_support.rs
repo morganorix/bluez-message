@@ -11,14 +11,14 @@ pub(super) fn hit(id: i64, ts: &str, text: &str) -> Hit {
 }
 
 pub(super) fn sms(handle: &str, addr: &str, ts: &str, text: &str, sent: bool) -> Out {
-    let mut s = Sms { handle: handle.into(), timestamp: ts.into(), text: text.into(), ..Default::default() };
+    let mut sms = Sms { handle: handle.into(), timestamp: ts.into(), text: text.into(), ..Default::default() };
     if sent {
-        s.recipient_address = addr.into();
+        sms.recipient_address = addr.into();
     } else {
-        s.address = addr.into();
-        s.sender = "Alice".into();
+        sms.address = addr.into();
+        sms.sender = "Alice".into();
     }
-    Out::Sms { sms: s, folder: if sent { Folder::Sent } else { Folder::Inbox }, new: false }
+    Out::Sms { sms, folder: if sent { Folder::Sent } else { Folder::Inbox }, new: false }
 }
 
 pub(super) fn ind(name: &str, value: u8) -> Out {
@@ -27,7 +27,7 @@ pub(super) fn ind(name: &str, value: u8) -> Out {
 
 pub(super) fn shown(fx: &[Effect]) -> Call {
     match fx {
-        [Effect::Call(c)] => c.clone(),
+        [Effect::Call(call)] => call.clone(),
         _ => panic!("vue d'appel attendue : {fx:?}"),
     }
 }

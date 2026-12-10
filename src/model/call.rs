@@ -43,14 +43,14 @@ impl Indicator {
             Self::Signal => "signal",
             Self::Roam => "roam",
             Self::BattChg => "battchg",
-            Self::Other(s) => s,
+            Self::Other(name) => name,
         }
     }
 }
 
 impl From<&str> for Indicator {
-    fn from(s: &str) -> Self {
-        match s {
+    fn from(name: &str) -> Self {
+        match name {
             "service" => Self::Service,
             "call" => Self::Call,
             "callsetup" => Self::CallSetup,
@@ -58,21 +58,21 @@ impl From<&str> for Indicator {
             "signal" => Self::Signal,
             "roam" => Self::Roam,
             "battchg" => Self::BattChg,
-            _ => Self::Other(s.to_owned()),
+            _ => Self::Other(name.to_owned()),
         }
     }
 }
 
 impl From<String> for Indicator {
-    fn from(s: String) -> Self {
-        Self::from(s.as_str())
+    fn from(name: String) -> Self {
+        Self::from(name.as_str())
     }
 }
 
 impl From<Indicator> for String {
     fn from(i: Indicator) -> Self {
         match i {
-            Indicator::Other(s) => s,
+            Indicator::Other(name) => name,
             i => i.as_str().to_owned(),
         }
     }
@@ -84,10 +84,10 @@ mod tests {
 
     #[test]
     fn indicator_names_round_trip() {
-        for n in ["service", "call", "callsetup", "callheld", "signal", "roam", "battchg", "call_setup"] {
-            let i = Indicator::from(n);
-            assert_eq!(i.as_str(), n);
-            assert_eq!(serde_json::to_string(&i).unwrap(), format!("\"{n}\""));
+        for name in ["service", "call", "callsetup", "callheld", "signal", "roam", "battchg", "call_setup"] {
+            let i = Indicator::from(name);
+            assert_eq!(i.as_str(), name);
+            assert_eq!(serde_json::to_string(&i).unwrap(), format!("\"{name}\""));
         }
         assert_eq!(Indicator::from("callheld"), Indicator::CallHeld);
         let ev: HfEvent = serde_json::from_str(r#"{"type":"indicator","name":"call","value":1}"#).unwrap();

@@ -20,7 +20,7 @@ const PREFIX: &str = "Attachment:";
 #[must_use]
 pub fn parse(text: &str) -> Option<(Kind, u32)> {
     let mut words = text.trim().strip_prefix(PREFIX)?.split_whitespace();
-    let n = words.next()?.parse::<u32>().ok().filter(|n| *n > 0)?;
+    let count = words.next()?.parse::<u32>().ok().filter(|count| *count > 0)?;
     let word = words.next()?;
     if words.next().is_some() {
         return None;
@@ -30,19 +30,19 @@ pub fn parse(text: &str) -> Option<(Kind, u32)> {
         "video" | "videos" => Kind::Video,
         _ => Kind::Other,
     };
-    Some((kind, n))
+    Some((kind, count))
 }
 
 /// Label of `n` attachments of nature `kind`, in the interface language: "📷 Photo", "📷 2 photos".
 #[must_use]
-pub fn label(kind: Kind, n: u32) -> String {
-    let (emoji, text) = match (kind, n) {
+pub fn label(kind: Kind, count: u32) -> String {
+    let (emoji, text) = match (kind, count) {
         (Kind::Photo, 1) => ("📷", t!("Photo").to_owned()),
-        (Kind::Photo, _) => ("📷", t!("{0} photos", n)),
+        (Kind::Photo, _) => ("📷", t!("{0} photos", count)),
         (Kind::Video, 1) => ("🎥", t!("Video").to_owned()),
-        (Kind::Video, _) => ("🎥", t!("{0} videos", n)),
+        (Kind::Video, _) => ("🎥", t!("{0} videos", count)),
         (Kind::Other, 1) => ("📎", t!("Attachment").to_owned()),
-        (Kind::Other, _) => ("📎", t!("{0} attachments", n)),
+        (Kind::Other, _) => ("📎", t!("{0} attachments", count)),
     };
     format!("{emoji} {text}")
 }
@@ -50,7 +50,7 @@ pub fn label(kind: Kind, n: u32) -> String {
 /// Label of `text` if it is an attachment placeholder ([`parse`]).
 #[must_use]
 pub fn shown(text: &str) -> Option<String> {
-    parse(text).map(|(k, n)| label(k, n))
+    parse(text).map(|(kind, count)| label(kind, count))
 }
 
 #[cfg(test)]
@@ -73,8 +73,8 @@ mod tests {
 
     #[test]
     fn rejects_the_rest() {
-        for t in ["", "Attachment", "Attachment:", "Attachment: photo", "Attachment: 0 Photo", "Voir Attachment: 1 Photo", "Attachment: 1 Photo et plus", "attachment: 1 Photo"] {
-            assert_eq!(parse(t), None, "{t:?}");
+        for text in ["", "Attachment", "Attachment:", "Attachment: photo", "Attachment: 0 Photo", "Voir Attachment: 1 Photo", "Attachment: 1 Photo et plus", "attachment: 1 Photo"] {
+            assert_eq!(parse(text), None, "{text:?}");
         }
     }
 

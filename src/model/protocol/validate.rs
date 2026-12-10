@@ -33,13 +33,13 @@ pub fn validate_send(to: &str, text: &str) -> Result<()> {
 ///
 /// # Errors
 /// [`Error::InvalidNumber`] if the number does not have that form.
-pub fn dial_number(n: &str) -> Result<String> {
-    let n = crate::model::phone::strip_separators(n);
-    let body = n.strip_prefix('+').unwrap_or(&n);
-    if (2..=30).contains(&body.len()) && body.bytes().all(|b| b.is_ascii_digit()) {
-        Ok(n)
+pub fn dial_number(number: &str) -> Result<String> {
+    let number = crate::model::phone::strip_separators(number);
+    let body = number.strip_prefix('+').unwrap_or(&number);
+    if (2..=30).contains(&body.len()) && body.bytes().all(|byte| byte.is_ascii_digit()) {
+        Ok(number)
     } else {
-        Err(Error::InvalidNumber(n))
+        Err(Error::InvalidNumber(number))
     }
 }
 
@@ -55,8 +55,8 @@ fn validate_read(key: &str, until: &str) -> Result<()> {
 }
 
 fn validate_search(query: &str, before: Option<&Cursor>) -> Result<()> {
-    let n = crate::model::phone::clean(query, false).trim().chars().count();
-    if !(1..=MAX_QUERY).contains(&n) || before.is_some_and(|c| !c.is_valid()) {
+    let count = crate::model::phone::clean(query, false).trim().chars().count();
+    if !(1..=MAX_QUERY).contains(&count) || before.is_some_and(|cursor| !cursor.is_valid()) {
         return Err(Error::Invalid(Field::Search));
     }
     Ok(())
@@ -120,8 +120,8 @@ mod tests {
 
     #[test]
     fn rejects_bad_dial_and_read() {
-        for n in ["", "+", "1", "06;ATH", "0612\r\nAT", "abc", "*#06#", "**21*12345#", "#31#0612"] {
-            assert!(parse_cmd(&format!(r#"{{"cmd":"dial","number":"{n}"}}"#)).is_err(), "{n}");
+        for number in ["", "+", "1", "06;ATH", "0612\r\nAT", "abc", "*#06#", "**21*12345#", "#31#0612"] {
+            assert!(parse_cmd(&format!(r#"{{"cmd":"dial","number":"{number}"}}"#)).is_err(), "{number}");
         }
         assert!(parse_cmd(r#"{"cmd":"mark_read","key":"","until":"x"}"#).is_err());
         assert!(parse_cmd(r#"{"cmd":"mark_read","key":"k","until":"2026'; --"}"#).is_err());
@@ -154,8 +154,8 @@ mod tests {
         assert_eq!(parse_cmd(r#"{"cmd":"pair","addr":"00:11:22:33:44:55"}"#).ok(), Some(Cmd::Pair { addr: addr.clone() }));
         assert_eq!(parse_cmd(r#"{"cmd":"forget","addr":"00:11:22:33:44:55"}"#).ok(), Some(Cmd::Forget { addr: addr.clone() }));
         assert_eq!(parse_cmd(r#"{"cmd":"connect","addr":"00:11:22:33:44:55"}"#).ok(), Some(Cmd::Connect { addr }));
-        for a in ["", "00:11:22:33:44", "00:11:22:33:44:GG", "../../x", "00:11:22:33:44:55:66"] {
-            assert!(parse_cmd(&format!(r#"{{"cmd":"pair","addr":"{a}"}}"#)).is_err(), "{a}");
+        for text in ["", "00:11:22:33:44", "00:11:22:33:44:GG", "../../x", "00:11:22:33:44:55:66"] {
+            assert!(parse_cmd(&format!(r#"{{"cmd":"pair","addr":"{text}"}}"#)).is_err(), "{text}");
         }
         assert!(parse_cmd(r#"{"cmd":"powered"}"#).is_err());
     }
@@ -165,11 +165,11 @@ mod tests {
         assert_eq!(parse_cmd(r#"{"cmd":"export"}"#).ok(), Some(Cmd::Export { key: None }));
         assert_eq!(parse_cmd(r#"{"cmd":"export","key":"612345678"}"#).ok(), Some(Cmd::Export { key: Some("612345678".into()) }));
         let long = "1".repeat(65);
-        for k in ["", "a\nb", long.as_str()] {
-            assert!(parse_cmd(&format!(r#"{{"cmd":"export","key":"{k}"}}"#)).is_err(), "{k:?}");
+        for key in ["", "a\nb", long.as_str()] {
+            assert!(parse_cmd(&format!(r#"{{"cmd":"export","key":"{key}"}}"#)).is_err(), "{key:?}");
         }
         // The folder is chosen by the daemon: an extra field is not a path.
-        assert!(parse_cmd(r#"{"cmd":"export","path":"/etc/x"}"#).is_ok_and(|c| c == Cmd::Export { key: None }));
+        assert!(parse_cmd(r#"{"cmd":"export","path":"/etc/x"}"#).is_ok_and(|cursor| cursor == Cmd::Export { key: None }));
         let out = serde_json::to_string(&Out::Exported { path: "/tmp/x.json".into() }).unwrap();
         assert_eq!(serde_json::from_str::<Out>(&out).unwrap(), Out::Exported { path: "/tmp/x.json".into() });
         let out = serde_json::to_string(&Out::ExportFailed { msg: "x".into() }).unwrap();
@@ -178,13 +178,13 @@ mod tests {
 
     #[test]
     fn search_and_older_validated() {
-        let s = parse_cmd(r#"{"cmd":"search","query":"Éte"}"#).ok();
-        assert_eq!(s, Some(Cmd::Search { query: "Éte".into(), before: None }));
+        let search = parse_cmd(r#"{"cmd":"search","query":"Éte"}"#).ok();
+        assert_eq!(search, Some(Cmd::Search { query: "Éte".into(), before: None }));
         let page = r#"{"cmd":"search","query":"ok","before":{"ts":"20261015T120000","id":7}}"#;
         assert!(matches!(parse_cmd(page), Ok(Cmd::Search { before: Some(Cursor { id: 7, .. }), .. })));
         let long = "é".repeat(MAX_QUERY + 1);
-        for q in ["", "   ", "\u{200B}\u{202E}", long.as_str()] {
-            assert!(parse_cmd(&format!(r#"{{"cmd":"search","query":"{q}"}}"#)).is_err(), "{q:?}");
+        for query in ["", "   ", "\u{200B}\u{202E}", long.as_str()] {
+            assert!(parse_cmd(&format!(r#"{{"cmd":"search","query":"{query}"}}"#)).is_err(), "{query:?}");
         }
         assert!(parse_cmd(&format!(r#"{{"cmd":"search","query":"{}"}}"#, "é".repeat(MAX_QUERY))).is_ok());
         assert!(parse_cmd(r#"{"cmd":"search","query":"ok","before":{"ts":"x","id":1}}"#).is_err());

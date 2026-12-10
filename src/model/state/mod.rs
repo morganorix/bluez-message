@@ -105,7 +105,7 @@ impl State {
     /// Country numbers are read with, as published by the daemon.
     #[must_use]
     pub fn home(&self) -> Option<Id> {
-        self.settings.as_ref().and_then(|p| p.home)
+        self.settings.as_ref().and_then(|preferences| preferences.home)
     }
 
     /// Grouping key of `number` (see [`numbering::key`]).
@@ -114,18 +114,18 @@ impl State {
         numbering::key(number, self.home())
     }
 
-    pub fn apply(&mut self, o: Out) -> Vec<Effect> {
+    pub fn apply(&mut self, event: Out) -> Vec<Effect> {
         self.rev = Rev::next();
-        match o {
+        match event {
             Out::Sms { sms, folder, new } => self.on_sms(sms, folder.is_sent(), new),
             Out::Sent { to, text, ok: true, timestamp, .. } => {
                 self.take_unsent(&to, &text, true);
                 // Already came back through the `sent` folder (phone clock): no duplicate.
-                let echo = self.conv(&self.key(&to)).is_some_and(|c| {
-                    let t = timestamp::secs(&timestamp);
-                    c.msgs.iter().any(|m| {
-                        m.outgoing && !m.local && m.call.is_none() && m.text == text
-                            && timestamp::secs(&m.timestamp).zip(t).is_some_and(|(a, b)| (a - b).abs() <= SENT_ECHO_SECS)
+                let echo = self.conv(&self.key(&to)).is_some_and(|conversation| {
+                    let sent_at = timestamp::secs(&timestamp);
+                    conversation.msgs.iter().any(|message| {
+                        message.outgoing && !message.local && message.call.is_none() && message.text == text
+                            && timestamp::secs(&message.timestamp).zip(sent_at).is_some_and(|(stored_at, echoed_at)| (stored_at - echoed_at).abs() <= SENT_ECHO_SECS)
                     })
                 });
                 if !echo {
@@ -140,24 +140,24 @@ impl State {
             }
             Out::Contacts { names } => {
                 self.names = names.iter().map(|(num, name)| (self.key(num), name.clone())).collect();
-                self.book = names.into_iter().map(|(num, name)| (fold(&name), name, num)).map(|(f, name, num)| (name, num, f)).collect();
-                self.book.sort_by(|a, b| a.2.cmp(&b.2));
-                for c in &mut self.convs {
-                    if let Some(n) = self.names.get(&c.key) {
-                        c.name = n.clone();
+                self.book = names.into_iter().map(|(num, name)| (fold(&name), name, num)).map(|(folded, name, num)| (name, num, folded)).collect();
+                self.book.sort_by(|first, second| first.2.cmp(&second.2));
+                for conversation in &mut self.convs {
+                    if let Some(name) = self.names.get(&conversation.key) {
+                        conversation.name = name.clone();
                     }
                 }
-                self.call.name = self.call.number.as_deref().and_then(|n| self.name_of(n));
+                self.call.name = self.call.number.as_deref().and_then(|number| self.name_of(number));
                 vec![]
             }
             Out::Muted { on } => self.set_muted(on),
             Out::Read { key, until } => {
-                let r = self.reads.entry(key.clone()).or_default();
-                if until > *r {
-                    *r = until;
+                let read_until = self.reads.entry(key.clone()).or_default();
+                if until > *read_until {
+                    *read_until = until;
                 }
-                if let Some(c) = self.convs.iter_mut().find(|c| c.key == key) {
-                    c.unread = unread_count(c, self.reads.get(&key));
+                if let Some(conversation) = self.convs.iter_mut().find(|conversation| conversation.key == key) {
+                    conversation.unread = unread_count(conversation, self.reads.get(&key));
                 }
                 vec![]
             }
@@ -171,7 +171,7 @@ impl State {
                 let unsent = Effect::Unsent {
                     to: self.name_of(&to).unwrap_or_else(|| to.clone()),
                     error: error.unwrap_or_else(|| t!("unknown error").to_owned()),
-                    reply: Some(crate::model::phone::strip_separators(&to)).filter(|n| crate::model::bmessage::validate_number(n).is_ok()),
+                    reply: Some(crate::model::phone::strip_separators(&to)).filter(|number| crate::model::bmessage::validate_number(number).is_ok()),
                 };
                 self.push(&to, "", Msg { text, timestamp, outgoing: true, local: true, delivery: Delivery::Failed, ..Msg::default() }, false);
                 vec![unsent]
@@ -195,10 +195,10 @@ impl State {
             Out::Status { up: true, .. } if self.link_error => {
                 self.error = None;
                 self.link_error = false;
-                self.apply(o)
+                self.apply(event)
             }
             Out::Battery { percent } => {
-                self.battery = percent.filter(|p| *p <= 100);
+                self.battery = percent.filter(|preferences| *preferences <= 100);
                 vec![]
             }
             Out::Status { link: Profile::Map, up } => {
@@ -257,8 +257,8 @@ impl State {
             }
             Out::Paired { addr, ok, error } => {
                 self.pairing.confirm = None;
-                let r = if ok { Ok(()) } else { Err(error.unwrap_or_default()) };
-                self.pairing.paired = Some((addr, r));
+                let outcome = if ok { Ok(()) } else { Err(error.unwrap_or_default()) };
+                self.pairing.paired = Some((addr, outcome));
                 vec![]
             }
             Out::Hits { query, items, next } => {

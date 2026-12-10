@@ -29,18 +29,18 @@ pub fn code(id: Id) -> String {
 pub fn countries() -> &'static [(Id, String)] {
     static ALL: OnceLock<Vec<(Id, String)>> = OnceLock::new();
     ALL.get_or_init(|| {
-        let mut v: Vec<(Id, String)> =
-            DATABASE.iter().filter_map(|m| Some((Id::from_str(m.id()).ok()?, format!("{} · +{}", m.id(), m.country_code())))).collect();
-        v.sort_by(|a, b| a.0.as_ref().cmp(b.0.as_ref()));
-        v.dedup_by_key(|c| c.0);
-        v
+        let mut list: Vec<(Id, String)> =
+            DATABASE.iter().filter_map(|metadata| Some((Id::from_str(metadata.id()).ok()?, format!("{} · +{}", metadata.id(), metadata.country_code())))).collect();
+        list.sort_by(|first, second| first.0.as_ref().cmp(second.0.as_ref()));
+        list.dedup_by_key(|country| country.0);
+        list
     })
 }
 
 /// Label of a country (`FR · +33`).
 #[must_use]
 pub fn label(id: Id) -> &'static str {
-    countries().iter().find(|c| c.0 == id).map_or("", |c| c.1.as_str())
+    countries().iter().find(|country| country.0 == id).map_or("", |country| country.1.as_str())
 }
 
 /// Home country: `pref` (setting), else the one of the interface language `lang` when it differs
@@ -48,8 +48,8 @@ pub fn label(id: Id) -> &'static str {
 /// (`fr_BE.UTF-8` → `be`), else its language (`fr` → `fr`).
 #[must_use]
 pub fn home(pref: Option<&str>, lang: Option<&str>, sys: Option<&str>) -> Option<Id> {
-    if let Some(p) = pref {
-        return parse_code(p);
+    if let Some(preferred) = pref {
+        return parse_code(preferred);
     }
     resolve(sys, lang)
 }
@@ -59,7 +59,7 @@ fn resolve(sys: Option<&str>, lang: Option<&str>) -> Option<Id> {
     let local = sys.and_then(from_locale);
     match lang {
         // Language that is not a country code (`en`): the system's territory still applies.
-        Some(l) if !sys.and_then(language).is_some_and(|s| s.eq_ignore_ascii_case(l)) => from_locale(l).or(local),
+        Some(locale) if !sys.and_then(language).is_some_and(|system| system.eq_ignore_ascii_case(locale)) => from_locale(locale).or(local),
         _ => local,
     }
 }
@@ -92,18 +92,18 @@ type Cache = Mutex<HashMap<(String, Option<Id>), Facts>>;
 fn facts(number: &str, home: Option<Id>) -> Facts {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
-    let k = (number.to_owned(), home);
-    if let Some(f) = cache.lock().ok().and_then(|c| c.get(&k).cloned()) {
-        return f;
+    let cache_key = (number.to_owned(), home);
+    if let Some(facts) = cache.lock().ok().and_then(|cache| cache.get(&cache_key).cloned()) {
+        return facts;
     }
-    let f = analyse(number, home);
-    if let Ok(mut c) = cache.lock() {
-        if c.len() >= CACHE_MAX {
-            c.clear();
+    let facts = analyse(number, home);
+    if let Ok(mut cache) = cache.lock() {
+        if cache.len() >= CACHE_MAX {
+            cache.clear();
         }
-        c.insert(k, f.clone());
+        cache.insert(cache_key, facts.clone());
     }
-    f
+    facts
 }
 
 fn analyse(number: &str, home: Option<Id>) -> Facts {
@@ -112,21 +112,21 @@ fn analyse(number: &str, home: Option<Id>) -> Facts {
     match parsed {
         // Country unknown: national numbers unreadable, so every key stays on the fallback to keep
         // `06…` and `+33 6…` together.
-        Some(n) => Facts {
-            key: if home.is_some() { n.format().mode(Mode::E164).to_string() } else { fallback_key(number) },
-            landline: n.number_type(&DATABASE) == Type::FixedLine,
+        Some(parsed) => Facts {
+            key: if home.is_some() { parsed.format().mode(Mode::E164).to_string() } else { fallback_key(number) },
+            landline: parsed.number_type(&DATABASE) == Type::FixedLine,
         },
         None => Facts { key: fallback_key(number), landline: false },
     }
 }
 
 /// Key of a number the metadata cannot validate: last 9 digits, else the text as is.
-fn fallback_key(n: &str) -> String {
-    let digits: String = n.chars().filter(char::is_ascii_digit).collect();
+fn fallback_key(number: &str) -> String {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
     if let Some(last) = digits.len().checked_sub(9).and_then(|from| digits.get(from..)) {
         last.to_owned()
     } else if digits.is_empty() {
-        n.trim().to_owned()
+        number.trim().to_owned()
     } else {
         digits
     }
@@ -197,7 +197,7 @@ mod tests {
     fn country_list() {
         let all = countries();
         assert!(all.len() > 200);
-        assert!(all.windows(2).all(|w| w[0].0.as_ref() < w[1].0.as_ref()), "sorted, no duplicate");
+        assert!(all.windows(2).all(|pair| pair[0].0.as_ref() < pair[1].0.as_ref()), "sorted, no duplicate");
         assert_eq!(label(Id::FR), "FR · +33");
         assert_eq!(parse_code("be"), Some(Id::BE));
         assert_eq!(parse_code("001"), None);

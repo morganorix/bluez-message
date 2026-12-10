@@ -47,9 +47,9 @@ pub struct Call {
 
 /// Number as shown: "Hidden number" when absent or empty.
 #[must_use]
-pub fn shown_number(n: Option<&str>) -> &str {
-    match n {
-        Some(n) if !n.is_empty() => n,
+pub fn shown_number(number: Option<&str>) -> &str {
+    match number {
+        Some(number) if !number.is_empty() => number,
         _ => t!("Hidden number"),
     }
 }
@@ -58,17 +58,17 @@ impl Call {
     /// Number able to receive an SMS (separators removed, valid, not a landline): replies to a declined call.
     #[must_use]
     pub fn sms_number(&self, home: Option<Id>) -> Option<String> {
-        let n = crate::model::phone::strip_separators(self.number.as_deref()?);
-        crate::model::bmessage::validate_number(&n).ok()?;
-        (!numbering::is_landline(&n, home)).then_some(n)
+        let number = crate::model::phone::strip_separators(self.number.as_deref()?);
+        crate::model::bmessage::validate_number(&number).ok()?;
+        (!numbering::is_landline(&number, home)).then_some(number)
     }
 
     /// Name from the phonebook and number joined by `sep`, otherwise the number alone (or "Hidden number").
     #[must_use]
     pub fn caller(&self, sep: &str) -> String {
         match (self.name.as_deref(), self.number.as_deref()) {
-            (Some(name), Some(n)) if !n.is_empty() => format!("{name}{sep}{n}"),
-            (_, n) => shown_number(n).to_owned(),
+            (Some(name), Some(number)) if !number.is_empty() => format!("{name}{sep}{number}"),
+            (_, number) => shown_number(number).to_owned(),
         }
     }
 
@@ -105,54 +105,54 @@ impl State {
 
     pub(super) fn on_call(&mut self, ev: HfEvent) -> Vec<Effect> {
         let home = self.home();
-        let c = &mut self.call;
+        let call = &mut self.call;
         match ev {
             HfEvent::SlcReady => {
                 self.slc = true;
                 vec![]
             }
-            HfEvent::IncomingCall | HfEvent::Ring if c.is_idle() => {
-                c.phase = Phase::Incoming;
-                c.started = timestamp::now();
+            HfEvent::IncomingCall | HfEvent::Ring if call.is_idle() => {
+                call.phase = Phase::Incoming;
+                call.started = timestamp::now();
                 vec![]
             }
             HfEvent::Clip { number } => {
-                c.name = self.names.get(&numbering::key(&number, home)).cloned();
-                c.number = Some(number);
-                if c.is_idle() {
-                    c.phase = Phase::Incoming;
-                    c.started = timestamp::now();
+                call.name = self.names.get(&numbering::key(&number, home)).cloned();
+                call.number = Some(number);
+                if call.is_idle() {
+                    call.phase = Phase::Incoming;
+                    call.started = timestamp::now();
                 }
                 vec![]
             }
             HfEvent::Lines { hold, held, waiting } => {
-                (c.hold, c.held, c.waiting) = (hold, held, waiting);
+                (call.hold, call.held, call.waiting) = (hold, held, waiting);
                 vec![]
             }
             HfEvent::Indicator { name: Indicator::Call, value } => {
-                c.call = value == 1;
-                if c.call {
-                    if c.phase != Phase::Active {
-                        if c.started.is_empty() {
-                            c.started = timestamp::now();
+                call.call = value == 1;
+                if call.call {
+                    if call.phase != Phase::Active {
+                        if call.started.is_empty() {
+                            call.started = timestamp::now();
                         }
-                        c.phase = Phase::Active;
-                        c.since = Some(Instant::now());
+                        call.phase = Phase::Active;
+                        call.since = Some(Instant::now());
                     }
                     return vec![];
                 }
-                if c.setup == 0 { self.end_call() } else { vec![] }
+                if call.setup == 0 { self.end_call() } else { vec![] }
             }
             HfEvent::Indicator { name: Indicator::CallSetup, value } => {
-                c.setup = value;
+                call.setup = value;
                 match value {
-                    0 if !c.call => self.end_call(),
-                    2 | 3 if !c.call => {
-                        if c.is_idle() {
-                            c.started = timestamp::now();
+                    0 if !call.call => self.end_call(),
+                    2 | 3 if !call.call => {
+                        if call.is_idle() {
+                            call.started = timestamp::now();
                         }
-                        c.phase = Phase::Outgoing;
-                        c.dialed = true;
+                        call.phase = Phase::Outgoing;
+                        call.dialed = true;
                         vec![]
                     }
                     _ => vec![],
@@ -163,18 +163,18 @@ impl State {
     }
 
     pub(super) fn end_call(&mut self) -> Vec<Effect> {
-        let c = std::mem::take(&mut self.call);
-        if c.is_idle() {
+        let call = std::mem::take(&mut self.call);
+        if call.is_idle() {
             return vec![];
         }
-        let kind = match (c.dialed, c.since) {
+        let kind = match (call.dialed, call.since) {
             (true, _) => CallKind::Out,
             (false, Some(_)) => CallKind::In,
             (false, None) => CallKind::Missed,
         };
-        let secs = c.since.map_or(0, |t| t.elapsed().as_secs());
-        let started = if c.started.is_empty() { timestamp::now() } else { c.started };
-        vec![Effect::CallEnd(Ended { number: c.number.unwrap_or_default(), timestamp: started, kind, secs })]
+        let secs = call.since.map_or(0, |since| since.elapsed().as_secs());
+        let started = if call.started.is_empty() { timestamp::now() } else { call.started };
+        vec![Effect::CallEnd(Ended { number: call.number.unwrap_or_default(), timestamp: started, kind, secs })]
     }
 }
 
@@ -190,7 +190,7 @@ mod tests {
 
     fn ended(fx: &[Effect]) -> Ended {
         match fx {
-            [Effect::CallEnd(e)] => e.clone(),
+            [Effect::CallEnd(entry)] => entry.clone(),
             _ => panic!("fin d'appel attendue : {fx:?}"),
         }
     }
@@ -203,17 +203,17 @@ mod tests {
         assert_eq!(st.apply(Out::Call(HfEvent::Ring)), []);
         assert_eq!(shown(&st.apply(Out::Call(HfEvent::Clip { number: "+331".into() }))).number.as_deref(), Some("+331"));
         assert_eq!(st.apply(Out::Call(HfEvent::Clip { number: "+331".into() })), []);
-        let v = shown(&st.apply(ind("call", 1)));
-        assert_eq!((v.phase, v.number.as_deref(), v.since.is_some()), (Phase::Active, Some("+331"), true));
+        let view = shown(&st.apply(ind("call", 1)));
+        assert_eq!((view.phase, view.number.as_deref(), view.since.is_some()), (Phase::Active, Some("+331"), true));
         assert_eq!(st.apply(ind("callsetup", 0)), []);
         // Startup during a call: number learned without ringing.
         let mut late = State::default();
         late.apply(ind("call", 1));
         late.apply(ind("callsetup", 0));
-        let v = shown(&late.apply(Out::Call(HfEvent::Clip { number: "+332".into() })));
-        assert_eq!((v.phase, v.number.as_deref()), (Phase::Active, Some("+332")));
-        let e = ended(&st.apply(ind("call", 0)));
-        assert_eq!((e.number.as_str(), e.kind, e.timestamp.len()), ("+331", CallKind::In, 15));
+        let view = shown(&late.apply(Out::Call(HfEvent::Clip { number: "+332".into() })));
+        assert_eq!((view.phase, view.number.as_deref()), (Phase::Active, Some("+332")));
+        let entry = ended(&st.apply(ind("call", 0)));
+        assert_eq!((entry.number.as_str(), entry.kind, entry.timestamp.len()), ("+331", CallKind::In, 15));
         assert_eq!(st.call, Call::default());
     }
 
@@ -231,8 +231,8 @@ mod tests {
         assert_eq!(shown(&st.apply(lines(false, None, Some("+332")))).waiting.as_deref(), Some("+332"));
         // Hold + answer: the second becomes the main call, the first goes on hold.
         st.apply(Out::Call(HfEvent::Clip { number: "+332".into() }));
-        let v = shown(&st.apply(lines(false, Some("+331"), None)));
-        assert_eq!((v.number.as_deref(), v.held.as_deref(), v.waiting), (Some("+332"), Some("+331"), None));
+        let view = shown(&st.apply(lines(false, Some("+331"), None)));
+        assert_eq!((view.number.as_deref(), view.held.as_deref(), view.waiting), (Some("+332"), Some("+331"), None));
         // The second hangs up: only the first remains, on hold.
         st.apply(Out::Call(HfEvent::Clip { number: "+331".into() }));
         assert!(shown(&st.apply(lines(true, None, None))).hold);
@@ -245,8 +245,8 @@ mod tests {
         let mut st = State::default();
         st.apply(Out::Call(HfEvent::IncomingCall));
         st.apply(ind("callsetup", 1));
-        let e = ended(&st.apply(ind("callsetup", 0)));
-        assert_eq!((e.kind, e.secs, e.number.as_str()), (CallKind::Missed, 0, ""));
+        let entry = ended(&st.apply(ind("callsetup", 0)));
+        assert_eq!((entry.kind, entry.secs, entry.number.as_str()), (CallKind::Missed, 0, ""));
         st.apply(Out::Call(HfEvent::IncomingCall));
         assert_eq!(ended(&st.apply(Out::Status { link: Profile::Hfp, up: false })).kind, CallKind::Missed);
         assert_eq!(st.call.phase, Phase::Idle);
@@ -255,8 +255,8 @@ mod tests {
     #[test]
     fn outgoing_call() {
         let mut st = State::default();
-        assert!(matches!(&st.apply(ind("callsetup", 2))[..], [Effect::Call(c)] if c.phase == Phase::Outgoing));
-        assert!(matches!(&st.apply(ind("call", 1))[..], [Effect::Call(c)] if c.phase == Phase::Active && c.since.is_some()));
+        assert!(matches!(&st.apply(ind("callsetup", 2))[..], [Effect::Call(call)] if call.phase == Phase::Outgoing));
+        assert!(matches!(&st.apply(ind("call", 1))[..], [Effect::Call(call)] if call.phase == Phase::Active && call.since.is_some()));
         st.apply(ind("callsetup", 0));
         assert_eq!(ended(&st.apply(ind("call", 0))).kind, CallKind::Out);
     }
@@ -265,9 +265,9 @@ mod tests {
     fn unanswered_outgoing_call_keeps_its_number() {
         let mut st = State::default();
         st.apply(ind("callsetup", 3));
-        assert!(matches!(&st.apply(Out::Call(HfEvent::Clip { number: "+331".into() }))[..], [Effect::Call(c)] if c.phase == Phase::Outgoing));
-        let e = ended(&st.apply(ind("callsetup", 0)));
-        assert_eq!((e.kind, e.secs, e.number.as_str()), (CallKind::Out, 0, "+331"));
+        assert!(matches!(&st.apply(Out::Call(HfEvent::Clip { number: "+331".into() }))[..], [Effect::Call(call)] if call.phase == Phase::Outgoing));
+        let entry = ended(&st.apply(ind("callsetup", 0)));
+        assert_eq!((entry.kind, entry.secs, entry.number.as_str()), (CallKind::Out, 0, "+331"));
     }
 
     #[test]

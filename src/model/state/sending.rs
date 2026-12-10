@@ -21,9 +21,9 @@ impl State {
     /// `true` if some are still pending (animation to keep running).
     pub fn expire_pending(&mut self, all: bool) -> bool {
         let mut left = false;
-        for m in self.convs.iter_mut().flat_map(|c| c.msgs.iter_mut()).filter(|m| m.delivery == Delivery::Pending) {
-            if all || m.asked.is_none_or(|t| t.elapsed() > PENDING_MAX) {
-                m.delivery = Delivery::Failed;
+        for message in self.convs.iter_mut().flat_map(|conversation| conversation.msgs.iter_mut()).filter(|message| message.delivery == Delivery::Pending) {
+            if all || message.asked.is_none_or(|asked_at| asked_at.elapsed() > PENDING_MAX) {
+                message.delivery = Delivery::Failed;
                 self.rev = Rev::next();
             } else {
                 left = true;
@@ -37,14 +37,14 @@ impl State {
     pub(super) fn take_unsent(&mut self, to: &str, text: &str, pending: bool) -> bool {
         let key = self.key(to);
         let mut was_pending = false;
-        if let Some(c) = self.convs.iter_mut().find(|c| c.key == key) {
-            let find = |d: Delivery| c.msgs.iter().position(|m| m.delivery == d && m.text == text);
+        if let Some(conversation) = self.convs.iter_mut().find(|conversation| conversation.key == key) {
+            let find = |delivery: Delivery| conversation.msgs.iter().position(|message| message.delivery == delivery && message.text == text);
             let i = if pending { find(Delivery::Pending).inspect(|_| was_pending = true).or_else(|| find(Delivery::Failed)) } else { find(Delivery::Failed) };
             if let Some(i) = i {
-                c.msgs.remove(i);
+                conversation.msgs.remove(i);
             }
         }
-        self.convs.retain(|c| !c.msgs.is_empty());
+        self.convs.retain(|conversation| !conversation.msgs.is_empty());
         was_pending
     }
 }
@@ -77,7 +77,7 @@ mod tests {
         st.pending("0712345601", "a");
         assert_eq!(st.convs[0].msgs[0].delivery, Delivery::Pending, "immediate bubble");
         st.apply(sent("a", true, "20261015T100000"));
-        assert_eq!(st.convs[0].msgs.iter().map(|m| m.delivery).collect::<Vec<_>>(), [Delivery::Done]);
+        assert_eq!(st.convs[0].msgs.iter().map(|message| message.delivery).collect::<Vec<_>>(), [Delivery::Done]);
         st.pending("0712345601", "b");
         st.apply(sent("b", false, "20261015T100100"));
         let failed = st.convs[0].msgs.last().unwrap().clone();
@@ -85,7 +85,7 @@ mod tests {
         st.pending("0712345601", "b");
         assert_eq!(st.convs[0].msgs.len(), 2, "the resend replaces the failed bubble");
         st.apply(sent("b", true, "20261015T100200"));
-        assert!(st.convs[0].msgs.iter().all(|m| m.delivery == Delivery::Done));
+        assert!(st.convs[0].msgs.iter().all(|message| message.delivery == Delivery::Done));
         assert_eq!(st.convs[0].msgs.len(), 2);
     }
 
@@ -116,7 +116,7 @@ mod tests {
         st.pending("+331", "ok");
         st.pending("+331", "ok");
         assert!(!st.expire_pending(true));
-        assert_eq!(st.convs[0].msgs.iter().filter(|m| m.delivery == Delivery::Failed).count(), 3);
+        assert_eq!(st.convs[0].msgs.iter().filter(|message| message.delivery == Delivery::Failed).count(), 3);
     }
 
     #[test]

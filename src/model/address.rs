@@ -38,25 +38,25 @@ impl BtAddr {
 impl FromStr for BtAddr {
     type Err = Error;
 
-    fn from_str(a: &str) -> Result<Self, Error> {
-        let ok = a.len() == 17
-            && a.split(':').count() == 6
-            && a.split(':').all(|o| o.len() == 2 && o.bytes().all(|b| b.is_ascii_hexdigit()));
-        if ok { Ok(Self(a.to_ascii_uppercase())) } else { Err(Error::InvalidAddress(a.to_owned())) }
+    fn from_str(text: &str) -> Result<Self, Error> {
+        let ok = text.len() == 17
+            && text.split(':').count() == 6
+            && text.split(':').all(|octet| octet.len() == 2 && octet.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        if ok { Ok(Self(text.to_ascii_uppercase())) } else { Err(Error::InvalidAddress(text.to_owned())) }
     }
 }
 
 impl TryFrom<String> for BtAddr {
     type Error = Error;
 
-    fn try_from(s: String) -> Result<Self, Error> {
-        s.parse()
+    fn try_from(text: String) -> Result<Self, Error> {
+        text.parse()
     }
 }
 
 impl From<BtAddr> for String {
-    fn from(a: BtAddr) -> Self {
-        a.0
+    fn from(address: BtAddr) -> Self {
+        address.0
     }
 }
 
@@ -86,16 +86,16 @@ mod tests {
 
     #[test]
     fn normalized() {
-        let a: BtAddr = "aa:bb:cc:dd:00:7f".parse().unwrap();
-        assert_eq!(a.as_str(), "AA:BB:CC:DD:00:7F");
-        assert_eq!(a.node(), "dev_AA_BB_CC_DD_00_7F");
-        assert_eq!(a.path(), "/org/bluez/hci0/dev_AA_BB_CC_DD_00_7F");
+        let address: BtAddr = "aa:bb:cc:dd:00:7f".parse().unwrap();
+        assert_eq!(address.as_str(), "AA:BB:CC:DD:00:7F");
+        assert_eq!(address.node(), "dev_AA_BB_CC_DD_00_7F");
+        assert_eq!(address.path(), "/org/bluez/hci0/dev_AA_BB_CC_DD_00_7F");
     }
 
     #[test]
     fn serde_round_trip() {
-        let a: BtAddr = serde_json::from_str(r#""aa:bb:cc:dd:00:70""#).unwrap();
-        assert_eq!(serde_json::to_string(&a).unwrap(), r#""AA:BB:CC:DD:00:70""#);
+        let address: BtAddr = serde_json::from_str(r#""aa:bb:cc:dd:00:70""#).unwrap();
+        assert_eq!(serde_json::to_string(&address).unwrap(), r#""AA:BB:CC:DD:00:70""#);
         assert!(serde_json::from_str::<BtAddr>(r#""nope""#).is_err());
     }
 }

@@ -34,7 +34,7 @@ const QUOTE_MAX: usize = 200;
 /// Sending text of reaction `emoji` to `text`.
 #[must_use]
 pub fn format(emoji: &str, text: &str) -> Option<String> {
-    let verb = *KINDS.iter().find(|(e, _)| *e == emoji)?.1.get(1)?;
+    let verb = *KINDS.iter().find(|(candidate, _)| *candidate == emoji)?.1.get(1)?;
     let mut quote: String = text.chars().take(QUOTE_MAX).collect();
     if quote.len() < text.len() {
         quote.push('…');
@@ -46,15 +46,15 @@ pub fn format(emoji: &str, text: &str) -> Option<String> {
 #[must_use]
 pub fn parse(text: &str) -> Option<(&'static str, &str, bool)> {
     let text = text.trim();
-    let (emoji, rest) = KINDS.iter().find_map(|(e, verbs)| {
-        verbs.iter().find_map(|v| text.strip_prefix(v).and_then(|r| r.strip_prefix([' ', '\u{a0}'])).map(|r| (*e, r)))
+    let (emoji, rest) = KINDS.iter().find_map(|(candidate, verbs)| {
+        verbs.iter().find_map(|verb| text.strip_prefix(verb).and_then(|reaction| reaction.strip_prefix([' ', '\u{a0}'])).map(|reaction| (*candidate, reaction)))
     })?;
     let quote = [('«', '»'), ('“', '”'), ('"', '"')]
         .iter()
-        .find_map(|(o, c)| rest.strip_prefix(*o).and_then(|r| r.strip_suffix(*c)))?
+        .find_map(|(open, close)| rest.strip_prefix(*open).and_then(|reaction| reaction.strip_suffix(*close)))?
         .trim_matches([' ', '\u{a0}', '\u{202f}']);
     let (quote, cut) = match quote.strip_suffix('…') {
-        Some(q) => (q.trim_end(), true),
+        Some(quoted) => (quoted.trim_end(), true),
         None => (quote, false),
     };
     (!quote.is_empty()).then_some((emoji, quote, cut))
@@ -81,23 +81,23 @@ pub struct Fold {
 /// reaction from the same author replaces the previous one.
 #[must_use]
 pub fn fold(msgs: &[Msg]) -> Fold {
-    let mut f = Fold { badges: vec![vec![]; msgs.len()], folded: vec![false; msgs.len()] };
-    for (i, m) in msgs.iter().enumerate() {
-        if m.call.is_some() || m.delivery == Delivery::Failed {
+    let mut folding = Fold { badges: vec![vec![]; msgs.len()], folded: vec![false; msgs.len()] };
+    for (i, message) in msgs.iter().enumerate() {
+        if message.call.is_some() || message.delivery == Delivery::Failed {
             continue;
         }
-        let Some((emoji, quote, cut)) = parse(&m.text) else { continue };
-        let target = msgs.iter().take(i).rposition(|t| {
-            t.call.is_none() && parse(&t.text).is_none() && if cut { t.text.starts_with(quote) } else { t.text.trim() == quote }
+        let Some((emoji, quote, cut)) = parse(&message.text) else { continue };
+        let target = msgs.iter().take(i).rposition(|target| {
+            target.call.is_none() && parse(&target.text).is_none() && if cut { target.text.starts_with(quote) } else { target.text.trim() == quote }
         });
-        let Some(t) = target else { continue };
+        let Some(target) = target else { continue };
         // Always found: `folded` and `badges` have one entry per message, `i` and `t` index `msgs`.
-        let (Some(folded), Some(b)) = (f.folded.get_mut(i), f.badges.get_mut(t)) else { continue };
+        let (Some(folded), Some(badges)) = (folding.folded.get_mut(i), folding.badges.get_mut(target)) else { continue };
         *folded = true;
-        b.retain(|x| x.mine != m.outgoing);
-        b.push(Badge { emoji, mine: m.outgoing, pending: m.delivery == Delivery::Pending });
+        badges.retain(|x| x.mine != message.outgoing);
+        badges.push(Badge { emoji, mine: message.outgoing, pending: message.delivery == Delivery::Pending });
     }
-    f
+    folding
 }
 
 #[cfg(test)]
@@ -121,9 +121,9 @@ mod tests {
     #[test]
     fn format_round_trips() {
         let long = "x".repeat(250);
-        let t = format("❓", &long).unwrap();
-        let (e, q, cut) = parse(&t).unwrap();
-        assert_eq!((e, q.len(), cut), ("❓", 200, true));
+        let formatted = format("❓", &long).unwrap();
+        let (emoji, quoted, cut) = parse(&formatted).unwrap();
+        assert_eq!((emoji, quoted.len(), cut), ("❓", 200, true));
         assert_eq!(format("❤", "Coucou").as_deref(), Some("Loved “Coucou”"));
         assert_eq!(format("🙂", "a"), None);
     }
@@ -137,20 +137,20 @@ mod tests {
             msg("Loved “Coucou toucou”", false),
             msg("A aimé « inconnu »", false),
         ];
-        let f = fold(&msgs);
-        assert_eq!(f.folded, [false, true, true, true, false]);
+        let folding = fold(&msgs);
+        assert_eq!(folding.folded, [false, true, true, true, false]);
         assert_eq!(
-            f.badges[0],
+            folding.badges[0],
             [Badge { emoji: "❤", mine: true, pending: false }, Badge { emoji: "❤", mine: false, pending: false }]
         );
     }
 
     #[test]
     fn failed_reaction_stays_a_bubble() {
-        let mut r = msg("A aimé « a »", true);
-        r.delivery = Delivery::Failed;
-        let f = fold(&[msg("a", false), r]);
-        assert_eq!(f.folded, [false, false]);
-        assert!(f.badges[0].is_empty());
+        let mut reaction = msg("A aimé « a »", true);
+        reaction.delivery = Delivery::Failed;
+        let folding = fold(&[msg("a", false), reaction]);
+        assert_eq!(folding.folded, [false, false]);
+        assert!(folding.badges[0].is_empty());
     }
 }

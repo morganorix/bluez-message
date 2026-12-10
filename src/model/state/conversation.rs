@@ -12,35 +12,35 @@ use super::{Rev, State};
 impl State {
     /// Contacts matching `q` (name, number), at most `max`, kept by `keep(number, conversation)`.
     #[must_use]
-    pub fn search(&self, q: &str, max: usize, keep: impl Fn(&str, Option<&Conv>) -> bool) -> Vec<(&str, &str)> {
-        if q.trim().is_empty() {
+    pub fn search(&self, query: &str, max: usize, keep: impl Fn(&str, Option<&Conv>) -> bool) -> Vec<(&str, &str)> {
+        if query.trim().is_empty() {
             return vec![];
         }
-        let q = Query::new(q);
+        let query = Query::new(query);
         self.book
             .iter()
-            .filter(|(_, num, folded)| q.hits(folded, num) && keep(num, self.conv(&self.key(num))))
+            .filter(|(_, num, folded)| query.hits(folded, num) && keep(num, self.conv(&self.key(num))))
             .take(max)
-            .map(|(a, b, _)| (a.as_str(), b.as_str()))
+            .map(|(name, number, _)| (name.as_str(), number.as_str()))
             .collect()
     }
 
     /// Removes an item, or the whole conversation (`None`); an emptied conversation disappears.
     pub fn delete(&mut self, key: &str, item: Option<&Item>) {
         self.rev = Rev::next();
-        if let Some(c) = self.convs.iter_mut().find(|c| c.key == key)
+        if let Some(conversation) = self.convs.iter_mut().find(|conversation| conversation.key == key)
             && let Some(item) = item
         {
-            if let Some(i) = c.msgs.iter().position(|m| m.is(item)) {
-                c.msgs.remove(i);
+            if let Some(i) = conversation.msgs.iter().position(|message| message.is(item)) {
+                conversation.msgs.remove(i);
             }
-            c.unread = unread_count(c, self.reads.get(key));
-            if !c.msgs.is_empty() {
-                self.convs.sort_by(|a, b| b.last_stamp().cmp(a.last_stamp()));
+            conversation.unread = unread_count(conversation, self.reads.get(key));
+            if !conversation.msgs.is_empty() {
+                self.convs.sort_by(|first, second| second.last_stamp().cmp(first.last_stamp()));
                 return;
             }
         }
-        self.convs.retain(|c| c.key != key);
+        self.convs.retain(|conversation| conversation.key != key);
         // As the daemon: its flags go with the whole conversation, not with its last item.
         if item.is_none() {
             self.flags.remove(key);
@@ -55,7 +55,7 @@ impl State {
 
     #[must_use]
     pub fn conv(&self, key: &str) -> Option<&Conv> {
-        self.convs.iter().find(|c| c.key == key)
+        self.convs.iter().find(|conversation| conversation.key == key)
     }
 
     pub(super) fn on_sms(&mut self, sms: Sms, sent: bool, new: bool) -> Vec<Effect> {
@@ -68,15 +68,15 @@ impl State {
         if sent {
             // If the message sent from the app comes back through polling, it replaces the local entry.
             let key = self.key(&number);
-            if let Some(c) = self.convs.iter_mut().find(|c| c.key == key)
-                && let Some(i) = c.msgs.iter().position(|m| m.local && m.text == msg.text)
+            if let Some(conversation) = self.convs.iter_mut().find(|conversation| conversation.key == key)
+                && let Some(i) = conversation.msgs.iter().position(|message| message.local && message.text == msg.text)
             {
-                c.msgs.remove(i);
+                conversation.msgs.remove(i);
             }
         }
         self.push(&number, &name, msg, !sent && !sms.read);
         if new && !sent && !self.flags(&self.key(&number)).muted {
-            let reply = Some(crate::model::phone::strip_separators(&number)).filter(|n| crate::model::bmessage::validate_number(n).is_ok());
+            let reply = Some(crate::model::phone::strip_separators(&number)).filter(|number| crate::model::bmessage::validate_number(number).is_ok());
             let from = self.name_of(&number).or((!sms.sender.is_empty()).then_some(sms.sender)).unwrap_or(number);
             let text = crate::model::attachment::shown(&sms.text).unwrap_or(sms.text);
             return vec![Effect::Sms { from, text, reply }];
@@ -94,24 +94,24 @@ impl State {
         let key = self.key(number);
         let known = self.names.get(&key);
         let name = known.map_or(name, String::as_str);
-        let i = if let Some(i) = self.convs.iter().position(|c| c.key == key) {
+        let i = if let Some(i) = self.convs.iter().position(|conversation| conversation.key == key) {
             i
         } else {
             self.convs.push(Conv { key, number: number.to_owned(), name: String::new(), msgs: vec![], unread: 0 });
             self.convs.len() - 1
         };
         #[expect(clippy::indexing_slicing, reason = "`i` was just found in `convs` or is the entry just pushed")]
-        let c = &mut self.convs[i];
+        let conversation = &mut self.convs[i];
         // The contact name wins over the MAP name.
-        if (c.name.is_empty() || known.is_some()) && !name.is_empty() && name != number {
-            name.clone_into(&mut c.name);
+        if (conversation.name.is_empty() || known.is_some()) && !name.is_empty() && name != number {
+            name.clone_into(&mut conversation.name);
         }
         // Messages sorted by date: binary search, after those with the same date.
-        let at = c.msgs.partition_point(|m| m.timestamp <= msg.timestamp);
-        c.msgs.insert(at, Msg { fresh: unread, ..msg });
-        c.unread = unread_count(c, self.reads.get(&c.key));
+        let at = conversation.msgs.partition_point(|message| message.timestamp <= msg.timestamp);
+        conversation.msgs.insert(at, Msg { fresh: unread, ..msg });
+        conversation.unread = unread_count(conversation, self.reads.get(&conversation.key));
         // Only this conversation is out of place: the stable sort detects the sorted runs, linear cost.
-        self.convs.sort_by(|a, b| b.last_stamp().cmp(a.last_stamp()));
+        self.convs.sort_by(|first, second| second.last_stamp().cmp(first.last_stamp()));
     }
 }
 
@@ -134,7 +134,7 @@ mod tests {
         st.apply(sms("3", "07 12 34 56 01", "20261015T120000", "c", true)); // duplicate ignored
         assert_eq!(st.convs.len(), 2);
         assert_eq!(st.convs[0].key, "712345601");
-        assert_eq!(st.convs[0].msgs.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        assert_eq!(st.convs[0].msgs.iter().map(|message| message.text.as_str()).collect::<Vec<_>>(), ["a", "c"]);
         assert_eq!(st.convs[0].name, "Alice");
         assert_eq!(st.convs[0].unread, 1);
     }
@@ -147,8 +147,8 @@ mod tests {
         st.apply(sms("3", "0700000000", "20261015T090000", "c", false));
         let item = st.conv("612345678").unwrap().msgs[1].item();
         st.apply(Out::Deleted { key: "612345678".into(), item: Some(item) });
-        let c = st.conv("612345678").unwrap();
-        assert_eq!((c.msgs.len(), c.unread), (1, 1));
+        let conversation = st.conv("612345678").unwrap();
+        assert_eq!((conversation.msgs.len(), conversation.unread), (1, 1));
         st.apply(Out::Deleted { key: "612345678".into(), item: None });
         assert!(st.conv("612345678").is_none());
         let item = st.convs[0].msgs[0].item();
@@ -163,16 +163,16 @@ mod tests {
         let fx = st.apply(Out::Sms { sms, folder: Folder::Inbox, new: true });
         assert_eq!(fx, [Effect::Sms { from: "Alice".into(), text: "yo".into(), reply: Some("+331234".into()) }]);
         // Alphanumeric sender: nothing to reply to.
-        let Out::Sms { sms: s, .. } = self::sms("2", "INFO", "t", "code", false) else { unreachable!() };
-        let fx = st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true });
+        let Out::Sms { sms: received, .. } = self::sms("2", "INFO", "t", "code", false) else { unreachable!() };
+        let fx = st.apply(Out::Sms { sms: received, folder: Folder::Inbox, new: true });
         assert!(matches!(&fx[..], [Effect::Sms { reply: None, .. }]));
     }
 
     #[test]
     fn photo_placeholder_notifies_a_label() {
         let mut st = State::default();
-        let Out::Sms { sms: s, .. } = sms("1", "+331234", "t", "Attachment: 1 Photo", false) else { unreachable!() };
-        let fx = st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true });
+        let Out::Sms { sms: received, .. } = sms("1", "+331234", "t", "Attachment: 1 Photo", false) else { unreachable!() };
+        let fx = st.apply(Out::Sms { sms: received, folder: Folder::Inbox, new: true });
         let label = crate::model::attachment::label(crate::model::attachment::Kind::Photo, 1);
         assert!(matches!(&fx[..], [Effect::Sms { text, .. }] if *text == label), "{fx:?}");
         assert_eq!(st.convs[0].msgs[0].text, "Attachment: 1 Photo", "original kept");
@@ -184,16 +184,16 @@ mod tests {
         st.apply(sms("1", "+33612345678", "20261015T100000", "a", false));
         st.apply(Out::Contacts { names: vec![("612345678".into(), "Bob".into())] });
         assert_eq!(st.convs[0].name, "Bob");
-        let v = shown(&st.apply(Out::Call(HfEvent::Clip { number: "06 12 34 56 78".into() })));
-        assert_eq!(v.name.as_deref(), Some("Bob"));
+        let view = shown(&st.apply(Out::Call(HfEvent::Clip { number: "06 12 34 56 78".into() })));
+        assert_eq!(view.name.as_deref(), Some("Bob"));
         st.apply(Out::CallLog { number: "0612345678".into(), timestamp: "20261015T110000".into(), kind: CallKind::Missed, secs: 0, read: false });
-        let c = &st.convs[0];
-        assert_eq!((c.msgs.len(), c.unread), (2, 2), "unread text + missed call");
-        assert_eq!(c.msgs[1].call, Some((CallKind::Missed, 0)));
+        let conversation = &st.convs[0];
+        assert_eq!((conversation.msgs.len(), conversation.unread), (2, 2), "unread text + missed call");
+        assert_eq!(conversation.msgs[1].call, Some((CallKind::Missed, 0)));
         // New SMS: the notification carries the contact name.
-        let mut s = Sms { handle: "9".into(), address: "+33612345678".into(), timestamp: "20261015T120000".into(), text: "b".into(), ..Default::default() };
-        s.sender = String::new();
-        assert_eq!(st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true }), [Effect::Sms { from: "Bob".into(), text: "b".into(), reply: Some("+33612345678".into()) }]);
+        let mut sms = Sms { handle: "9".into(), address: "+33612345678".into(), timestamp: "20261015T120000".into(), text: "b".into(), ..Default::default() };
+        sms.sender = String::new();
+        assert_eq!(st.apply(Out::Sms { sms, folder: Folder::Inbox, new: true }), [Effect::Sms { from: "Bob".into(), text: "b".into(), reply: Some("+33612345678".into()) }]);
     }
 
     #[test]
@@ -204,8 +204,8 @@ mod tests {
         let muted = ConvFlags { muted: true, archived: false };
         st.apply(Out::Conv { key: key.clone(), flags: muted });
         assert_eq!(st.flags(&key), muted);
-        let s = Sms { handle: "2".into(), address: "+33600000001".into(), timestamp: "20261015T110000".into(), text: "b".into(), ..Default::default() };
-        assert!(st.apply(Out::Sms { sms: s, folder: Folder::Inbox, new: true }).is_empty(), "no notification");
+        let sms = Sms { handle: "2".into(), address: "+33600000001".into(), timestamp: "20261015T110000".into(), text: "b".into(), ..Default::default() };
+        assert!(st.apply(Out::Sms { sms, folder: Folder::Inbox, new: true }).is_empty(), "no notification");
         assert_eq!(st.convs[0].unread, 2, "still counted unread");
         // Whole conversation deleted: its flags go too.
         st.delete(&key, None);
@@ -220,7 +220,7 @@ mod tests {
         let mut st = State::default();
         st.apply(Out::Contacts { names: vec![("+33 6 12 34 56 78".into(), "Émile Zola".into()), ("0700000000".into(), "Anne".into())] });
         // Contacts without a conversation.
-        let alone = |_: &str, c: Option<&Conv>| c.is_none();
+        let alone = |_: &str, conversation: Option<&Conv>| conversation.is_none();
         assert_eq!(st.search("emi", 10, alone), [("Émile Zola", "+33 6 12 34 56 78")], "accents and case ignored");
         assert_eq!(st.search("ZOLA", 10, alone).len(), 1);
         assert_eq!(st.search("06 12", 10, alone).len(), 1, "forme nationale");
@@ -233,8 +233,8 @@ mod tests {
         // A conversation hidden by the current tab leaves its contact in the results.
         st.apply(sms("1", "0612345678", "20261015T100000", "a", false));
         assert!(st.search("emi", 10, alone).is_empty(), "conversation listed");
-        let no_call = |_: &str, c: Option<&Conv>| c.is_none_or(|c| c.last_call().is_none());
+        let no_call = |_: &str, conversation: Option<&Conv>| conversation.is_none_or(|conversation| conversation.last_call().is_none());
         assert_eq!(st.search("emi", 10, no_call).len(), 1, "conversation hidden");
-        assert_eq!(st.search("0", 10, |n, _| n.starts_with("07")), [("Anne", "0700000000")], "filtered by number");
+        assert_eq!(st.search("0", 10, |number, _| number.starts_with("07")), [("Anne", "0700000000")], "filtered by number");
     }
 }

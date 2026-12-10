@@ -16,12 +16,12 @@ use super::{Rev, State};
 pub const REPLY_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Unread: arrived unread after the last recorded read mark.
-pub(super) fn unread_count(c: &Conv, read_until: Option<&String>) -> usize {
-    unread_where(c, read_until, |_| true)
+pub(super) fn unread_count(conversation: &Conv, read_until: Option<&String>) -> usize {
+    unread_where(conversation, read_until, |_| true)
 }
 
-fn unread_where(c: &Conv, read_until: Option<&String>, keep: impl Fn(&Msg) -> bool) -> usize {
-    c.msgs.iter().filter(|m| m.fresh && read_until.is_none_or(|u| m.timestamp > *u) && keep(m)).count()
+fn unread_where(conversation: &Conv, read_until: Option<&String>, keep: impl Fn(&Msg) -> bool) -> usize {
+    conversation.msgs.iter().filter(|message| message.fresh && read_until.is_none_or(|until| message.timestamp > *until) && keep(message)).count()
 }
 
 impl State {
@@ -35,7 +35,7 @@ impl State {
             if left.is_zero() {
                 return true;
             }
-            soonest = Some(soonest.map_or(left, |s| s.min(left)));
+            soonest = Some(soonest.map_or(left, |soonest| soonest.min(left)));
             false
         };
         let mut lost = false;
@@ -44,11 +44,11 @@ impl State {
         {
             (self.hits.busy, self.hits_asked, lost) = (false, None, true);
         }
-        for o in self.older.values_mut() {
-            if let Older::Asked(c, at) = o
+        for older in self.older.values_mut() {
+            if let Older::Asked(cursor, at) = older
                 && expired(*at)
             {
-                *o = Older::More(c.clone());
+                *older = Older::More(cursor.clone());
                 lost = true;
             }
         }
@@ -71,21 +71,21 @@ impl State {
 
     /// Unread calls of `c` (badge of the Calls tab).
     #[must_use]
-    pub fn unread_calls(&self, c: &Conv) -> usize {
-        if c.unread == 0 { 0 } else { unread_where(c, self.reads.get(&c.key), |m| m.call.is_some()) }
+    pub fn unread_calls(&self, conversation: &Conv) -> usize {
+        if conversation.unread == 0 { 0 } else { unread_where(conversation, self.reads.get(&conversation.key), |message| message.call.is_some()) }
     }
 
     /// Conversation displayed: read up to its last item. `Some(until)` if something was unread
     /// (to be passed to the daemon, which records it).
     /// `calls_only`: only the calls are displayed; nothing is marked while an SMS is unread.
     pub fn mark_read(&mut self, key: &str, calls_only: bool) -> Option<String> {
-        let c = self.convs.iter().find(|c| c.key == key && c.unread > 0)?;
+        let conversation = self.convs.iter().find(|conversation| conversation.key == key && conversation.unread > 0)?;
         let read_until = self.reads.get(key);
-        if calls_only && unread_where(c, read_until, |m| m.call.is_none()) > 0 {
+        if calls_only && unread_where(conversation, read_until, |message| message.call.is_none()) > 0 {
             return None;
         }
         // Excluding the pending bubble: the daemon does not know it and would refuse a date past its last item.
-        let until = c.msgs.iter().rev().find(|m| m.delivery != Delivery::Pending)?.timestamp.clone();
+        let until = conversation.msgs.iter().rev().find(|message| message.delivery != Delivery::Pending)?.timestamp.clone();
         self.apply(Out::Read { key: key.to_owned(), until: until.clone() });
         Some(until)
     }
@@ -102,8 +102,8 @@ pub fn phone_reads(items: &[Sms], home: Option<Id>) -> Vec<(String, String)> {
     let mut out: Vec<_> = by_key
         .into_iter()
         .filter_map(|(key, mut list)| {
-            list.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
-            let until = list.iter().take_while(|s| s.read).last()?.timestamp.clone();
+            list.sort_by(|first, second| first.timestamp.cmp(&second.timestamp));
+            let until = list.iter().take_while(|sms| sms.read).last()?.timestamp.clone();
             Some((key, until))
         })
         .collect();
@@ -147,7 +147,7 @@ mod tests {
         st.search_all("été");
         drop(st.take_cmds());
         let now = Instant::now();
-        assert!(st.expire_reads(now).is_some_and(|w| w <= REPLY_WAIT), "search on its way");
+        assert!(st.expire_reads(now).is_some_and(|wait| wait <= REPLY_WAIT), "search on its way");
         assert!(st.hits.busy && st.error.is_none());
         assert!(st.expire_reads(now + REPLY_WAIT).is_none());
         assert!(!st.hits.busy && st.hits.query == "été" && st.error.is_some(), "search given up, kept");
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn calls_tab_reads_and_landlines() {
-        let log = |n: &str, ts: &str| Out::CallLog { number: n.into(), timestamp: ts.into(), kind: CallKind::Missed, secs: 0, read: false };
+        let log = |number: &str, ts: &str| Out::CallLog { number: number.into(), timestamp: ts.into(), kind: CallKind::Missed, secs: 0, read: false };
         let mut st = State::default();
         st.apply(sms("1", "0612345678", "20261015T100000", "a", false));
         st.apply(log("0612345678", "20261015T110000"));
@@ -196,9 +196,9 @@ mod tests {
         // Landline with calls only: out of the SMS list, unless the country is unknown.
         st.apply(log("03 89 00 00 00", "20261015T130000"));
         let fr = Some(Id::FR);
-        let fixed = st.convs.iter().find(|c| c.number.starts_with("03")).unwrap();
+        let fixed = st.convs.iter().find(|conversation| conversation.number.starts_with("03")).unwrap();
         assert!(!fixed.textable(fr) && fixed.textable(None));
-        assert_eq!(fixed.last_call().map(|m| m.timestamp.as_str()), Some("20261015T130000"));
-        assert!(st.convs.iter().find(|c| c.key == "612345678").unwrap().textable(fr));
+        assert_eq!(fixed.last_call().map(|message| message.timestamp.as_str()), Some("20261015T130000"));
+        assert!(st.convs.iter().find(|conversation| conversation.key == "612345678").unwrap().textable(fr));
     }
 }
