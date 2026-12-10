@@ -33,9 +33,9 @@ impl Backoff {
 
     /// Delay to wait now; the next one is doubled (capped).
     fn next(&mut self) -> Duration {
-        let d = self.0;
-        self.0 = (d * 2).min(BACKOFF_MAX);
-        d
+        let dropped = self.0;
+        self.0 = (dropped * 2).min(BACKOFF_MAX);
+        dropped
     }
 
     fn reset(&mut self) {
@@ -76,11 +76,11 @@ struct Marks {
 
 impl Marks {
     fn add(&self, key: String, until: String, home: Option<Id>) {
-        if let Ok(mut p) = self.pending.lock() {
-            match p.get_mut(&key) {
-                Some(m) if m.until >= until => {}
+        if let Ok(mut pending) = self.pending.lock() {
+            match pending.get_mut(&key) {
+                Some(mark) if mark.until >= until => {}
                 _ => {
-                    p.insert(key, Mark { until, home, failures: 0 });
+                    pending.insert(key, Mark { until, home, failures: 0 });
                 }
             }
         }
@@ -91,31 +91,31 @@ impl Marks {
     /// at the next listing, [`MARK_TRIES`] times at most.
     async fn apply(&self, client: &MapClient, inbox: &[Sms]) {
         let todo: Vec<(String, String, Vec<String>)> = match self.pending.lock() {
-            Ok(p) => p.iter().map(|(k, m)| (k.clone(), m.until.clone(), unread_up_to(inbox, k, &m.until, m.home))).collect(),
+            Ok(pending) => pending.iter().map(|(key, mark)| (key.clone(), mark.until.clone(), unread_up_to(inbox, key, &mark.until, mark.home))).collect(),
             Err(_) => return,
         };
         for (key, until, handles) in todo {
-            let r = if handles.is_empty() { Ok(()) } else { client.mark_read(&handles).await };
-            let Ok(mut p) = self.pending.lock() else { return };
-            match r {
+            let outcome = if handles.is_empty() { Ok(()) } else { client.mark_read(&handles).await };
+            let Ok(mut pending) = self.pending.lock() else { return };
+            match outcome {
                 Ok(()) => {
                     if !handles.is_empty() {
                         tracing::info!(messages = handles.len(), "read on the PC: marked read on the phone");
                     }
                     // A later mark that arrived meanwhile stays.
-                    if p.get(&key).is_some_and(|m| m.until == until) {
-                        p.remove(&key);
+                    if pending.get(&key).is_some_and(|mark| mark.until == until) {
+                        pending.remove(&key);
                     }
                 }
-                Err(e) => {
-                    let gave_up = p.get_mut(&key).is_none_or(|m| {
-                        m.failures += 1;
-                        m.failures >= MARK_TRIES
+                Err(error) => {
+                    let gave_up = pending.get_mut(&key).is_none_or(|mark| {
+                        mark.failures += 1;
+                        mark.failures >= MARK_TRIES
                     });
                     if gave_up {
-                        p.remove(&key);
+                        pending.remove(&key);
                     }
-                    tracing::warn!(gave_up, "read mark not sent to the phone: {e}");
+                    tracing::warn!(gave_up, "read mark not sent to the phone: {error}");
                 }
             }
         }
@@ -128,8 +128,8 @@ fn unread_up_to(items: &[Sms], key: &str, until: &str, home: Option<Id>) -> Vec<
     let until = until.get(..15).unwrap_or(until);
     items
         .iter()
-        .filter(|m| !m.read && m.timestamp.get(..15).unwrap_or(&m.timestamp) <= until && numbering::key(sms_peer(m, false).0, home) == key)
-        .map(|m| m.handle.clone())
+        .filter(|message| !message.read && message.timestamp.get(..15).unwrap_or(&message.timestamp) <= until && numbering::key(sms_peer(message, false).0, home) == key)
+        .map(|message| message.handle.clone())
         .collect()
 }
 
@@ -190,11 +190,11 @@ impl Engine {
             // Session bus lost: retry with backoff; the error is reported only once.
             let mut backoff = Backoff::new();
             let mut reported = false;
-            while let Err(e) = telephony::run(&addr, &mut hf_rx, &mut on_event, &mut on_warn).await {
-                tracing::warn!("calls: {e}");
+            while let Err(error) = telephony::run(&addr, &mut hf_rx, &mut on_event, &mut on_warn).await {
+                tracing::warn!("calls: {error}");
                 if !reported {
                     reported = true;
-                    let _ = out_tx.send(Out::Error { msg: t!("calls unavailable: {0}", e) });
+                    let _ = out_tx.send(Out::Error { msg: t!("calls unavailable: {0}", error) });
                 }
                 tokio::time::sleep(backoff.next()).await;
             }
@@ -303,8 +303,8 @@ async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map
     };
     loop {
         match MapClient::connect(&addr).await {
-            Err(e) => {
-                tracing::warn!("MAP: {e}");
+            Err(error) => {
+                tracing::warn!("MAP: {error}");
                 set_up(&mut last, false);
                 if wait_or_refuse(&mut sends, &mut backoff, out, nudge).await { return; }
             }
@@ -313,12 +313,12 @@ async fn map_loop(addr: BtAddr, mut sends: mpsc::Receiver<(String, String)>, map
                 // Wake-up emitted during the connection: already satisfied, must not shorten the next backoff.
                 let _ = nudge.0.notified().now_or_never();
                 let started = tokio::time::Instant::now();
-                let r = session(&client, &mut mem, &mut sends, &map).await;
+                let outcome = session(&client, &mut mem, &mut sends, &map).await;
                 let _ = client.close().await;
-                match r {
+                match outcome {
                     Ok(()) => return, // send channel closed: stop
-                    Err(e) => {
-                        tracing::warn!("MAP lost: {e}");
+                    Err(error) => {
+                        tracing::warn!("MAP lost: {error}");
                         set_up(&mut last, false);
                         // Short session = repeated failure: the backoff keeps growing.
                         if started.elapsed() >= BACKOFF_MAX {
@@ -344,7 +344,7 @@ async fn wait_or_refuse(sends: &mut mpsc::Receiver<(String, String)>, backoff: &
                 backoff.reset();
                 return false;
             }
-            s = sends.recv() => match s {
+            request = sends.recv() => match request {
                 None => return true,
                 Some((to, text)) => {
                     let _ = out.send(Out::Sent { to, text, ok: false, error: Some(t!("phone not connected (MAP)").into()), timestamp: crate::core::support::timestamp::now() });
@@ -361,11 +361,11 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
             // iOS exposes an empty or unstable `sent`: its failure does not interrupt the session.
             let all = match client.list(folder).await {
                 Ok(all) => all,
-                Err(e) if folder.is_sent() => {
-                    tracing::debug!("MAP sent: {e}");
+                Err(error) if folder.is_sent() => {
+                    tracing::debug!("MAP sent: {error}");
                     continue;
                 }
-                Err(e) => return Err(e),
+                Err(error) => return Err(error),
             };
             // After the SMS: the read marks apply to conversations already known.
             let flags = (!folder.is_sent()).then(|| all.clone());
@@ -373,10 +373,10 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
             let Some(seen) = mem.seen.get_mut(i) else { continue };
             let (new, list) = match seen.as_mut() {
                 None => {
-                    *seen = Some(all.iter().map(|m| m.handle.clone()).collect());
+                    *seen = Some(all.iter().map(|message| message.handle.clone()).collect());
                     (false, all)
                 }
-                Some(s) => (true, map::new_messages(s, all)),
+                Some(known) => (true, map::new_messages(known, all)),
             };
             for sms in list {
                 let sms = complete(client, sms, folder, map, &mut mem.full_failures).await;
@@ -391,13 +391,13 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
             () = tokio::time::sleep(map.interval) => {}
             // A conversation read on the PC: listed again at once, the mark applied after the listing.
             () = map.marks.wake.notified() => {}
-            s = sends.recv() => match s {
+            request = sends.recv() => match request {
                 None => return Ok(()),
                 Some((to, text)) => {
-                    let r = client.send(&to, &text).await;
-                    let error = r.as_ref().err().map(ToString::to_string);
-                    let _ = out.send(Out::Sent { to, text, ok: r.is_ok(), error, timestamp: crate::core::support::timestamp::now() });
-                    r?;
+                    let sent = client.send(&to, &text).await;
+                    let error = sent.as_ref().err().map(ToString::to_string);
+                    let _ = out.send(Out::Sent { to, text, ok: sent.is_ok(), error, timestamp: crate::core::support::timestamp::now() });
+                    sent?;
                 }
             },
         }
@@ -408,7 +408,7 @@ async fn session(client: &MapClient, mem: &mut Memory, sends: &mut mpsc::Receive
 /// is kept (and logged), the SMS is published anyway, and the fetch is tried again at most
 /// [`FULL_TRIES`] times in all (`failures`).
 async fn complete(client: &MapClient, mut sms: Sms, folder: Folder, map: &Map, failures: &mut HashMap<String, u8>) -> Sms {
-    if !sms.is_cut() || failures.get(&sms.handle).is_some_and(|&n| n >= FULL_TRIES) || (map.known_full)(&sms, folder.is_sent()) {
+    if !sms.is_cut() || failures.get(&sms.handle).is_some_and(|&count| count >= FULL_TRIES) || (map.known_full)(&sms, folder.is_sent()) {
         return sms;
     }
     let started = std::time::Instant::now();
@@ -419,10 +419,10 @@ async fn complete(client: &MapClient, mut sms: Sms, folder: Folder, map: &Map, f
             sms.text = text;
         }
         Ok(None) => {}
-        Err(e) => {
-            let n = failures.entry(sms.handle.clone()).or_default();
-            *n += 1;
-            tracing::warn!(attempt = *n, of = FULL_TRIES, "MAP: full text not fetched, preview kept: {e}");
+        Err(error) => {
+            let count = failures.entry(sms.handle.clone()).or_default();
+            *count += 1;
+            tracing::warn!(attempt = *count, of = FULL_TRIES, "MAP: full text not fetched, preview kept: {error}");
         }
     }
     sms
@@ -438,20 +438,20 @@ mod tests {
         marks.add("a".into(), "20261015T110000".into(), None);
         marks.add("a".into(), "20261015T100000".into(), None);
         marks.add("b".into(), "20261015T090000".into(), None);
-        let p = marks.pending.lock().unwrap();
-        assert_eq!(p.len(), 2, "one per conversation");
-        assert_eq!(p["a"].until, "20261015T110000", "an older mark does not move it back");
+        let pending = marks.pending.lock().unwrap();
+        assert_eq!(pending.len(), 2, "one per conversation");
+        assert_eq!(pending["a"].until, "20261015T110000", "an older mark does not move it back");
     }
 
     #[test]
     fn picks_unread_of_the_conversation_up_to_the_mark() {
-        let m = |handle: &str, addr: &str, ts: &str, read: bool| Sms { handle: handle.into(), address: addr.into(), timestamp: ts.into(), read, ..Sms::default() };
+        let message = |handle: &str, addr: &str, ts: &str, read: bool| Sms { handle: handle.into(), address: addr.into(), timestamp: ts.into(), read, ..Sms::default() };
         let items = [
-            m("a", "+33612345678", "20261015T100000", false),
-            m("b", "06 12 34 56 78", "20261015T110000", false),
-            m("c", "+33612345678", "20261015T090000", true),
-            m("d", "+33612345678", "20261015T120000", false),
-            m("e", "+33700000000", "20261015T100000", false),
+            message("a", "+33612345678", "20261015T100000", false),
+            message("b", "06 12 34 56 78", "20261015T110000", false),
+            message("c", "+33612345678", "20261015T090000", true),
+            message("d", "+33612345678", "20261015T120000", false),
+            message("e", "+33700000000", "20261015T100000", false),
         ];
         let fr = Some(Id::FR);
         let key = numbering::key("+33612345678", fr);

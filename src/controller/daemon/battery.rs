@@ -15,9 +15,9 @@ const BATTERY_EVERY: Duration = Duration::from_mins(1);
 pub(super) async fn battery_watch(addr: BtAddr, tx: mpsc::Sender<Option<u8>>) {
     let phone = phone(&addr).await;
     let mut changes = match phone.battery_changes().await {
-        Ok(c) => Some(c),
-        Err(e) => {
-            tracing::warn!("battery watch: {e}; polling only");
+        Ok(connection) => Some(connection),
+        Err(error) => {
+            tracing::warn!("battery watch: {error}; polling only");
             None
         }
     };
@@ -32,9 +32,9 @@ pub(super) async fn battery_watch(addr: BtAddr, tx: mpsc::Sender<Option<u8>>) {
             }
         }
         match changes.as_mut() {
-            Some(c) => {
+            Some(connection) => {
                 // Stream ended (connection lost): polling only.
-                if let Ok(None) = tokio::time::timeout(BATTERY_EVERY, futures_util::StreamExt::next(c)).await {
+                if let Ok(None) = tokio::time::timeout(BATTERY_EVERY, futures_util::StreamExt::next(connection)).await {
                     changes = None;
                 }
             }

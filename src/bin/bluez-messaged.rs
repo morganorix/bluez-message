@@ -26,12 +26,12 @@ async fn main() -> ExitCode {
         // New iPhone: the same binary restarts (same PID under systemd) and rereads `device`.
         Ok(Exit::Restart) => {
             use std::os::unix::process::CommandExt;
-            let e = std::env::current_exe().map(|exe| std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec());
-            eprintln!("bluez-messaged: restart: {}", e.map_or_else(|e| e.to_string(), |e| e.to_string()));
+            let restarted = std::env::current_exe().map(|exe| std::process::Command::new(exe).args(std::env::args_os().skip(1)).exec());
+            eprintln!("bluez-messaged: restart: {}", restarted.map_or_else(|error| error.to_string(), |error| error.to_string()));
             ExitCode::FAILURE
         }
-        Err(e) => {
-            eprintln!("bluez-messaged: {e}");
+        Err(error) => {
+            eprintln!("bluez-messaged: {error}");
             ExitCode::FAILURE
         }
     }

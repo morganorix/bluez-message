@@ -32,5 +32,5 @@ fn main() -> ExitCode {
         .with_decorations(false)
         .with_always_on_top();
     // Demo: no daemon, the buttons have no effect.
-    view::run("bluez-msg-call", viewport, !args.demo, move |c| if args.demo { Popin::demo(c) } else { Popin::new(c) })
+    view::run("bluez-msg-call", viewport, !args.demo, move |context| if args.demo { Popin::demo(context) } else { Popin::new(context) })
 }

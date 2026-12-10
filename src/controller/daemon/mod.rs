@@ -97,14 +97,14 @@ pub async fn run(args: Options) -> Result<Exit> {
     let (fx_tx, fx_rx) = std_mpsc::channel();
     let notifier = notify::spawn(fx_rx, move |cmd| {
         // Notification action (answer, reply…): lost if the queue is full or the daemon is stopping.
-        if let Err(e) = req_tx.try_send((cmd, None)) {
-            tracing::warn!("notification action dropped: {e}");
+        if let Err(error) = req_tx.try_send((cmd, None)) {
+            tracing::warn!("notification action dropped: {error}");
         }
     });
     tracing::info!(socket = %path.display(), "daemon ready");
 
     let (links_tx, links_rx) = watch::channel(Links::default());
-    let mut d = Daemon {
+    let mut daemon = Daemon {
         dev,
         fixed_addr,
         settings,
@@ -121,40 +121,40 @@ pub async fn run(args: Options) -> Result<Exit> {
         reconnecting: Arc::default(),
         recap: 0,
     };
-    d.sync_links();
-    d.start().await?;
+    daemon.sync_links();
+    daemon.start().await?;
     let mut daily = tokio::time::interval_at(tokio::time::Instant::now() + RETENTION_EVERY, RETENTION_EVERY);
     // Without a device the senders are dropped: the contacts branch stays disabled.
     let (ct_tx, mut contacts) = mpsc::channel(1);
     let (bat_tx, mut battery) = mpsc::channel(1);
-    if let Some(dev) = &d.dev {
+    if let Some(dev) = &daemon.dev {
         tokio::spawn(battery_watch(dev.addr.clone(), bat_tx));
         let reconnected = Arc::new(Notify::new());
         tokio::spawn(sync_contacts(dev.addr.clone(), ct_tx, Arc::clone(&reconnected)));
         tokio::spawn(link_watch(dev.addr.clone(), links_rx, dev.engine.nudger(), reconnected));
     }
-    let r = loop {
+    let outcome = loop {
         tokio::select! {
-            o = next(events.as_mut()) => {
-                let Some(o) = o else { break Err(Error::Stopped(Channel::Engine)) };
-                d.on_event(o).await;
+            event = next(events.as_mut()) => {
+                let Some(event) = event else { break Err(Error::Stopped(Channel::Engine)) };
+                daemon.on_event(event).await;
             }
-            Some(o) = setup_events.recv() => d.on_setup(o).await,
-            Some(list) = contacts.recv() => d.on_contacts(list.as_deref()),
-            Some(percent) = battery.recv() => d.apply_publish(Out::Battery { percent }),
-            r = requests.recv() => {
-                let Some((cmd, reply)) = r else { break Err(Error::Stopped(Channel::Commands)) };
-                if let Some(exit) = d.on_request(cmd, reply).await {
+            Some(event) = setup_events.recv() => daemon.on_setup(event).await,
+            Some(list) = contacts.recv() => daemon.on_contacts(list.as_deref()),
+            Some(percent) = battery.recv() => daemon.apply_publish(Out::Battery { percent }),
+            received = requests.recv() => {
+                let Some((cmd, reply)) = received else { break Err(Error::Stopped(Channel::Commands)) };
+                if let Some(exit) = daemon.on_request(cmd, reply).await {
                     break Ok(exit);
                 }
             }
-            _ = daily.tick() => d.apply_retention(),
+            _ = daily.tick() => daemon.apply_retention(),
             _ = term.recv() => break Ok(Exit::Done),
             _ = int.recv() => break Ok(Exit::Done),
         }
     };
-    d.shutdown(&path).await;
-    r
+    daemon.shutdown(&path).await;
+    outcome
 }
 
 /// Next engine event; never resolves without a device.
@@ -174,8 +174,8 @@ fn need<T>(dev: Option<T>) -> Result<T> {
 fn open_history(addr: &BtAddr) -> Result<History> {
     let db = paths::data_dir().ok_or(Error::NoHome)?.join("bluez-message/history.db");
     History::open(&db, addr)
-        .or_else(|e| {
-            tracing::error!("history {}: {e}; in-memory history for this session", db.display());
+        .or_else(|error| {
+            tracing::error!("history {}: {error}; in-memory history for this session", db.display());
             History::memory(addr)
         })
 }
@@ -185,9 +185,9 @@ fn open_history(addr: &BtAddr) -> Result<History> {
 fn known_full(history: &History) -> Result<KnownFull> {
     let reader = std::sync::Mutex::new(history.reader()?);
     Ok(Box::new(move |sms, sent| {
-        let Ok(r) = reader.lock() else { return false };
-        r.full_unneeded(sms, sent).unwrap_or_else(|e| {
-            tracing::warn!("history (full text): {e}");
+        let Ok(reader) = reader.lock() else { return false };
+        reader.full_unneeded(sms, sent).unwrap_or_else(|error| {
+            tracing::warn!("history (full text): {error}");
             false
         })
     }))
@@ -234,18 +234,18 @@ struct Daemon {
 
 impl Daemon {
     /// Publishes to the clients, the current call state deciding what the snapshot keeps.
-    fn publish(&self, o: Out) {
-        self.hub.publish(o, self.state.call.is_idle());
+    fn publish(&self, event: Out) {
+        self.hub.publish(event, self.state.call.is_idle());
     }
 
     /// Applies to the daemon state, then publishes.
-    fn apply_publish(&mut self, o: Out) {
-        self.state.apply(o.clone());
-        self.publish(o);
+    fn apply_publish(&mut self, event: Out) {
+        self.state.apply(event.clone());
+        self.publish(event);
     }
 
     fn addr(&self) -> Option<&BtAddr> {
-        self.dev.as_ref().map(|d| &d.addr)
+        self.dev.as_ref().map(|device| &device.addr)
     }
 
     /// Settings, retention, then the local history: the snapshot replays it to each client.
@@ -256,12 +256,12 @@ impl Daemon {
         }
         // Failure logged: the history keeps its former keys.
         let _ = self.rekey(self.state.home());
-        if let Some(n) = self.purge_old() {
-            tracing::info!(rows = n, "history: retention applied");
+        if let Some(count) = self.purge_old() {
+            tracing::info!(rows = count, "history: retention applied");
         }
-        for o in need(self.dev.as_ref())?.history.load(HISTORY).map_err(|e| Error::History(Box::new(e.into())))? {
-            self.state.apply(o.clone());
-            self.hub.publish(o, true);
+        for event in need(self.dev.as_ref())?.history.load(HISTORY).map_err(|error| Error::History(Box::new(error.into())))? {
+            self.state.apply(event.clone());
+            self.hub.publish(event, true);
         }
         Ok(())
     }
@@ -275,8 +275,8 @@ impl Daemon {
         // Socket removed before the lock is released (held by `hub`).
         let _ = std::fs::remove_file(socket);
         drop(self.hub);
-        if let Some(h) = self.mic {
-            h.restore().await;
+        if let Some(held) = self.mic {
+            held.restore().await;
         }
         // Pending effects (`CloseAll`) applied; bounded: a stuck notification server does not block the stop.
         drop(self.fx_tx);

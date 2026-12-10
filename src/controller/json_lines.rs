@@ -17,11 +17,11 @@ use crate::t;
 ///
 /// # Errors
 /// Stdout closed (`EPIPE`: reader gone) or unwritable; the caller stops printing.
-pub fn emit<T: serde::Serialize>(v: &T) -> std::io::Result<()> {
+pub fn emit<T: serde::Serialize>(value: &T) -> std::io::Result<()> {
     use std::io::Write as _;
-    let s = serde_json::to_string(v)?;
+    let text = serde_json::to_string(value)?;
     let mut out = std::io::stdout().lock();
-    writeln!(out, "{s}")?;
+    writeln!(out, "{text}")?;
     out.flush()
 }
 
@@ -32,9 +32,9 @@ pub fn emit<T: serde::Serialize>(v: &T) -> std::io::Result<()> {
 pub async fn serve(addr: &BtAddr, interval: Duration) -> Result<()> {
     let (engine, mut events) = Engine::start(addr, interval);
     let printer = tokio::spawn(async move {
-        while let Some(o) = events.recv().await {
-            if let Err(e) = emit(&o) {
-                tracing::debug!("stdout: {e}");
+        while let Some(event) = events.recv().await {
+            if let Err(error) = emit(&event) {
+                tracing::debug!("stdout: {error}");
                 break;
             }
         }
@@ -55,13 +55,13 @@ pub async fn serve(addr: &BtAddr, interval: Duration) -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let r = match parse_cmd(&line) {
+        let outcome = match parse_cmd(&line) {
             Ok(Cmd::Quit) => break,
             Ok(cmd) => engine.submit(cmd),
-            Err(e) => Err(e),
+            Err(error) => Err(error),
         };
-        if let Err(e) = r {
-            let _ = emit(&Out::Error { msg: e.to_string() });
+        if let Err(error) = outcome {
+            let _ = emit(&Out::Error { msg: error.to_string() });
         }
     }
     engine.shutdown().await;

@@ -38,20 +38,20 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
             out.push(path);
         }
     }
 }
 
-fn is_ident(c: char) -> bool {
-    c == '_' || c.is_alphanumeric()
+fn is_ident(character: char) -> bool {
+    character == '_' || character.is_alphanumeric()
 }
 
 /// Offsets of `word` in `text` where it is not glued to a preceding identifier or `$`
 /// (`$crate::`, `other_crate::` and `format!` are not `crate::` nor `t!`).
 fn starts_of<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
-    text.match_indices(word).map(|(at, _)| at).filter(move |&at| !text.get(..at).and_then(|b| b.chars().next_back()).is_some_and(|c| c == '$' || is_ident(c)))
+    text.match_indices(word).map(|(at, _)| at).filter(move |&at| !text.get(..at).and_then(|before| before.chars().next_back()).is_some_and(|character| character == '$' || is_ident(character)))
 }
 
 /// First segment of every `root::…` path in `text`, grouped imports included
@@ -65,8 +65,8 @@ fn first_segments(text: &str, root: &str) -> BTreeSet<String> {
             let mut depth = 1_usize;
             let end = group
                 .char_indices()
-                .find(|&(_, c)| {
-                    match c {
+                .find(|&(_, character)| {
+                    match character {
                         '{' => depth += 1,
                         '}' => depth -= 1,
                         _ => {}
@@ -75,13 +75,13 @@ fn first_segments(text: &str, root: &str) -> BTreeSet<String> {
                 })
                 .map_or(group.len(), |(i, _)| i);
             for item in split_top_level(group.get(..end).unwrap_or_default()) {
-                let first: String = item.trim().chars().take_while(|&c| is_ident(c)).collect();
+                let first: String = item.trim().chars().take_while(|&character| is_ident(character)).collect();
                 if !first.is_empty() {
                     found.insert(first);
                 }
             }
         } else {
-            let name: String = rest.chars().take_while(|&c| is_ident(c)).collect();
+            let name: String = rest.chars().take_while(|&character| is_ident(character)).collect();
             if !name.is_empty() {
                 found.insert(name);
             }
@@ -95,8 +95,8 @@ fn split_top_level(list: &str) -> Vec<&str> {
     let mut items = Vec::new();
     let mut depth = 0_usize;
     let mut start = 0;
-    for (i, c) in list.char_indices() {
-        match c {
+    for (i, character) in list.char_indices() {
+        match character {
             '{' => depth += 1,
             '}' => depth = depth.saturating_sub(1),
             ',' if depth == 0 => {
@@ -115,7 +115,7 @@ fn exported_macros(text: &str) -> Vec<String> {
     text.split("#[macro_export]")
         .skip(1)
         .filter_map(|after| after.trim_start().strip_prefix("macro_rules!"))
-        .map(|rest| rest.trim_start().chars().take_while(|&c| is_ident(c)).collect::<String>())
+        .map(|rest| rest.trim_start().chars().take_while(|&character| is_ident(character)).collect::<String>())
         .filter(|name| !name.is_empty())
         .collect()
 }
@@ -157,7 +157,7 @@ fn src_holds_only_the_layers() {
     let stray: Vec<String> = fs::read_dir(src())
         .unwrap()
         .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|extension| extension.file_name().to_string_lossy().into_owned())
         .filter(|name| !name.starts_with('.') && !layers.contains(name.as_str()) && !ROOT_ENTRIES.contains(&name.as_str()))
         .collect();
     assert!(stray.is_empty(), "src/ holds entries outside the layers: {stray:?}");
@@ -195,7 +195,7 @@ fn no_path_hides_a_layer() {
 
 #[test]
 fn model_has_no_outside_access() {
-    let outside_std: BTreeSet<String> = OUTSIDE_STD.iter().map(|&m| m.to_owned()).collect();
+    let outside_std: BTreeSet<String> = OUTSIDE_STD.iter().map(|&module| module.to_owned()).collect();
     let mut faults = Vec::new();
     for (layer, file, text) in layer_files() {
         if layer != "model" {

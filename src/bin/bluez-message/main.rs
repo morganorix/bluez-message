@@ -21,18 +21,18 @@ struct Args {
 /// inherited value is ignored (never printed: it is a number).
 fn env_open() -> Option<String> {
     let raw = std::env::var(bluez_message::service::ipc::OPEN_ENV).ok()?;
-    let n = open_number(&raw);
-    if n.is_err() {
+    let number = open_number(&raw);
+    if number.is_err() {
         tracing::warn!("{}: invalid number ignored", bluez_message::service::ipc::OPEN_ENV);
     }
-    n.ok()
+    number.ok()
 }
 
 /// Same form as the daemon check: separators removed, `+` then 3 to 20 digits.
 fn open_number(raw: &str) -> Result<String, String> {
-    let n = bluez_message::model::phone::strip_separators(raw);
-    bluez_message::model::bmessage::validate_number(&n).map_err(|e| e.to_string())?;
-    Ok(n)
+    let number = bluez_message::model::phone::strip_separators(raw);
+    bluez_message::model::bmessage::validate_number(&number).map_err(|error| error.to_string())?;
+    Ok(number)
 }
 
 fn main() -> ExitCode {
@@ -41,13 +41,13 @@ fn main() -> ExitCode {
     args.open = args.open.or_else(env_open);
     // Single window: a second launch brings the first forward and exits.
     let _lock = match instance_lock() {
-        Ok(f) => f,
+        Ok(file) => file,
         Err(TryLockError::WouldBlock) => {
             // The open window comes forward (on `--open` if given); without the daemon, it stays as it is.
             return match (forward_open(args.open.clone()), args.open) {
                 (Ok(()), _) => ExitCode::SUCCESS,
-                (Err(e), Some(_)) => {
-                    eprintln!("bluez-message: {e}");
+                (Err(error), Some(_)) => {
+                    eprintln!("bluez-message: {error}");
                     ExitCode::FAILURE
                 }
                 (Err(_), None) => {
@@ -56,8 +56,8 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Err(TryLockError::Error(e)) => {
-            tracing::warn!("instance lock: {e}");
+        Err(TryLockError::Error(error)) => {
+            tracing::warn!("instance lock: {error}");
             None
         }
     };
@@ -67,16 +67,16 @@ fn main() -> ExitCode {
         .with_inner_size([900.0, 640.0])
         .with_min_inner_size([640.0, 420.0])
         .with_active(true);
-    view::run("bluez-message", viewport, true, move |c| view::layout::App::new(c.palette, c.tx, c.events, args.open))
+    view::run("bluez-message", viewport, true, move |context| view::layout::App::new(context.palette, context.tx, context.events, args.open))
 }
 
 /// Instance lock `bluez-message-gui.lock` next to the daemon socket, released by the system on exit (even
 /// on crash). `WouldBlock`: a window is already open. Without `XDG_RUNTIME_DIR`: no lock.
 fn instance_lock() -> Result<Option<File>, TryLockError> {
     let Ok(path) = bluez_message::core::config::gui_lock_path() else { return Ok(None) };
-    let f = bluez_message::service::ipc::lock_file(&path).map_err(TryLockError::Error)?;
-    f.try_lock()?;
-    Ok(Some(f))
+    let file = bluez_message::service::ipc::lock_file(&path).map_err(TryLockError::Error)?;
+    file.try_lock()?;
+    Ok(Some(file))
 }
 
 #[cfg(test)]

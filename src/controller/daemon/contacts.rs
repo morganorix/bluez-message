@@ -36,8 +36,8 @@ pub(super) async fn sync_contacts(addr: BtAddr, tx: mpsc::Sender<Option<Vec<(Str
                 (None, CONTACTS_RETRY, None)
             }
             Ok(book) => (Some(book.contacts), CONTACTS_EVERY, book.size),
-            Err(e) => {
-                tracing::warn!("PBAP phonebook (allow \"Sync Contacts\" on the iPhone?): {e}");
+            Err(error) => {
+                tracing::warn!("PBAP phonebook (allow \"Sync Contacts\" on the iPhone?): {error}");
                 (None, CONTACTS_RETRY, None)
             }
         };
@@ -54,13 +54,13 @@ pub(super) async fn sync_contacts(addr: BtAddr, tx: mpsc::Sender<Option<Vec<(Str
                     break;
                 }
                 () = tokio::time::sleep(CONTACTS_PROBE), if known.is_some() => match pbap::size(&addr).await {
-                    Ok(n) if Some(n) != known => {
+                    Ok(count) if Some(count) != known => {
                         tracing::info!("phonebook size changed: contacts read again");
                         break;
                     }
                     Ok(_) => {}
                     // iPhone away: the next probe or the reconnection takes over.
-                    Err(e) => tracing::debug!("PBAP size probe: {e}"),
+                    Err(error) => tracing::debug!("PBAP size probe: {error}"),
                 },
             }
         }
