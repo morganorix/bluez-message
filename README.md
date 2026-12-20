@@ -11,6 +11,7 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/morganorix/bluez-message)](https://github.com/morganorix/bluez-message/releases)
 [![CI](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml/badge.svg)](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/morganorix)
 
 - **Setup assistant**: turns the Bluetooth adapter on, finds and pairs the phone (code confirmed on
   both sides), then tells you what to enable on it; unpair a device from the assistant; several devices,
@@ -45,6 +46,7 @@ profiles (MAP, PBAP, HFP). Works with **iPhone** as well as Android.
 - [Code layout](#code-layout)
 - [Development](#development)
 - [About this project](#about-this-project)
+- [Support](#support)
 - [License](#license)
 
 ## Compatibility
@@ -501,6 +503,12 @@ Every new `translate!("…")` string must be added to `locales/template.json` (c
 under the direction of the author, who set its structural, optimisation and security guidelines and
 tested it on his own hardware (iPhone 11 and an Android phone, Arch Linux, Hyprland).
 Bug reports and feedback are welcome in [issues](https://github.com/morganorix/bluez-message/issues).
+
+## Support
+
+If bmessage helps you, you can support it:
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/morganorix)
 
 ## License
 

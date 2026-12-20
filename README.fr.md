@@ -11,6 +11,7 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
 [![Licence : MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/morganorix/bluez-message)](https://github.com/morganorix/bluez-message/releases)
 [![CI](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml/badge.svg)](https://github.com/morganorix/bluez-message/actions/workflows/ci.yml)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Soutenir-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/morganorix)
 
 - **Assistant de configuration** : active l'adaptateur Bluetooth, trouve et appaire le téléphone (code confirmé
   des deux côtés), puis indique ce qu'il faut activer sur celui-ci ; désappairage d'un appareil depuis l'assistant ;
@@ -45,6 +46,7 @@ Bluetooth standards (MAP, PBAP, HFP). Fonctionne avec l'**iPhone** comme avec An
 - [Organisation du code](#organisation-du-code)
 - [Développement](#développement)
 - [À propos de ce projet](#à-propos-de-ce-projet)
+- [Soutien](#soutien)
 - [Licence](#licence)
 
 ## Compatibilité
@@ -504,6 +506,12 @@ Chaque nouvelle chaîne `translate!("…")` doit être ajoutée à `locales/temp
 sous la direction de l'auteur, qui a fixé ses lignes directrices de structure, d'optimisation et de sécurité, et
 l'a testé sur son propre matériel (iPhone 11 et un téléphone Android, Arch Linux, Hyprland).
 Les rapports de bugs et retours sont bienvenus dans les [issues](https://github.com/morganorix/bluez-message/issues).
+
+## Soutien
+
+Si bmessage vous est utile, vous pouvez le soutenir :
+
+[![Me soutenir sur Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/morganorix)
 
 ## Licence
 
